@@ -32,6 +32,24 @@ Open issues / next step:
 - Review picks are per row, not once per group of identical hints.
 Anything Dennis must do: decide how the harness authenticates when writing checklist_cache (user token vs. the S16 ingest token).
 
+## 2026-11-28 18:10 · Claude Sonnet 5.5 · S9 Value history + price-research screen
+Status: In progress (code written; tests + typecheck pass; `next build` NOT verified; migration not applied; no PR)
+Branch / PR: story/s9-research-screen, no PR yet.
+What changed:
+- supabase/migrations/0004_card_values.sql (additive): `card_values` (card_id, value_cents, source, observed_at, user_id) and `ebay_comps_cache` (one row per card: query, comps jsonb, fetched_at), both with RLS (owner-only policies). NOT applied to the project yet.
+- components/ValueHistory.tsx: history list (date, source label, value) plus "Record value" (price + source, default `manual`). Each record inserts a card_values row and sets `cards.estimate_cents`. Shown in the card page sidebar and on the research page.
+- app/cards/[id]/research/page.tsx: value history + manual entry, and a separate "eBay comps · last 3 asking prices" section (football MCP value stays the primary number, per C010).
+- app/api/cards/[id]/comps/route.ts: cache-first proxy using the caller's own Supabase token (RLS applies, no service key). Fresh cache (<24 h, same query) is returned without querying; otherwise it calls `ebay_search` at `CC_MCP_URL` if that env var is set; otherwise (Vercel) it returns the cache with status "unavailable".
+- lib/values.ts + lib/values.test.ts: source labels, manual-value check, history sort, cache freshness, comps normalisation (max 3), query builder.
+Evidence: `npm test` 22/22 pass. `tsc --noEmit` exit 0. `next build` failed in this worktree only because Tailwind's scanner hit unreadable harness dotfiles (.bash_profile, permission denied); a clean-tree build was not run (the attempt was denied), so build is unverified.
+Open issues / next step:
+- Run `next build` from a clean checkout; apply 0004 to the project; then open the PR.
+- Routes: the app uses `/cards/[id]` (plural), so the new page is `/cards/[id]/research`, not `/card/[id]/…`. The history view is a component on the card page rather than its own route.
+- The MCP call in the route (`tools/call` with `{query, limit: 3}`, no session handshake, reply parsed as JSON or one SSE frame) is untested against the real cc-mcp; adjust to its real `ebay_search` contract. Nothing populates `ebay_comps_cache` on Vercel until the harness (or a reachable CC_MCP_URL) provides results.
+- Not done: S9's inventory hover (source + date of the current value) and MCP-side history rows (S7/S8 must write card_values too).
+- `npm install` needed `--no-bin-links` here (read-only symlinks); package-lock.json is untouched.
+Anything Dennis must do: set `CC_MCP_URL` (and `CC_MCP_TOKEN` if needed) in Vercel only if the MCP becomes reachable; otherwise comps are supplied from the harness side.
+
 ## 2026-11-24 · Claude Sonnet 5.5 · C002 + C003 import data-loss fixes
 Status: In progress (code done and built clean; PR not opened; count query untested live)
 Branch / PR: story/C002-C003-import-data-loss, no PR yet. The page edit was swept into the harness's commit 4b4f9e3 on main; lib/importResult.ts and its test are committed on the branch (1830936).

@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase";
 import { centsToInput, ebayTitle, money, toCents } from "@/lib/format";
 import { STATUS_LABEL, type Card, type Channel, type Sale, type Status } from "@/lib/types";
 import type { CardDraft } from "@/lib/importer";
+import ValueHistory from "@/components/ValueHistory";
 
 const EMPTY: CardDraft = {
   year: 2026, brand: "Topps", set_name: "", subset: null, card_number: "", player_names: "", team: null,
@@ -189,6 +190,13 @@ export default function CardPage() {
             Create eBay draft (soon)
           </button>
         </div>
+
+        {!isNew && (
+          <>
+            <ValueHistory cardId={id} onRecorded={(c) => { setMoney((m) => ({ ...m, estimate: centsToInput(c) })); setCard((p) => (p ? { ...p, estimate_cents: c } : p)); }} />
+            <Link href={`/cards/${id}/research`} className="btn w-full justify-center">Price research &amp; eBay comps →</Link>
+          </>
+        )}
 
         {!isNew && <SalesBox cardId={id} cost={card.cost_cents} sales={sales} onChange={(s) => { setSales(s); if (s.length) set("status", "sold"); }} />}
       </aside>
