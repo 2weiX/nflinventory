@@ -2,6 +2,20 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-11-28 17:30 · Claude Sonnet 5.5 · S7 MCP endpoint
+Status: In progress (code written and unit-tested; NOT committed, typechecked or built; OAuth sign-in not enabled)
+Branch / PR: story/s7-mcp-endpoint, no commit and no PR. The sandbox mounted `.git`, `node_modules`, `package.json` and `package-lock.json` read-only, so I could not commit, install or run `tsc` / `next build`.
+What changed (all uncommitted in the worktree):
+- `lib/mcpTools.ts`: the 7 spec tools (`search_cards`, `get_card`, `add_card`, `update_card`, `set_status`, `record_sale`, `inventory_summary`), argument validation, dollars to cents.
+- `lib/mcpServer.ts`: a small hand-written JSON-RPC handler (initialize, ping, tools/list, tools/call), because the official `@modelcontextprotocol/sdk` could not be installed here. Swapping it in later is contained to `app/api/mcp/route.ts` and `lib/mcpServer.ts`.
+- `app/api/mcp/route.ts`: POST only; Bearer must be a Supabase access token; 401 + `WWW-Authenticate` with resource_metadata otherwise. `app/.well-known/oauth-protected-resource/route.ts`: metadata naming Supabase Auth.
+- `lib/mcpTools.test.ts`: 20 tests with a stub client (every tool, validation, cents conversion, rollback on a failed sale).
+- `docs/MCP.md`.
+Deviations from the task brief, deliberately: the brief offered an INGEST_TOKEN or service key plus OWNER_USER_ID. A service key bypasses RLS, and STORIES.md S7 says never use it for tool calls, so tools run under the caller's own Supabase token and INGEST_TOKEN / OWNER_USER_ID are left for S16. Tool names follow the S7 contract table, not the brief's list_cards / get_profit.
+Evidence: `node --test lib/*.test.ts` 29/29 pass. `npm run typecheck` and `next build` NOT run (no node_modules).
+Open issues / next step: `npm install` (adds `@modelcontextprotocol/sdk` only if wanted), run typecheck and build, fix anything they flag, commit, PR, merge per AGENTS.md. Acceptance items still open: Supabase OAuth server + consent page, claude.ai end-to-end test, two-account isolation test.
+Anything Dennis must do: enable Supabase Auth → OAuth Server (dynamic client registration) and set a consent URL; needed before claude.ai can sign in.
+
 ## 2026-11-24 · Claude Sonnet 5.5 · C002 + C003 import data-loss fixes
 Status: In progress (code done and built clean; PR not opened; count query untested live)
 Branch / PR: story/C002-C003-import-data-loss, no PR yet. The page edit was swept into the harness's commit 4b4f9e3 on main; lib/importResult.ts and its test are committed on the branch (1830936).
