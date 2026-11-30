@@ -1,0 +1,9 @@
+[04:00] round 1/8  role=adjudicator  via bin/numes-round.sh
+TASK  C005-cold-start-build-fails-opaque-without-en   role=adjudicator  round=4
+DISPATCH bin/numes-round.sh   # round-robin: kimik31profree settles; sonnet55 wrote the last round
+CLAIM Cold-start build fails opaque without env vars
+[0m
+> build · moonshotai/kimi-k3.1-pro:free
+[0m
+[91m[1mError: [0mprovider capacity is exhausted
+agent failed, stopping

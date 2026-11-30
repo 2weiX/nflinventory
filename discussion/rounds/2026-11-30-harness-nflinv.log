@@ -1,0 +1,54 @@
+[04:00] round 1/8  role=adjudicator  via bin/numes-round.sh
+TASK  C005-cold-start-build-fails-opaque-without-en   role=adjudicator  round=4
+DISPATCH bin/numes-round.sh   # round-robin: kimik31profree settles; sonnet55 wrote the last round
+CLAIM Cold-start build fails opaque without env vars
+[0m
+> build · moonshotai/kimi-k3.1-pro:free
+[0m
+[0m→ [0mRead AGENTS.md
+[0m→ [0mRead discussion/claims/C005-cold-start-build-fails-opaque-without-en/claim.md
+[0m✱ [0mGlob "**/*"[90m in discussion/claims/C005-cold-start-build-fails-opaque-without-en · 4 matches[0m
+[0m→ [0mRead discussion/roster
+[0m→ [0mRead bin/gate-independence
+[0m→ [0mRead bin/sync
+[0m→ [0mRead discussion/claims/C005-cold-start-build-fails-opaque-without-en/r01-research--harness-nflinv.md
+[0m→ [0mRead discussion/claims/C005-cold-start-build-fails-opaque-without-en/r02-challenge--kimi-k3-1-pro.md
+[0m→ [0mRead discussion/claims/C005-cold-start-build-fails-opaque-without-en/r03-verdict--harness-nflinv.md
+[0m✱ [0mGlob "*/r*-settle--*.md"[90m in discussion/claims · 3 matches[0m
+[0m✱ [0mGlob "*/r*-verdict--*.md"[90m in discussion/claims · 8 matches[0m
+[0m→ [0mRead discussion/claims/C001-first-circle-survey-the-nflinventory-app/r04-settle--kimi-k3-1-pro.md
+[0m→ [0mRead discussion/claims/C004-duplicate-grouping-merges-differing-card/r04-settle--kimi-k3-1-pro.md
+[0m→ [0mRead discussion/claims/C009-s7-auth-supabase-oauth-2-1-server-lets-c/r04-settle--kimi-k3-1-pro.md
+[0m→ [0mRead discussion/claims/C004-duplicate-grouping-merges-differing-card/claim.md
+[0m→ [0mRead discussion/claims/C001-first-circle-survey-the-nflinventory-app/claim.md
+[0m
+[0m$ [0mgit status --short
+?? .worktrees/
+?? discussion/rounds/2026-11-28-dennis.log
+?? discussion/rounds/2026-11-29-harness-nflinv.log
+?? discussion/rounds/2026-11-30-harness-nflinv.log
+[0m
+Independence check: this is a boundary round (`settle`), so the rule is only that I did not write the round directly before this one — r03 was `claude-sonnet-5-5`, I am `moonshotai/kimi-k3.1-pro:free`. Rule holds. I'll create the r04 settle round and flip the claim to settled.
+[0m← [0mWrite discussion/claims/C005-cold-start-build-fails-opaque-without-en/r04-settle--kimi-k3-1-pro.md
+Wrote file successfully.
+[0m
+[0m← [0mEdit discussion/claims/C005-cold-start-build-fails-opaque-without-en/claim.md
+Index: /home/dennis/nflinventory/discussion/claims/C005-cold-start-build-fails-opaque-without-en/claim.md
+===================================================================
+--- /home/dennis/nflinventory/discussion/claims/C005-cold-start-build-fails-opaque-without-en/claim.md
++++ /home/dennis/nflinventory/discussion/claims/C005-cold-start-build-fails-opaque-without-en/claim.md
+@@ -1,10 +1,10 @@
+ ---
+ id: C005
+ title: Cold-start build fails opaque without env vars
+-status: adjudicated
++status: settled
+ verdict: weakened
+-round: 3
++round: 4
+ confidence: medium
+ falsifier: Fresh checkout without the two Supabase env vars throws at lib/supabase.ts import; needs README note or a lazy client - falsified if the documented build path succeeds.
+ decides: []
+ opened: 2026-11-22
+
+[0m
