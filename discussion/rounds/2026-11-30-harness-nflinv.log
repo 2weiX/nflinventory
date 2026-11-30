@@ -165,3 +165,23 @@ Index: /home/dennis/nflinventory/discussion/claims/C008-s12-variant-to-ebay-mapp
 GATE_OK
 [0m
 Now let me validate the round passes the independence gate before syncing:
+[0m$ [0mbin/sync
+reindexed 11 claims, 0 decisions
+synced to origin/main
+[0m
+[0m$ [0mgit log --oneline -2 && git status --short
+dc8e082 discussion: round on C008-s12-variant-to-ebay-mapping-epid-lookup-
+a2dbc71 discussion: housekeeping
+ M discussion/rounds/2026-11-30-harness-nflinv.log
+?? .worktrees/
+[0m
+Done.
+
+**SETTLE** — C008 is now `status: settled`, verdict **weakened**, confidence **medium**, `round: 4`.
+
+- Wrote the one round file: `discussion/claims/C008-s12-variant-to-ebay-mapping-epid-lookup-/r04-settle--kimi-k3-1-pro.md` (`model: moonshotai/kimi-k3.1-pro:free`, harness recorded separately).
+- Independence holds: r03 was claude-sonnet-5-5; this boundary round only required a different model immediately before. Verified with `bin/gate-independence` → `GATE_OK`.
+- Ruling: neither falsifier clause is met — no production Catalog search has ever run (clause 1 remains "documented, unobserved", and `docs/EBAY_SANDBOX.md` still shows no RuName registered), and no mismapped ePID is on record (clause 2). Not UNFILLABLE, since both clauses name evidence that can exist once S11 ships a user token. r03's weakened verdict and its four recommendations stand as the output; no re-litigation of r02's objections.
+- Updated only `claim.md` status/round alongside the round, then ran `bin/sync` → committed `dc8e082` and pushed to `origin/main`. No app code, STORIES.md, or database touched.
+
+Note for the operator: C008's GitHub issue should now be closed to move its board card to Done (the harness owns that step).
