@@ -1,0 +1,218 @@
+// S11: turn a card row into an eBay *unpublished* offer (a draft) through the Sell Inventory API.
+// Never calls publishOffer. Pure payload builders plus an injectable-fetch orchestrator, so it is
+// testable without eBay or Supabase.
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { ebayTitle } from "./format.ts";
+import { apiBase, decrypt, ebayConfig, refreshAccessToken, type EbayEnv, type FetchLike } from "./ebayAuth.ts";
+import type { CardDraft } from "./importer.ts";
+
+export const CATEGORY_ID = "261328"; // Sports Trading Card Singles
+export const MARKETPLACE = "EBAY_US";
+export const DRAFTS_URL = "https://www.ebay.com/sh/lst/drafts";
+
+export type CardRow = CardDraft & { id: string };
+
+// --- condition ------------------------------------------------------------------------------------
+// eBay's trading-card condition system: graded cards use condition 2750 (enum LIKE_NEW) with grader and
+// grade as condition descriptors; ungraded use 4000 (enum USED_VERY_GOOD) with a card-condition
+// descriptor. These ids come from eBay's documentation as recalled, not from a live call: re-check
+// them against the sandbox before the production cutover (see HANDOFF).
+export const CONDITION = {
+  graded: { id: "2750", enum: "LIKE_NEW" },
+  ungraded: { id: "4000", enum: "USED_VERY_GOOD" },
+} as const;
+
+const GRADER_IDS: Record<string, string> = {
+  PSA: "275010", BCCG: "275011", BVG: "275012", BGS: "275013", CSG: "275014", CGC: "275015", SGC: "275016",
+};
+const GRADE_STEPS = ["10", "9.5", "9", "8.5", "8", "7.5", "7", "6.5", "6", "5.5", "5", "4.5", "4", "3.5", "3", "2.5", "2", "1.5", "1"];
+
+export const isGraded = (c: Pick<CardDraft, "grader" | "grade">) => !!(c.grader?.trim() && c.grade?.trim());
+
+export function conditionFor(c: Pick<CardDraft, "grader" | "grade">) {
+  if (!isGraded(c)) {
+    // 40001 = card condition, 400010 = Near Mint or Better
+    return { ...CONDITION.ungraded, descriptors: [{ name: "40001", values: ["400010"] }] };
+  }
+  const descriptors: { name: string; values: string[] }[] = [];
+  const grader = GRADER_IDS[c.grader!.trim().toUpperCase()];
+  const step = GRADE_STEPS.indexOf(String(Number(c.grade)));
+  if (grader) descriptors.push({ name: "27501", values: [grader] });
+  if (step >= 0) descriptors.push({ name: "27502", values: [`27502${step}`] });
+  return { ...CONDITION.graded, descriptors };
+}
+
+// --- payloads --------------------------------------------------------------------------------------
+
+/** One eBay SKU per card. Alphanumeric, ≤50 chars. */
+export const skuFor = (cardId: string) => cardId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 50);
+
+export function buildAspects(c: CardDraft): Record<string, string[]> {
+  const a: Record<string, string[]> = { Sport: ["Football"], League: ["National Football League (NFL)"] };
+  const put = (k: string, v: string | number | null | undefined) => {
+    if (v !== null && v !== undefined && String(v).trim() !== "") a[k] = [String(v).trim()];
+  };
+  put("Player/Athlete", c.player_names);
+  put("Team", c.team);
+  put("Year Manufactured", c.year);
+  put("Season", c.year);
+  put("Card Manufacturer", c.brand);
+  put("Set", c.set_name);
+  put("Insert Set", c.subset);
+  put("Card Number", c.card_number);
+  put("Parallel/Variety", c.parallel ?? "Base");
+  put("Print Run", c.serial_to);
+  put("Autographed", c.is_auto ? "Yes" : "No");
+  const features = [c.is_rookie ? "Rookie" : null, c.is_patch ? "Patch" : null].filter((x): x is string => !!x);
+  if (features.length) a["Features"] = features;
+  if (isGraded(c)) {
+    a["Graded"] = ["Yes"];
+    put("Professional Grader", c.grader);
+    put("Grade", c.grade);
+  } else {
+    a["Graded"] = ["No"];
+  }
+  return a;
+}
+
+/** Offer price in cents: list price wins, estimate is the fallback. */
+export const priceCents = (c: Pick<CardDraft, "list_price_cents" | "estimate_cents">) => c.list_price_cents ?? c.estimate_cents ?? null;
+
+export function buildInventoryItem(c: CardDraft) {
+  const cond = conditionFor(c);
+  const title = ebayTitle(c);
+  return {
+    availability: { shipToLocationAvailability: { quantity: 1 } },
+    condition: cond.enum,
+    conditionDescriptors: cond.descriptors,
+    product: {
+      title,
+      description: `<p>${escapeHtml(title)}</p>`,
+      aspects: buildAspects(c),
+      ...(c.ebay_epid ? { epid: c.ebay_epid } : {}),
+    },
+  };
+}
+
+export function buildOffer(c: CardDraft, sku: string, env: EbayEnv = {}) {
+  const cents = priceCents(c);
+  if (cents === null) throw new DraftError("no_price", "Set an estimate or an eBay list price on the card first.");
+  const policies = {
+    fulfillmentPolicyId: env.EBAY_FULFILLMENT_POLICY_ID,
+    paymentPolicyId: env.EBAY_PAYMENT_POLICY_ID,
+    returnPolicyId: env.EBAY_RETURN_POLICY_ID,
+  };
+  return {
+    sku,
+    marketplaceId: MARKETPLACE,
+    format: "FIXED_PRICE",
+    availableQuantity: 1,
+    categoryId: CATEGORY_ID,
+    listingDescription: `<p>${escapeHtml(ebayTitle(c))}</p>`,
+    pricingSummary: { price: { value: (cents / 100).toFixed(2), currency: "USD" } },
+    ...(env.EBAY_MERCHANT_LOCATION_KEY ? { merchantLocationKey: env.EBAY_MERCHANT_LOCATION_KEY } : {}),
+    ...(Object.values(policies).every(Boolean) ? { listingPolicies: policies } : {}),
+  };
+}
+
+const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
+
+// --- errors and retry -----------------------------------------------------------------------------------
+
+export type DraftErrorCode = "not_configured" | "not_connected" | "not_found" | "no_price" | "ebay_error" | "save_failed";
+
+export class DraftError extends Error {
+  code: DraftErrorCode;
+  constructor(code: DraftErrorCode, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+/** eBay's error body in plain words. */
+export function ebayErrorMessage(status: number, body: unknown): string {
+  const errs = (body as { errors?: { message?: string; longMessage?: string }[] } | null)?.errors;
+  const text = errs?.map((e) => e.longMessage ?? e.message).filter(Boolean).join(" ");
+  if (status === 401 || status === 403) return `eBay refused the request (${status}). Connect your eBay account again. ${text ?? ""}`.trim();
+  if (status === 429) return "eBay is rate-limiting requests right now. Try again in a minute.";
+  if (status >= 500) return `eBay had a problem on its side (${status}). Try again shortly.`;
+  return text ? `eBay said: ${text}` : `eBay rejected the request (${status}).`;
+}
+
+export type Sleep = (ms: number) => Promise<void>;
+const defaultSleep: Sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** fetch with 2 retries (500 ms, then 1 s) on 429 and 5xx. */
+export async function ebayFetch(url: string, init: RequestInit, f: FetchLike, sleep: Sleep = defaultSleep): Promise<{ status: number; body: unknown }> {
+  let attempt = 0;
+  for (;;) {
+    const res = await f(url, init);
+    const retryable = res.status === 429 || res.status >= 500;
+    if (retryable && attempt < 2) {
+      await sleep(500 * 2 ** attempt++);
+      continue;
+    }
+    const text = await res.text();
+    let body: unknown = null;
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = null;
+    }
+    if (!res.ok) throw new DraftError("ebay_error", ebayErrorMessage(res.status, body));
+    return { status: res.status, body };
+  }
+}
+
+// --- orchestration --------------------------------------------------------------------------------------
+
+export type DraftResult = { offerId: string; listingId: string | null; sku: string; draftsUrl: string; already: boolean };
+
+type Deps = { db: SupabaseClient; env: EbayEnv; fetch?: FetchLike; sleep?: Sleep };
+
+export async function createDraft(cardId: string, userId: string, deps: Deps): Promise<DraftResult> {
+  const f = deps.fetch ?? fetch;
+  const cfg = ebayConfig(deps.env);
+  const secret = deps.env.EBAY_TOKEN_ENCRYPTION_KEY;
+  if (!cfg || !secret) throw new DraftError("not_configured", "eBay is not configured on the server (missing EBAY_* settings).");
+
+  const { data: card, error } = await deps.db.from("cards").select("*").eq("id", cardId).maybeSingle();
+  if (error) throw new DraftError("save_failed", error.message);
+  if (!card) throw new DraftError("not_found", "Card not found.");
+  const c = card as CardRow;
+
+  const { data: tok } = await deps.db.from("ebay_tokens").select("refresh_token_enc").eq("user_id", userId).maybeSingle();
+  if (!tok) throw new DraftError("not_connected", "Connect your eBay account first.");
+
+  const sku = skuFor(c.id);
+  const offer = buildOffer(c, sku, deps.env); // validates the price before any eBay call
+
+  const { data: existing } = await deps.db
+    .from("listings").select("id, external_id").eq("card_id", c.id).eq("channel", "ebay").eq("status", "draft").limit(1).maybeSingle();
+  if (existing?.external_id) {
+    return { offerId: existing.external_id as string, listingId: existing.id as string, sku, draftsUrl: DRAFTS_URL, already: true };
+  }
+
+  let access: string;
+  try {
+    access = (await refreshAccessToken(cfg, decrypt(tok.refresh_token_enc as string, secret), f)).accessToken;
+  } catch {
+    throw new DraftError("not_connected", "Your eBay connection expired. Connect your eBay account again.");
+  }
+  const headers = { authorization: `Bearer ${access}`, "content-type": "application/json", "content-language": "en-US" };
+  const base = `${apiBase(cfg)}/sell/inventory/v1`;
+
+  await ebayFetch(`${base}/inventory_item/${sku}`, { method: "PUT", headers, body: JSON.stringify(buildInventoryItem(c)) }, f, deps.sleep);
+  const created = await ebayFetch(`${base}/offer`, { method: "POST", headers, body: JSON.stringify(offer) }, f, deps.sleep);
+  const offerId = (created.body as { offerId?: string } | null)?.offerId;
+  if (!offerId) throw new DraftError("ebay_error", "eBay accepted the request but returned no offer id.");
+
+  const { data: row, error: saveErr } = await deps.db
+    .from("listings")
+    .insert({ card_id: c.id, channel: "ebay", external_id: offerId, status: "draft", title: ebayTitle(c), price_cents: priceCents(c), format: "fixed_price" })
+    .select("id")
+    .single();
+  if (saveErr) throw new DraftError("save_failed", `The eBay draft exists (offer ${offerId}) but saving it here failed: ${saveErr.message}`);
+  return { offerId, listingId: row.id as string, sku, draftsUrl: DRAFTS_URL, already: false };
+}

@@ -1,0 +1,175 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { buildAspects, buildInventoryItem, buildOffer, conditionFor, createDraft, DraftError, ebayFetch, skuFor } from "./ebayDraft.ts";
+import { decrypt, encrypt, makeState, readState, safeReturnPath } from "./ebayAuth.ts";
+import { challengeResponse } from "./ebayDeletion.ts";
+import { ebayTitle } from "./format.ts";
+
+const card = {
+  id: "11111111-2222-3333-4444-555555555555", year: 2026, brand: "Topps", set_name: "Chrome", subset: null, card_number: "101",
+  player_names: "Caleb Williams", team: "Bears", jersey_number: "18", parallel: "Gold Refractor", serial_to: 50, serial_number: null,
+  is_rookie: true, is_auto: false, auto_type: null, is_patch: false, grader: null, grade: null, grading_candidate: null,
+  cost_cents: null, comp_cents: null, estimate_cents: 4500, list_price_cents: null, status: "in_stock" as const, ebay_epid: null,
+  ebay_catalog_title: null, ebay_reference_ids: null, price_source_url: null, notes: null,
+};
+
+const SECRET = "test-encryption-key";
+const env = { EBAY_CLIENT_ID: "id", EBAY_CLIENT_SECRET: "sec", EBAY_RUNAME: "ru", EBAY_TOKEN_ENCRYPTION_KEY: SECRET, EBAY_ENV: "sandbox" };
+
+test("payload: title, specifics, price, no ePID by default", () => {
+  const item = buildInventoryItem(card);
+  assert.equal(item.product.title, ebayTitle(card));
+  assert.ok(item.product.title.length <= 80);
+  assert.ok(!("epid" in item.product));
+  const a = buildAspects(card);
+  assert.deepEqual(a["Player/Athlete"], ["Caleb Williams"]);
+  assert.deepEqual(a["Card Manufacturer"], ["Topps"]);
+  assert.deepEqual(a["Parallel/Variety"], ["Gold Refractor"]);
+  assert.deepEqual(a["Print Run"], ["50"]);
+  assert.deepEqual(a["Graded"], ["No"]);
+  assert.deepEqual(a["Features"], ["Rookie"]);
+  assert.equal(item.availability.shipToLocationAvailability.quantity, 1);
+  const offer = buildOffer(card, "SKU1");
+  assert.equal(offer.categoryId, "261328");
+  assert.equal(offer.marketplaceId, "EBAY_US");
+  assert.equal(offer.format, "FIXED_PRICE");
+  assert.equal(offer.pricingSummary.price.value, "45.00");
+});
+
+test("payload: list price beats estimate; ePID is sent when the card has one", () => {
+  assert.equal(buildOffer({ ...card, list_price_cents: 6000 }, "S").pricingSummary.price.value, "60.00");
+  assert.equal(buildInventoryItem({ ...card, ebay_epid: "123" }).product.epid, "123");
+});
+
+test("payload: no price is a plain-words error", () => {
+  assert.throws(() => buildOffer({ ...card, estimate_cents: null }, "S"), (e: unknown) => e instanceof DraftError && e.code === "no_price");
+});
+
+test("condition mapping: graded vs ungraded", () => {
+  assert.equal(conditionFor(card).id, "4000");
+  const g = conditionFor({ grader: "PSA", grade: "10" });
+  assert.equal(g.id, "2750");
+  assert.deepEqual(g.descriptors, [{ name: "27501", values: ["275010"] }, { name: "27502", values: ["275020"] }]);
+  assert.deepEqual(conditionFor({ grader: "BGS", grade: "9.5" }).descriptors[1], { name: "27502", values: ["275021"] });
+  const a = buildAspects({ ...card, grader: "PSA", grade: "9" });
+  assert.deepEqual(a["Graded"], ["Yes"]);
+  assert.deepEqual(a["Professional Grader"], ["PSA"]);
+  assert.deepEqual(a["Grade"], ["9"]);
+  assert.equal(conditionFor({ grader: "PSA", grade: null }).id, "4000");
+});
+
+test("sku is alphanumeric", () => assert.equal(skuFor(card.id), "11111111222233334444555555555555"));
+
+test("retry with backoff on 429 and 5xx, then succeed", async () => {
+  const statuses = [429, 503, 200];
+  const sleeps: number[] = [];
+  const f = async () => new Response(statuses.length > 1 ? "{}" : '{"offerId":"9"}', { status: statuses.shift()! });
+  const r = await ebayFetch("https://x", {}, f, async (ms) => void sleeps.push(ms));
+  assert.deepEqual(r.body, { offerId: "9" });
+  assert.deepEqual(sleeps, [500, 1000]);
+});
+
+test("gives up after 2 retries and explains in plain words", async () => {
+  let calls = 0;
+  const f = async () => (calls++, new Response("{}", { status: 429 }));
+  await assert.rejects(ebayFetch("https://x", {}, f, async () => {}), /rate-limiting/);
+  assert.equal(calls, 3);
+});
+
+test("eBay validation errors are quoted, not retried", async () => {
+  let calls = 0;
+  const f = async () => (calls++, new Response(JSON.stringify({ errors: [{ longMessage: "Category is invalid." }] }), { status: 400 }));
+  await assert.rejects(ebayFetch("https://x", {}, f, async () => {}), /Category is invalid/);
+  assert.equal(calls, 1);
+});
+
+// --- orchestration with a stub db and mocked eBay ------------------------------------------------
+
+function fakeDb(opts: { card?: unknown; token?: boolean; existing?: unknown }) {
+  const inserts: { table: string; row: unknown }[] = [];
+  const db = {
+    from(table: string) {
+      const b: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "limit"]) b[m] = () => b;
+      b.insert = (row: unknown) => (inserts.push({ table, row }), b);
+      const one = () => {
+        if (table === "cards") return { data: opts.card ?? null, error: null };
+        if (table === "ebay_tokens") return { data: opts.token ? { refresh_token_enc: encrypt("refresh-1", SECRET) } : null, error: null };
+        if (table === "listings") return { data: opts.existing ?? { id: "L1" }, error: null };
+        return { data: null, error: null };
+      };
+      b.maybeSingle = async () => one();
+      b.single = async () => ({ data: { id: "L1" }, error: null });
+      return b;
+    },
+  } as unknown as SupabaseClient;
+  return { db, inserts };
+}
+
+function mockEbay(calls: { url: string; method: string; body?: string }[]) {
+  return async (url: string, init?: RequestInit) => {
+    calls.push({ url, method: init?.method ?? "GET", body: init?.body as string | undefined });
+    if (url.includes("/oauth2/token")) return new Response('{"access_token":"at"}', { status: 200 });
+    if (url.includes("/inventory_item/")) return new Response(null, { status: 204 });
+    if (url.endsWith("/offer")) return new Response('{"offerId":"OFFER-7"}', { status: 201 });
+    return new Response("{}", { status: 404 });
+  };
+}
+
+test("no eBay token: a clear connect-first state, no eBay call", async () => {
+  const { db } = fakeDb({ card, token: false });
+  const calls: { url: string; method: string }[] = [];
+  await assert.rejects(createDraft(card.id, "u1", { db, env, fetch: mockEbay(calls) }), (e: unknown) => e instanceof DraftError && e.code === "not_connected" && /Connect your eBay account/.test(e.message));
+  assert.equal(calls.length, 0);
+});
+
+test("missing eBay settings is reported as not configured", async () => {
+  const { db } = fakeDb({ card, token: true });
+  await assert.rejects(createDraft(card.id, "u1", { db, env: {} }), (e: unknown) => e instanceof DraftError && e.code === "not_configured");
+});
+
+test("happy path: inventory item, unpublished offer, listings row; never publishes", async () => {
+  const { db, inserts } = fakeDb({ card, token: true, existing: null });
+  const calls: { url: string; method: string; body?: string }[] = [];
+  const r = await createDraft(card.id, "u1", { db, env, fetch: mockEbay(calls) });
+  assert.equal(r.offerId, "OFFER-7");
+  assert.equal(r.already, false);
+  assert.ok(calls.some((c) => c.method === "PUT" && c.url.startsWith("https://api.sandbox.ebay.com/sell/inventory/v1/inventory_item/")));
+  assert.ok(calls.some((c) => c.method === "POST" && c.url.endsWith("/sell/inventory/v1/offer")));
+  assert.ok(!calls.some((c) => /publish/.test(c.url)));
+  assert.equal(inserts.length, 1);
+  assert.equal(inserts[0].table, "listings");
+  assert.deepEqual(inserts[0].row, { card_id: card.id, channel: "ebay", external_id: "OFFER-7", status: "draft", title: ebayTitle(card), price_cents: 4500, format: "fixed_price" });
+});
+
+test("a card that already has a draft does not create a second one", async () => {
+  const { db, inserts } = fakeDb({ card, token: true, existing: { id: "L0", external_id: "OLD" } });
+  const calls: { url: string; method: string }[] = [];
+  const r = await createDraft(card.id, "u1", { db, env, fetch: mockEbay(calls) });
+  assert.deepEqual([r.offerId, r.already], ["OLD", true]);
+  assert.equal(calls.length, 0);
+  assert.equal(inserts.length, 0);
+});
+
+// --- crypto / state / deletion challenge ------------------------------------------------------------
+
+test("token encryption round-trips and rejects the wrong key", () => {
+  const blob = encrypt("refresh-token", SECRET);
+  assert.ok(!blob.includes("refresh-token"));
+  assert.equal(decrypt(blob, SECRET), "refresh-token");
+  assert.throws(() => decrypt(blob, "other-key"));
+});
+
+test("oauth state: round-trip, expiry, tamper, open-redirect guard", () => {
+  const s = makeState("jwt", "/cards/1", SECRET, 1000);
+  assert.deepEqual(readState(s, SECRET, 2000)?.ret, "/cards/1");
+  assert.equal(readState(s, SECRET, 1000 + 16 * 60_000), null);
+  assert.equal(readState(s.replace(/\.([^.])/, (_, c) => `.${c === "A" ? "B" : "A"}`), SECRET, 2000), null);
+  assert.equal(safeReturnPath("//evil.com"), "/");
+  assert.equal(safeReturnPath("https://evil.com"), "/");
+});
+
+test("account-deletion challenge is the hex sha256 of code + token + endpoint", () => {
+  assert.equal(challengeResponse("a", "b", "c"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+});
