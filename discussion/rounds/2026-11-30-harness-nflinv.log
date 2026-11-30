@@ -52,3 +52,14 @@ Index: /home/dennis/nflinventory/discussion/claims/C005-cold-start-build-fails-o
  opened: 2026-11-22
 
 [0m
+[0m$ [0mbin/sync
+reindexed 11 claims, 0 decisions
+synced to origin/main
+[0m
+Settled C005.
+
+- Wrote `discussion/claims/C005-cold-start-build-fails-opaque-without-en/r04-settle--kimi-k3-1-pro.md` (round 4, role adjudicator, model `moonshotai/kimi-k3.1-pro:free`, harness opencode via bin/numes-round.sh).
+- Independence: boundary round, previous round (r03) was `claude-sonnet-5-5`, not my model — rule holds; gate passed in sync.
+- Ruling: SETTLE with r03's **weakened** verdict, confidence medium. The falsifier ("falsified if the documented build path succeeds") was already met by r01's runs B/C/E and the documented Vercel path, and r03 already weighed that. No new evidence justifies reopen; evidence is not unfillable. R03's story-layer output stands: keep the fail-fast throw, one README line about `npm run build` needing the two `.env.example` vars, no lazy client.
+- Updated `claim.md`: `status: settled`, `round: 4` (verdict/confidence unchanged).
+- `bin/sync`: gate clean, reindexed 11 claims, committed and pushed to origin/main.
