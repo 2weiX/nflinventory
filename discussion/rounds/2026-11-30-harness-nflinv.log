@@ -185,3 +185,4 @@ Done.
 - Updated only `claim.md` status/round alongside the round, then ran `bin/sync` → committed `dc8e082` and pushed to `origin/main`. No app code, STORIES.md, or database touched.
 
 Note for the operator: C008's GitHub issue should now be closed to move its board card to Done (the harness owns that step).
+[04:26] IDLE after 2 rounds - stopping

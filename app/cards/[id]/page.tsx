@@ -186,9 +186,7 @@ export default function CardPage() {
               {card.ebay_catalog_title ?? "Open catalog page"} ↗
             </a>
           )}
-          <button className="btn w-full justify-center" disabled title="Available once your eBay developer keys are approved">
-            Create eBay draft (soon)
-          </button>
+          {!isNew && <EbayDraftButton cardId={id} />}
         </div>
 
         {!isNew && (
@@ -200,6 +198,52 @@ export default function CardPage() {
 
         {!isNew && <SalesBox cardId={id} cost={card.cost_cents} sales={sales} onChange={(s) => { setSales(s); if (s.length) set("status", "sold"); }} />}
       </aside>
+    </div>
+  );
+}
+
+type DraftState =
+  | { kind: "idle" | "working" }
+  | { kind: "done"; draftsUrl: string; already: boolean }
+  | { kind: "connect" }
+  | { kind: "error"; message: string };
+
+function EbayDraftButton({ cardId }: { cardId: string }) {
+  const [state, setState] = useState<DraftState>({ kind: "idle" });
+  const authHeader = async () => ({ authorization: `Bearer ${(await supabase.auth.getSession()).data.session?.access_token ?? ""}` });
+
+  async function create() {
+    setState({ kind: "working" });
+    const res = await fetch("/api/ebay/draft", { method: "POST", headers: { ...(await authHeader()), "content-type": "application/json" }, body: JSON.stringify({ card_id: cardId }) });
+    const j = await res.json().catch(() => ({}));
+    if (res.ok) return setState({ kind: "done", draftsUrl: j.draftsUrl, already: !!j.already });
+    setState(j.error === "not_connected" ? { kind: "connect" } : { kind: "error", message: j.message ?? "Could not create the draft." });
+  }
+
+  async function connect() {
+    const res = await fetch(`/api/ebay/auth/start?return=${encodeURIComponent(`/cards/${cardId}`)}`, { headers: await authHeader() });
+    const j = await res.json().catch(() => ({}));
+    if (res.ok && j.url) window.location.href = j.url;
+    else setState({ kind: "error", message: j.message ?? "Could not start the eBay connection." });
+  }
+
+  return (
+    <div className="space-y-2">
+      <button className="btn w-full justify-center" disabled={state.kind === "working"} onClick={create}>
+        {state.kind === "working" ? "Creating draft…" : "Create eBay draft"}
+      </button>
+      {state.kind === "done" && (
+        <p className="text-xs text-emerald-700">
+          {state.already ? "A draft already exists for this card. " : "Draft created. "}
+          <a className="underline" href={state.draftsUrl} target="_blank" rel="noreferrer">Open Seller Hub drafts ↗</a> to add photos and check it.
+        </p>
+      )}
+      {state.kind === "connect" && (
+        <p className="text-xs text-amber-700">
+          Connect your eBay account first. <button className="underline" onClick={connect}>Connect eBay</button>
+        </p>
+      )}
+      {state.kind === "error" && <p className="text-xs text-red-600">{state.message}</p>}
     </div>
   );
 }
