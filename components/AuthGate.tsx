@@ -9,6 +9,7 @@ import { supabase } from "@/lib/supabase";
 const NAV = [
   { href: "/", label: "Inventory" },
   { href: "/cards/new", label: "Add card" },
+  { href: "/entry", label: "Quick entry" },
   { href: "/import", label: "Import" },
   { href: "/sales", label: "Sales & profit" },
 ];

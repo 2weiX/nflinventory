@@ -16,6 +16,22 @@ Evidence: `node --test lib/*.test.ts` 29/29 pass. `npm run typecheck` and `next 
 Open issues / next step: `npm install` (adds `@modelcontextprotocol/sdk` only if wanted), run typecheck and build, fix anything they flag, commit, PR, merge per AGENTS.md. Acceptance items still open: Supabase OAuth server + consent page, claude.ai end-to-end test, two-account isolation test.
 Anything Dennis must do: enable Supabase Auth → OAuth Server (dynamic client registration) and set a consent URL; needed before claude.ai can sign in.
 
+## 2026-11-28 · Claude Sonnet 5.5 · S17 Quick mass entry
+Status: In progress (code, tests and typecheck done; `next build` NOT run here; nothing committed, no PR; migration not applied)
+Branch / PR: story/s17-mass-entry (worktree .worktrees/s17-grid), uncommitted.
+What changed:
+- `/entry` page (app/entry/page.tsx, "Quick entry" in the nav): keyboard grid Set / Card # / Parallel hint. Enter and arrows move down/up, Tab moves right, Enter on the last row adds one. Pasting text containing a tab or newline into any cell is parsed as TSV/CSV (header line dropped) and fills rows from that cell down.
+- `POST /api/entry` (app/api/entry/route.ts): runs as the signed-in user (access token forwarded, so RLS applies). Resolves rows against `checklist_cache`: exact → card created with platform identity; ambiguous → returned as a review list, NOT created; no match → created as free text with `unverified = true`. A second call `{choices}` creates the cards for review picks (variant re-read from the cache server-side). Max 500 rows.
+- Summary line (created / matched / in review / unverified), unverified list with reasons, and per-set checklist dates (stale-cache visibility).
+- lib/entry.ts + lib/entry.test.ts: paste parsing and resolution (set and card-number normalisation, base card for an empty hint, exact then word-subset hint match).
+- supabase/migrations/0003_checklist_cache.sql: `checklist_cache` (RLS, own rows) and `cards.unverified boolean default false`. Additive only. NOT applied to the database.
+Evidence: `npm test` 19 pass (incl. 3 new); `npm run typecheck` clean. `npm run build` could not run: `npm install` fails in this worktree with EROFS (read-only symlink creation in node_modules/.bin), so next is not installed here.
+Open issues / next step:
+- Apply 0003 (additive), then run `npm install && npm run build` where installs work; open PR.
+- TODO (harness): populate `checklist_cache` per set from the football MCP checklist tool (rows: set_key = lowercase letters+digits of the set name, set_label, card_no, player_names, team, subset, parallel, serial_to, flags, checklist_date). The app cannot reach the MCP from Vercel, so the spec's lazy fetch-on-first-use and the per-set refresh button are not built; until a set is cached its rows land as unverified. Cache rows are per user (user_id), so the harness must write them as Dennis's user (or the policy needs a shared variant if an S16 ingest token is used).
+- Review picks are per row, not once per group of identical hints.
+Anything Dennis must do: decide how the harness authenticates when writing checklist_cache (user token vs. the S16 ingest token).
+
 ## 2026-11-24 · Claude Sonnet 5.5 · C002 + C003 import data-loss fixes
 Status: In progress (code done and built clean; PR not opened; count query untested live)
 Branch / PR: story/C002-C003-import-data-loss, no PR yet. The page edit was swept into the harness's commit 4b4f9e3 on main; lib/importResult.ts and its test are committed on the branch (1830936).
