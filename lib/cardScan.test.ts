@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   anthropicCall, base64Bytes, checkImage, MAX_IMAGE_BYTES, openrouterCall, parseCandidate, RETRY_REMINDER, scanCard, scanWith, ScanError,
 } from "./cardScan.ts";
-import { handleScan } from "./scanHandler.ts";
+import { scanRequest } from "./scanHandler.ts";
 
 const IMG = { imageB64: Buffer.from("fakejpeg").toString("base64"), mediaType: "image/jpeg" };
 const GOOD = { year: 2026, brand: "Topps", set_name: "Chrome", card_number: "101", player_names: "Caleb Williams", is_rookie: true, confidence: 0.9 };
@@ -115,42 +115,59 @@ test("5 MB cap, media type and junk are rejected before any call", async () => {
   assert.equal(calls.length, 0);
 });
 
-// A client that records every call; the scan path must not touch the data tables at all.
-function spyClient() {
+// A stand-in for the Supabase client: auth.getUser works, every other property access is recorded.
+// If the route ever called .from(...).insert() or .rpc(), `touched` would show it.
+function mockSupabase(goodToken: string, userId = "user-1") {
   const touched: string[] = [];
-  const handler = (path: string): any => new Proxy(() => {}, {
-    get: (_t, p) => handler(`${path}.${String(p)}`),
-    apply: () => { touched.push(path); return handler(path); },
+  const trap = (path: string): any => new Proxy(() => {}, {
+    get: (_t, p) => (touched.push(`${path}.${String(p)}`), trap(`${path}.${String(p)}`)),
+    apply: () => (touched.push(`${path}()`), trap(`${path}()`)),
   });
-  return { client: handler("db"), touched };
+  const db = new Proxy({} as Record<string, unknown>, {
+    get: (_t, p) => (p === "auth"
+      ? { getUser: async (t: string) => ({ data: { user: t === goodToken ? { id: userId } : null } }) }
+      : trap(`db.${String(p)}`)),
+  });
+  return { db: db as any, touched };
 }
 
-test("handleScan: signed-out is 401 and never scans; signed-in returns the candidate and writes nothing", async () => {
-  const { client, touched } = spyClient();
+const jsonReq = (auth: string | null, body: unknown) =>
+  new Request("http://x/api/scan", { method: "POST", headers: { "content-type": "application/json", ...(auth ? { authorization: auth } : {}) }, body: JSON.stringify(body) });
+
+test("scanRequest: signed-out is 401 before the body is read; signed-in returns the candidate and the DB is never touched", async () => {
+  const { db, touched } = mockSupabase("good");
   const m = mockFetch([anthropicReply(JSON.stringify(GOOD))]);
-  const env = { ANTHROPIC_API_KEY: "k" };
-  const getUser = async (t: string) => { client.auth.getUser(t); return t === "good" ? "user-1" : null; };
+  const deps = { env: { ANTHROPIC_API_KEY: "k" }, fetch: m.f };
   const body = { image_b64: IMG.imageB64, media_type: IMG.mediaType };
 
-  const no = await handleScan("", body, { env, fetch: m.f, getUser });
+  const unauth = jsonReq(null, body);
+  const no = await scanRequest(unauth, db, deps);
   assert.equal(no.status, 401);
+  assert.equal(unauth.bodyUsed, false); // 401 first: the body was never consumed
   assert.equal(m.calls.length, 0);
 
-  const yes = await handleScan("Bearer good", body, { env, fetch: m.f, getUser });
+  const yes = await scanRequest(jsonReq("Bearer good", body), db, deps);
   assert.equal(yes.status, 200);
   assert.deepEqual(Object.keys(yes.json).sort(), ["candidate", "model", "provider"]);
-  assert.deepEqual(touched, ["db.auth.getUser"]); // only the auth lookup; zero from/insert/update/upsert/delete
+  assert.deepEqual(touched, []); // no .from / .rpc / .storage / write method of any kind
 
-  const bad = await handleScan("Bearer good", { image_b64: 5 }, { env, fetch: m.f, getUser });
+  const bad = await scanRequest(jsonReq("Bearer good", { image_b64: 5 }), db, deps);
   assert.equal(bad.status, 400);
+  assert.deepEqual(touched, []);
 });
 
-test("scan route source has no database write calls", async () => {
-  const { readFileSync } = await import("node:fs");
-  for (const f of ["../app/api/scan/route.ts", "./scanHandler.ts", "./cardScan.ts"]) {
-    const src = readFileSync(new URL(f, import.meta.url), "utf8");
-    assert.ok(!/\.(insert|upsert|update|delete|rpc)\(|\.from\(["'`]/.test(src), `${f} must not write`);
-  }
+test("scanRequest: 21st scan in a minute is 429, per user, and the window slides", async () => {
+  const { db } = mockSupabase("rl", "user-rl");
+  const m = mockFetch(Array.from({ length: 25 }, () => () => anthropicReply(JSON.stringify(GOOD))()));
+  let t = 1_000_000;
+  const deps = { env: { ANTHROPIC_API_KEY: "k" }, fetch: m.f, now: () => t };
+  const body = { image_b64: IMG.imageB64, media_type: IMG.mediaType };
+  for (let i = 0; i < 20; i++) assert.equal((await scanRequest(jsonReq("Bearer rl", body), db, deps)).status, 200);
+  const over = await scanRequest(jsonReq("Bearer rl", body), db, deps);
+  assert.equal(over.status, 429);
+  assert.match((over.json as { error: string }).error, /20 per minute/);
+  t += 61_000;
+  assert.equal((await scanRequest(jsonReq("Bearer rl", body), db, deps)).status, 200);
 });
 
 import { canConfirm, resolveForm, setVariants, unverifiedCard, type ReviewForm } from "./scanReview.ts";

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildAspects, buildInventoryItem, buildOffer, conditionFor, createDraft, DraftError, ebayFetch, skuFor } from "./ebayDraft.ts";
 import { decrypt, encrypt, makeState, readState, safeReturnPath } from "./ebayAuth.ts";
-import { challengeResponse } from "./ebayDeletion.ts";
+import { challengeResponse, eraseEbayData } from "./ebayDeletion.ts";
 import { ebayTitle } from "./format.ts";
 
 const card = {
@@ -172,4 +172,53 @@ test("oauth state: round-trip, expiry, tamper, open-redirect guard", () => {
 
 test("account-deletion challenge is the hex sha256 of code + token + endpoint", () => {
   assert.equal(challengeResponse("a", "b", "c"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+});
+
+test("state carries the nonce", () => {
+  assert.equal(readState(makeState("jwt", "/", SECRET, 1000, "n1"), SECRET, 2000)?.nonce, "n1");
+});
+
+test("an existing unpublished offer for the SKU is adopted, not duplicated", async () => {
+  const { db, inserts } = fakeDb({ card, token: true, existing: null });
+  const calls: { url: string; method: string }[] = [];
+  const f = async (url: string, init?: RequestInit) => {
+    calls.push({ url, method: init?.method ?? "GET" });
+    if (url.includes("/oauth2/token")) return new Response('{"access_token":"at"}', { status: 200 });
+    if (url.includes("/inventory_item/")) return new Response(null, { status: 204 });
+    if (url.includes("/offer?sku=")) return new Response('{"offers":[{"offerId":"OFFER-OLD","status":"UNPUBLISHED"}]}', { status: 200 });
+    return new Response("{}", { status: 500 });
+  };
+  const r = await createDraft(card.id, "u1", { db, env, fetch: f, sleep: async () => {} });
+  assert.equal(r.offerId, "OFFER-OLD");
+  assert.ok(!calls.some((c) => c.method === "POST" && c.url.endsWith("/offer")));
+  assert.equal(inserts.length, 1);
+});
+
+function eraseDb(failTable?: string, owners: string[] = ["u1"]) {
+  const deletes: string[] = [];
+  const db = {
+    from(table: string) {
+      const b: any = {};
+      b.select = () => b;
+      b.eq = () => (table === "ebay_tokens" && !b.deleting ? Promise.resolve({ data: owners.map((user_id) => ({ user_id })), error: null }) : b);
+      b.delete = () => ((b.deleting = true), b);
+      b.in = () => (deletes.push(table), Promise.resolve({ error: table === failTable ? { message: "boom" } : null }));
+      return b;
+    },
+  };
+  return { db, deletes };
+}
+
+test("erase: removes listings and tokens and reports the count", async () => {
+  const { db, deletes } = eraseDb();
+  assert.deepEqual(await eraseEbayData(db, { userId: "e1", username: null }), { erased: 1, failed: [] });
+  assert.deepEqual(deletes, ["listings", "ebay_tokens"]);
+});
+
+test("erase: a failed delete is reported, the other still runs", async () => {
+  const { db, deletes } = eraseDb("listings");
+  const r = await eraseEbayData(db, { userId: "e1", username: null });
+  assert.deepEqual(r.failed, ["listings: boom"]);
+  assert.equal(r.erased, 0);
+  assert.deepEqual(deletes, ["listings", "ebay_tokens"]);
 });
