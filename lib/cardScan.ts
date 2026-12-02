@@ -138,7 +138,11 @@ export function anthropicCall(apiKey: string, model: string, f: FetchFn = fetch,
       f,
       "https://api.anthropic.com/v1/messages",
       { "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
-      { model, max_tokens: 600, system: SYSTEM_PROMPT, output_config: { effort: "low" }, messages: [{ role: "user", content }] },
+      // neonbinder's finding, reproduced live (2026-12-01): with effort low the
+      // model still emits a thinking block before the text block, and thinking
+      // counts toward max_tokens - a 600 cap dies at max_tokens with no text.
+      // 4096 is their runaway ceiling; billing is on tokens used, not the cap.
+      { model, max_tokens: 4096, system: SYSTEM_PROMPT, output_config: { effort: "low" }, messages: [{ role: "user", content }] },
       "Anthropic",
       delays,
     );
