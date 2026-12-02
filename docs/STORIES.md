@@ -45,7 +45,7 @@ He works at a desk for bulk jobs and on his phone at shows. He also works throug
 | S12 | Match cards to the eBay catalog | P1 | 🔨 production taxonomy + Browse live now; Catalog product search and the sold-comps API are gated |
 | S13 | Whatnot integration | P3 | 💤 |
 | S14 | Link cards to the break they came from | P3 | 💤 |
-| S15 | Scan photos to add cards | P3 | 💤 |
+| S15 | Scan photos to add cards | P1 | 🔜 pulled up by owner ruling 2026-11-30 (neonbinder grant) — model provider: Anthropic CLI or OpenRouter (both viable, decide at build) |
 
 ---
 
@@ -291,7 +291,54 @@ the app. What he wants instead is a **mass-entry grid that emulates his Google S
 - [ ] After every submit: a summary line - N cards created, N matched to the platform, N in review, N unverified - and the review list is one click, not a wall.
 - [ ] The cache records which set version it came from (the MCP's checklist date) so a stale cache is visible; a refresh button re-pulls one set.
 
-## 💤 Later: S13 Whatnot integration (selling side; board pricing is S16) · S14 link cards to the break they came from (from Dennis's break trackers) · S15 photo scanning with a review step
+## 💤 Later: S13 Whatnot integration (selling side; board pricing is S16) · S14 link cards to the break they came from (from Dennis's break trackers)
+
+---
+
+## S15 · Scan photos to add cards 🔜 P1 (pulled up 2026-11-30, from issues #7 #8)
+*As Dennis, I drop one or more card photos into the app, it identifies each card from the image, shows me what it found, and nothing saves until I say yes.*
+
+**Provider ruling (owner, 2026-11-30):** the classifier must run on EITHER the Anthropic API
+(what neonbinder's preprocess service uses — `claude-haiku-5-5`, effort low, strict-JSON prompt,
+~$0.01-0.05/card) OR OpenRouter (vision-capable allowed models: GPT-6 family, GLM flash tiers,
+Kimi k3 — verified live 2026-11-30 with an image call). The Anthropic CLI itself is NOT a
+runtime API for the app (it is a coding agent, not an inference endpoint); "bind into the
+anthropic cli" in practice means the Anthropic API key the CLI account holds. Both providers
+speak the same image+text message shape; the build should abstract the client behind one
+interface with the provider (and model) as config, so switching is an env var.
+
+**License basis (the neonbinder grant, see External references):** code may be BORROWED from
+`neonbinder/neonbinder-app` (MIT terms on the thread, credited). Credit both repos in the story's
+module headers. Reference points verified in the clone:
+- `services/preprocess/` — FastAPI crop/OCR/classify cascade (SAM crop, Vision OCR, Anthropic
+  classify). Their `_call_model` shows the image+strict-JSON prompt shape; their Haiku 5.5
+  eval (106/106 card-number reads at effort low) picked the model and effort we should default to.
+- `apps/web/app/collection/final/intake/RealAddCardsTab.tsx` — the review-before-save intake UX
+  ("the matcher proposes and explains, nothing saves until you say yes"), keyboard flow,
+  idempotent per-pair saves.
+- `apps/scanner/` — Mac sheet-fed scanner client (S15b candidate, separate story later).
+
+Build order for this story:
+- [ ] `lib/cardScan.ts` — provider-agnostic vision client: image (base64 or upload URL) in,
+      strict-JSON card fields out (year, brand, set, subset, player, card number, parallel hint,
+      RC/auto/patch flags). Provider = `SCAN_PROVIDER` env (`anthropic` | `openrouter`),
+      model per provider. Retry on JSON-parse failure with the firmer reminder (their pattern).
+- [ ] Next.js route `app/api/scan/route.ts` — accepts uploaded photos (client-side downscale to
+      ≤5 MB base64), calls `lib/cardScan`, returns the candidate WITHOUT saving. Cost note:
+      one call per photo side; the UI shows the provider+model used.
+- [ ] The review step: reuse the intake-grid patterns from S17 — candidate card shown against
+      the football MCP checklist (`pc`-style resolution), Dennis confirms or edits, THEN the
+      add-card write happens through the normal S3/S17 path. Nothing auto-saves.
+- [ ] Checklist matching: the scan's fields resolve against the platform checklist first
+      (S17's `checklist_cache`), fuzzy match shown with confidence; a miss is a free-text card
+      with the unverified flag, never a wrong match.
+- [ ] Tests: JSON parsing, both provider adapters (mocked), downscale limit, no-save guarantee.
+
+Environment: `SCAN_PROVIDER`, `ANTHROPIC_API_KEY` (already live, ~$195 unspent) or
+`OPENROUTER_API_KEY`. Per-card cost lands at fractions of a cent on GLM flash, ~1-5 cents on
+Haiku 5.5.
+
+---
 
 ---
 
