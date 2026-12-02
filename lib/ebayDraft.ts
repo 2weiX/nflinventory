@@ -204,8 +204,19 @@ export async function createDraft(cardId: string, userId: string, deps: Deps): P
   const base = `${apiBase(cfg)}/sell/inventory/v1`;
 
   await ebayFetch(`${base}/inventory_item/${sku}`, { method: "PUT", headers, body: JSON.stringify(buildInventoryItem(c)) }, f, deps.sleep);
-  const created = await ebayFetch(`${base}/offer`, { method: "POST", headers, body: JSON.stringify(offer) }, f, deps.sleep);
-  const offerId = (created.body as { offerId?: string } | null)?.offerId;
+  // A previous attempt may have made the offer and then failed to save it here (save_failed): adopt it.
+  let offerId: string | undefined;
+  const probe = await f(`${base}/offer?sku=${encodeURIComponent(sku)}`, { method: "GET", headers });
+  if (probe.status !== 404) { // 404 = no offers for this SKU yet, the normal first-time case
+    const body = await probe.json().catch(() => null);
+    if (!probe.ok) throw new DraftError("ebay_error", ebayErrorMessage(probe.status, body));
+    const offers = (body as { offers?: { offerId?: string; status?: string }[] } | null)?.offers ?? [];
+    offerId = offers.find((o) => o.status === "UNPUBLISHED" || o.status === "DRAFT")?.offerId;
+  }
+  if (!offerId) {
+    const created = await ebayFetch(`${base}/offer`, { method: "POST", headers, body: JSON.stringify(offer) }, f, deps.sleep);
+    offerId = (created.body as { offerId?: string } | null)?.offerId;
+  }
   if (!offerId) throw new DraftError("ebay_error", "eBay accepted the request but returned no offer id.");
 
   const { data: row, error: saveErr } = await deps.db

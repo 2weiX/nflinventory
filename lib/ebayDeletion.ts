@@ -46,3 +46,36 @@ export function deletionTarget(payload: unknown): { userId: string | null; usern
   if (!d || (!d.userId && !d.username)) return null;
   return { userId: d.userId ?? null, username: d.username ?? null };
 }
+
+type DbLike = { from: (t: string) => any };
+
+/**
+ * Erases the stored eBay data of the account named in a deletion notice. Every delete result is checked;
+ * failures are collected, not thrown, so one bad table does not stop the rest.
+ * eBay ids and tokens go; the cards themselves are the user's own inventory and stay.
+ */
+export async function eraseEbayData(db: DbLike, target: { userId: string | null; username: string | null }): Promise<{ erased: number; failed: string[] }> {
+  const failed: string[] = [];
+  const owners = new Set<string>();
+  for (const [col, val] of [["ebay_user_id", target.userId], ["ebay_username", target.username]] as const) {
+    if (!val) continue;
+    const { data, error } = await db.from("ebay_tokens").select("user_id").eq(col, val);
+    if (error) failed.push(`ebay_tokens lookup by ${col}: ${error.message}`);
+    for (const r of (data ?? []) as { user_id: string }[]) owners.add(r.user_id);
+  }
+  if (!owners.size) return { erased: 0, failed };
+  const ids = [...owners];
+  const steps: [string, () => Promise<{ error: { message: string } | null }>][] = [
+    ["listings", () => db.from("listings").delete().eq("channel", "ebay").in("user_id", ids)],
+    ["ebay_tokens", () => db.from("ebay_tokens").delete().in("user_id", ids)],
+  ];
+  for (const [table, run] of steps) {
+    try {
+      const { error } = await run();
+      if (error) failed.push(`${table}: ${error.message}`);
+    } catch (e) {
+      failed.push(`${table}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  return { erased: failed.length ? 0 : ids.length, failed };
+}

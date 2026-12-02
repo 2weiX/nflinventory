@@ -2,6 +2,20 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-12-02 · Claude Sonnet 5.5 · checker round 1 fixes
+Status: In progress (code, tests, typecheck done; `next build` could NOT run here; nothing committed)
+Branch / PR: fix/checker-round-1, uncommitted worktree for review.
+What changed:
+- eBay account deletion (`app/api/ebay/account-deletion/route.ts`, `lib/ebayDeletion.ts`): erase moved to `eraseEbayData(db, target)`; every delete result is checked, failures are collected, and the route answers 200 `{erased, failed}` (after the erase, no longer in `after()`). A missing `SUPABASE_SECRET_KEY` / URL logs a clear error and reports it in `failed`. A malformed JSON body after a valid signature returns 200, not 500.
+- OAuth callback: if the identity lookup returns neither user id nor username, the connect fails (`?ebay=identity_failed`) and no token is stored.
+- OAuth replay: `start` sets httpOnly, SameSite=Lax, 15-min cookie `ebay_oauth_nonce` (Path `/api/ebay/auth`, Secure in production) with a random nonce also inside the encrypted state; `callback` returns 401 in plain words unless the cookie equals the state nonce, and clears the cookie on every outcome.
+- `lib/ebayDraft.ts`: before POSTing an offer, GET `/offer?sku=`; an UNPUBLISHED/DRAFT offer is adopted (404 = none). A save_failed retry therefore reuses the offer.
+- Scan: `handleScan` checks sign-in first (401, body untouched), then 20 scans/min per user in memory (429), then reads the body via a callback. New `scanRequest(req, db)` holds the whole route logic; `app/api/scan/route.ts` only builds the client.
+- Test honesty: the circular spy is replaced by a mocked Supabase client injected into `scanRequest` whose every access other than `auth.getUser` is recorded; the test asserts none, and that an unauthenticated request's body was never consumed. Added tests for the 429 window, state nonce, offer adoption and erase success/failure.
+Evidence: `npm test` 69/69, `npm run typecheck` clean. `npm run build` fails here only on `.vscode` permission denied (same as the S11/S15 entries).
+Open issues / next step: run `npm run build` where `.vscode`/`.idea` are readable. The UI does not yet show the `?ebay=` result (`identity_failed` included), so the plain-word message for a failed connect is not displayed anywhere yet (app/cards UI was out of scope). The in-memory scan limit is per server instance.
+Anything Dennis must do: confirm `SUPABASE_SECRET_KEY` is set in Vercel (the deletion route needs it).
+
 ## 2026-12-02 · Claude Sonnet 5.5 · S15 Scan photos to add cards (core)
 Status: In progress (code, tests, typecheck done; `next build` could NOT run here; committed on the branch, no PR, not merged, nothing live-tested)
 Branch / PR: story/s15-scan, no PR yet.

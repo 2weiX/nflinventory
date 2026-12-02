@@ -54,10 +54,13 @@ export function decrypt(blob: string, secret: string): string {
 // The callback is a plain browser redirect with no Authorization header, so the signed-in user's
 // token travels inside the (encrypted, short-lived) `state`. RLS then scopes the token write.
 
-export type OAuthState = { at: string; ret: string; exp: number };
+export type OAuthState = { at: string; ret: string; exp: number; nonce?: string };
 
-export function makeState(accessToken: string, ret: string, secret: string, now = Date.now()): string {
-  const s: OAuthState = { at: accessToken, ret: safeReturnPath(ret), exp: now + 15 * 60_000 };
+export const NONCE_COOKIE = "ebay_oauth_nonce";
+export const newNonce = () => randomBytes(16).toString("base64url");
+
+export function makeState(accessToken: string, ret: string, secret: string, now = Date.now(), nonce?: string): string {
+  const s: OAuthState = { at: accessToken, ret: safeReturnPath(ret), exp: now + 15 * 60_000, nonce };
   return encrypt(JSON.stringify(s), secret);
 }
 
