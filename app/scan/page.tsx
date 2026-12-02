@@ -1,0 +1,263 @@
+"use client";
+
+// Photo scan (S15): drop, paste or pick card photos; each is downscaled in the browser, scanned, and shown as an
+// editable form next to its checklist match. Nothing is saved until Dennis confirms a card. Review-before-save
+// UX pattern borrowed from neonbinder/neonbinder-app (MIT, github.com/neonbinder/neonbinder-app),
+// credited per the license note in docs/STORIES.md.
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { supabase } from "@/lib/supabase";
+import type { CacheRow, Resolution } from "@/lib/entry";
+import type { CardCandidate } from "@/lib/cardScan";
+import { canConfirm, lookupKeys, resolveForm, unverifiedCard, type ReviewForm } from "@/lib/scanReview";
+
+const MAX_EDGE = 1600;
+const MAX_B64 = 4 * 1024 * 1024; // stay under the 5 MB provider cap and Vercel's body limit
+
+type Item = {
+  id: number;
+  name: string;
+  preview: string;
+  state: "scanning" | "ready" | "error" | "saved";
+  error?: string;
+  model?: string;
+  confidence?: number | null;
+  form: ReviewForm;
+  reviewed: boolean;
+  pick?: string; // cache id chosen among several variants
+};
+
+const blank: ReviewForm = { year: "", brand: "", set_name: "", subset: "", player_names: "", card_number: "", parallel: "", is_rookie: false, is_auto: false, is_patch: false };
+const formFrom = (c: CardCandidate): ReviewForm => ({
+  year: c.year ? String(c.year) : "", brand: c.brand ?? "", set_name: c.set_name ?? "", subset: c.subset ?? "", player_names: c.player_names ?? "",
+  card_number: c.card_number ?? "", parallel: c.parallel ?? "", is_rookie: !!c.is_rookie, is_auto: !!c.is_auto, is_patch: !!c.is_patch,
+});
+
+async function token() {
+  const { data } = await supabase.auth.getSession();
+  return data.session?.access_token ?? "";
+}
+
+/** Downscales to MAX_EDGE and re-encodes as JPEG, lowering quality until the base64 fits. */
+async function shrink(file: File): Promise<{ b64: string; preview: string }> {
+  const bmp = await createImageBitmap(file).catch(() => null);
+  if (!bmp) throw new Error("That file is not an image the browser can read.");
+  const k = Math.min(1, MAX_EDGE / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bmp.width * k);
+  canvas.height = Math.round(bmp.height * k);
+  canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  for (const q of [0.85, 0.7, 0.55, 0.4]) {
+    const url = canvas.toDataURL("image/jpeg", q);
+    const b64 = url.split(",")[1];
+    if (b64.length <= MAX_B64) return { b64, preview: url };
+  }
+  throw new Error("Could not shrink that photo under 5 MB.");
+}
+
+async function scan(b64: string, hint: string) {
+  const res = await fetch("/api/scan", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${await token()}` },
+    body: JSON.stringify({ image_b64: b64, media_type: "image/jpeg", hint }),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error ?? "Scan failed.");
+  return json as { candidate: CardCandidate; model: string; provider: string };
+}
+
+async function loadCache(f: ReviewForm): Promise<CacheRow[]> {
+  const { setKeys, cardNos } = lookupKeys(f);
+  if (!setKeys.length || !cardNos.length) return [];
+  const { data } = await supabase.from("checklist_cache").select("*").in("set_key", setKeys).in("card_no", cardNos).limit(200);
+  return (data ?? []) as unknown as CacheRow[];
+}
+
+const FIELDS: { key: keyof ReviewForm; label: string }[] = [
+  { key: "year", label: "Year" }, { key: "brand", label: "Brand" }, { key: "set_name", label: "Set" }, { key: "subset", label: "Subset" },
+  { key: "player_names", label: "Player" }, { key: "card_number", label: "Card #" }, { key: "parallel", label: "Parallel" },
+];
+const FLAGS: { key: "is_rookie" | "is_auto" | "is_patch"; label: string }[] = [
+  { key: "is_rookie", label: "Rookie" }, { key: "is_auto", label: "Auto" }, { key: "is_patch", label: "Patch" },
+];
+
+function Row({ item, onChange, onConfirm, onResolve }: { item: Item; onChange: (p: Partial<Item>) => void; onConfirm: (res: Resolution | null) => void; onResolve: (res: Resolution) => void }) {
+  const [res, setRes] = useState<Resolution | null>(null);
+  const f = item.form;
+  const sig = [f.year, f.brand, f.set_name, f.card_number, f.parallel].join("|");
+
+  // Re-check the checklist whenever an identifying field changes (debounced).
+  useEffect(() => {
+    if (item.state !== "ready") return;
+    let live = true;
+    const t = setTimeout(async () => {
+      const r = resolveForm(f, await loadCache(f));
+      if (live) { setRes(r); onResolve(r); }
+    }, 400);
+    return () => { live = false; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sig, item.state]);
+
+  const set = (p: Partial<ReviewForm>) => onChange({ form: { ...f, ...p }, reviewed: false, pick: undefined });
+  const needPick = res?.kind === "review" && !item.pick;
+  const ok = item.state === "ready" && canConfirm(f) && !needPick && res !== null;
+
+  return (
+    <div className={`card p-3 ${item.state === "saved" ? "opacity-60" : ""}`}>
+      <div className="flex gap-3">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={item.preview} alt={item.name} className="h-40 w-28 rounded object-contain bg-zinc-100" />
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className="flex items-center justify-between text-xs text-zinc-500">
+            <span className="truncate">{item.name}</span>
+            {item.model && <span>{item.model}{item.confidence != null && ` · ${Math.round(item.confidence * 100)}% sure`}</span>}
+          </div>
+          {item.state === "scanning" && <p className="text-sm text-zinc-500">Reading the card…</p>}
+          {item.state === "error" && <p className="rounded bg-red-50 px-2 py-1 text-sm text-red-800">{item.error}</p>}
+          {item.state === "saved" && <p className="text-sm text-emerald-700">Saved.</p>}
+          {item.state === "ready" && (
+            <>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {FIELDS.map((c) => (
+                  <label key={c.key} className="text-xs text-zinc-500">{c.label}
+                    <input value={f[c.key] as string} onChange={(e) => set({ [c.key]: e.target.value })}
+                      className="mt-0.5 w-full rounded border border-zinc-300 px-2 py-1 text-sm text-zinc-900" />
+                  </label>
+                ))}
+                <div className="flex items-end gap-3 pb-1 text-sm">
+                  {FLAGS.map((c) => (
+                    <label key={c.key} className="flex items-center gap-1"><input type="checkbox" checked={f[c.key]} onChange={(e) => set({ [c.key]: e.target.checked })} />{c.label}</label>
+                  ))}
+                </div>
+              </div>
+              <div className="text-sm">
+                {res === null && <span className="text-zinc-500">Checking the checklist…</span>}
+                {res?.kind === "matched" && (
+                  <span className="text-emerald-700">Checklist match: {res.match.set_label} #{res.match.card_no} {res.match.player_names}{res.match.parallel ? ` · ${res.match.parallel}` : ""}</span>
+                )}
+                {res?.kind === "review" && (
+                  <div className="space-y-1">
+                    <span className="text-amber-700">Several variants fit. Pick one:</span>
+                    {res.candidates.map((c) => (
+                      <label key={c.id} className="flex items-center gap-2">
+                        <input type="radio" name={`pick-${item.id}`} checked={item.pick === c.id} onChange={() => onChange({ pick: c.id })} />
+                        {c.set_label} #{c.card_no} {c.player_names} · {c.parallel || "base"}{c.serial_to ? ` /${c.serial_to}` : ""}
+                      </label>
+                    ))}
+                  </div>
+                )}
+                {res?.kind === "unverified" && <span className="text-amber-700">Not on the checklist: it will be saved as free text, flagged unverified.</span>}
+              </div>
+              <div className="flex items-center gap-3">
+                <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={item.reviewed} disabled={!ok} onChange={(e) => onChange({ reviewed: e.target.checked })} />Looks right</label>
+                <button disabled={!ok} onClick={() => onConfirm(res)} className="btn-primary disabled:opacity-40">Confirm and save</button>
+                {!canConfirm(f) && <span className="text-xs text-amber-700">Needs a player and a card number.</span>}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function ScanPage() {
+  const [items, setItems] = useState<Item[]>([]);
+  const [hint, setHint] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const next = useRef(1);
+  const resolutions = useRef<Record<number, Resolution | null>>({});
+
+  const patch = useCallback((id: number, p: Partial<Item>) => setItems((cur) => cur.map((i) => (i.id === id ? { ...i, ...p } : i))), []);
+
+  const add = useCallback(async (files: File[]) => {
+    for (const file of files.filter((f) => f.type.startsWith("image/"))) {
+      const id = next.current++;
+      setItems((cur) => [...cur, { id, name: file.name || "pasted photo", preview: "", state: "scanning", form: blank, reviewed: false }]);
+      try {
+        const { b64, preview } = await shrink(file);
+        patch(id, { preview });
+        const r = await scan(b64, hint);
+        patch(id, { state: "ready", form: formFrom(r.candidate), model: `${r.provider} · ${r.model}`, confidence: r.candidate.confidence });
+      } catch (e) {
+        patch(id, { state: "error", error: e instanceof Error ? e.message : "Scan failed." });
+      }
+    }
+  }, [hint, patch]);
+
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const files = [...(e.clipboardData?.files ?? [])];
+      if (files.length) { e.preventDefault(); void add(files); }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [add]);
+
+  // Saves one confirmed card. Verified cards go through the S17 add-card endpoint; free-text ones are inserted as unverified.
+  async function save(item: Item, res: Resolution | null) {
+    const f = item.form;
+    if (res?.kind === "unverified" || res === null) {
+      const { error } = await supabase.from("cards").insert(unverifiedCard(f));
+      if (error) throw new Error(error.message);
+      return;
+    }
+    const cacheId = res.kind === "matched" ? res.match.id : item.pick;
+    if (!cacheId) throw new Error("Pick a variant first.");
+        const r = await fetch("/api/entry", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${await token()}` },
+      body: JSON.stringify({ choices: [{ row: res.row, cacheId }] }),
+    });
+    const json = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(json.error ?? "Could not save.");
+  }
+
+  async function confirm(item: Item, res: Resolution | null) {
+    try {
+      await save(item, res);
+      patch(item.id, { state: "saved" });
+      setMsg(null);
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Could not save.");
+    }
+  }
+
+  const reviewed = items.filter((i) => i.state === "ready" && i.reviewed);
+  async function confirmAll() {
+    for (const i of reviewed) {
+      const res = resolutions.current[i.id];
+      if (res) await confirm(i, res); // a card whose checklist check has not finished is left for its own button
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h1 className="text-xl font-semibold">Scan cards</h1>
+        <p className="text-sm text-zinc-500">Drop, paste or pick photos. Each card is read, matched against your checklist, and shown for review. Nothing saves until you confirm it.</p>
+      </div>
+      <div
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => { e.preventDefault(); void add([...e.dataTransfer.files]); }}
+        className="flex flex-col items-center gap-2 rounded-lg border-2 border-dashed border-zinc-300 bg-white p-6 text-sm text-zinc-500"
+      >
+        <span>Drop photos here, or paste (Ctrl+V)</span>
+        <input type="file" accept="image/*" multiple onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }} />
+        <input value={hint} onChange={(e) => setHint(e.target.value)} placeholder="Optional hint for the reader, e.g. 2026 Topps Chrome"
+          className="w-full max-w-md rounded border border-zinc-300 px-2 py-1 text-zinc-900" />
+      </div>
+      {msg && <div className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{msg}</div>}
+      <div className="space-y-3">
+        {items.map((i) => (
+          <Row key={i.id} item={i} onChange={(p) => patch(i.id, p)} onConfirm={(r) => void confirm(i, r)} onResolve={(r) => { resolutions.current[i.id] = r; }} />
+        ))}
+      </div>
+      {items.length > 0 && (
+        <button disabled={reviewed.length === 0} onClick={confirmAll} className="btn-primary disabled:opacity-40">
+          Confirm {reviewed.length} reviewed card{reviewed.length === 1 ? "" : "s"}
+        </button>
+      )}
+    </div>
+  );
+}

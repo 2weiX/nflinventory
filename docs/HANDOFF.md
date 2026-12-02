@@ -2,6 +2,18 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-12-02 · Claude Sonnet 5.5 · S15 Scan photos to add cards (core)
+Status: In progress (code, tests, typecheck done; `next build` could NOT run here; committed on the branch, no PR, not merged, nothing live-tested)
+Branch / PR: story/s15-scan, no PR yet.
+What changed:
+- `lib/cardScan.ts`: provider-agnostic vision client. `SCAN_PROVIDER` anthropic (default, `claude-haiku-5-5`, `output_config.effort: low`) or openrouter (`z-ai/glm-5.3-flash`); models via `SCAN_MODEL_ANTHROPIC` / `SCAN_MODEL_OPENROUTER`; keys `ANTHROPIC_API_KEY` / `OPENROUTER_API_KEY`. Strict-JSON prompt (null when unreadable, never invent digits), shared parse + one firmer-reminder retry, 429/5xx backoff x2 (500 ms, 1 s), 5 MB image cap, plain-word errors. Prompt discipline credited to neonbinder-app in the header.
+- `lib/scanHandler.ts` + `app/api/scan/route.ts`: POST JSON `{image_b64, media_type, hint?}` or multipart `file`; requires a signed-in Bearer token (the call costs money); returns `{candidate, provider, model}`; no database write.
+- `lib/scanReview.ts` + `app/scan/page.tsx` ("Scan cards" in the nav, `components/AuthGate.tsx`): drop/paste/pick, canvas downscale (1600 px, JPEG, under 4 MB base64), per-photo editable form, live checklist match against `checklist_cache` (S17 `resolveRow`, several set-name spellings), variant picker when ambiguous, "Looks right" per card, confirm per card, "Confirm N reviewed" only takes ones ticked. Matched/picked cards save via the existing `/api/entry` `choices` path; cards not on the checklist are inserted as free text with `unverified = true` (the entry endpoint would drop the scanned player name). Editing a field clears "Looks right".
+- `.env.example` documents the SCAN_* variables.
+Evidence: `npm test` 65/65 (new lib/cardScan.test.ts: parse clean/fenced/malformed, retry on both adapters, backoff, 5 MB/media rejection, both adapters with mocked fetch, handler 401 and zero data-table calls via a spy client, source scan for write calls, review resolution). `npm run typecheck` clean. `npm run build` fails here exactly as in the S11 entry: `.vscode` / `.idea` are character devices (Permission denied in Turbopack's CSS scan; `--webpack` fails resolving /home/dennis/package.json). Needs a run where those are gone.
+Open issues / next step: run `npm run build` elsewhere, then PR and merge per AGENTS.md. Not verified live: the Anthropic `output_config.effort` field on `claude-haiku-5-5` and the OpenRouter model id (one real call each with a throwaway photo). The page itself was not exercised in a browser. Vercel's ~4.5 MB request body limit is why the client targets under 4 MB. One call per photo (front only; backs and S15b scanner client are not built). Scan route has no rate limit beyond sign-in.
+Anything Dennis must do: set `SCAN_PROVIDER` (optional) and `ANTHROPIC_API_KEY` (or `OPENROUTER_API_KEY`) in Vercel.
+
 ## 2026-11-30 · Claude Sonnet 5.5 · S11 Create an eBay draft in one click (no-ePID default path)
 Status: In progress (code, tests and typecheck done; `next build` NOT run; nothing committed, no PR; migration 0005 not applied)
 Branch / PR: story/s11-ebay-draft, uncommitted.

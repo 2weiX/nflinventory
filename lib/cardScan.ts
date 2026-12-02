@@ -1,0 +1,204 @@
+// Photo scan (S15): provider-agnostic vision client. One image in, strict-JSON card fields out.
+// Prompt discipline (strict JSON, "emit raw JSON", one firmer retry) and the Haiku-at-low-effort default
+// are patterns borrowed from neonbinder/neonbinder-app (MIT, github.com/neonbinder/neonbinder-app),
+// credited per the license note in docs/STORIES.md; the cardlister lineage (edvedafi/cardlister) likewise.
+// Pure of Next and Supabase: fetch is injectable so tests never touch the network.
+
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // Anthropic's per-image cap
+export const MEDIA_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"] as const;
+export type MediaType = (typeof MEDIA_TYPES)[number];
+
+export type Provider = "anthropic" | "openrouter";
+
+export type CardCandidate = {
+  year?: number | null;
+  brand?: string | null;
+  set_name?: string | null;
+  subset?: string | null;
+  player_names?: string | null;
+  card_number?: string | null;
+  parallel?: string | null;
+  is_rookie?: boolean | null;
+  is_auto?: boolean | null;
+  is_patch?: boolean | null;
+  confidence?: number | null; // 0..1
+};
+
+export type ScanInput = { imageB64: string; mediaType: string; hint?: string };
+export type ScanResult = { candidate: CardCandidate; provider: Provider; model: string };
+
+export class ScanError extends Error {
+  status: number;
+  constructor(message: string, status = 502) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export const DEFAULT_MODELS: Record<Provider, string> = {
+  anthropic: "claude-haiku-5-5",
+  openrouter: "z-ai/glm-5.3-flash",
+};
+
+export const SYSTEM_PROMPT = `You read photos of sports trading cards (American football) and report what is printed on them.
+Reply with ONE JSON object and nothing else: no prose, no markdown, no code fence.
+Keys: year (integer), brand (string), set_name (string), subset (string), player_names (string, several joined with " / "),
+card_number (string, exactly as printed), parallel (string, colour or finish if visible), is_rookie (boolean), is_auto (boolean),
+is_patch (boolean), confidence (number 0 to 1, how sure you are of the whole reading).
+Rules: use null for any field you cannot read or are not sure of. NEVER invent or guess digits: a card number, year or
+serial you cannot read clearly is null. Do not infer the set from the player alone.`;
+
+export const RETRY_REMINDER =
+  "Your last reply was not valid JSON. Emit raw JSON only: a single object, starting with { and ending with }, no markdown, no commentary. Use null for anything you cannot read.";
+
+const userText = (hint?: string) =>
+  `Identify this card.${hint?.trim() ? ` The owner says: ${hint.trim().slice(0, 300)}.` : ""} Emit raw JSON only.`;
+
+// --- parsing -----------------------------------------------------------------------------------
+
+const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+const bool = (v: unknown) => (typeof v === "boolean" ? v : null);
+
+/** Parses a model reply into a candidate. Tolerates a code fence or leading prose; throws on anything else. */
+export function parseCandidate(text: string): CardCandidate {
+  const t = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  const start = t.indexOf("{");
+  const end = t.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error("no JSON object");
+  const o = JSON.parse(t.slice(start, end + 1));
+  if (!o || typeof o !== "object" || Array.isArray(o)) throw new Error("not an object");
+  const year = typeof o.year === "number" ? o.year : typeof o.year === "string" && /^\d{4}$/.test(o.year.trim()) ? Number(o.year) : null;
+  const cn = typeof o.card_number === "number" ? String(o.card_number) : str(o.card_number);
+  const conf = typeof o.confidence === "number" && o.confidence >= 0 && o.confidence <= 1 ? o.confidence : null;
+  return {
+    year: year && year >= 1900 && year <= 2100 ? Math.trunc(year) : null,
+    brand: str(o.brand),
+    set_name: str(o.set_name),
+    subset: str(o.subset),
+    player_names: Array.isArray(o.player_names) ? str(o.player_names.filter((p: unknown) => typeof p === "string").join(" / ")) : str(o.player_names),
+    card_number: cn,
+    parallel: str(o.parallel),
+    is_rookie: bool(o.is_rookie),
+    is_auto: bool(o.is_auto),
+    is_patch: bool(o.is_patch),
+    confidence: conf,
+  };
+}
+
+// --- input checks ------------------------------------------------------------------------------
+
+/** Decoded size of a base64 string without decoding it. */
+export function base64Bytes(b64: string): number {
+  const clean = b64.replace(/\s/g, "");
+  const pad = clean.endsWith("==") ? 2 : clean.endsWith("=") ? 1 : 0;
+  return Math.floor((clean.length * 3) / 4) - pad;
+}
+
+export function checkImage(input: ScanInput): void {
+  if (!(MEDIA_TYPES as readonly string[]).includes(input.mediaType)) throw new ScanError("Use a JPEG, PNG, WebP or GIF photo.", 400);
+  if (!input.imageB64 || !/^[A-Za-z0-9+/=\s]+$/.test(input.imageB64)) throw new ScanError("That image could not be read.", 400);
+  if (base64Bytes(input.imageB64) > MAX_IMAGE_BYTES) throw new ScanError("That photo is over 5 MB. Shrink it and try again.", 413);
+}
+
+// --- provider adapters -------------------------------------------------------------------------
+
+type FetchFn = typeof fetch;
+/** One model call. `reminder` is set on the retry. Returns the raw text reply. */
+type Call = (input: ScanInput, reminder: boolean) => Promise<string>;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** POST with 429/5xx backoff (twice: 500 ms, 1 s). Throws ScanError in plain words. */
+async function postJson(f: FetchFn, url: string, headers: Record<string, string>, body: unknown, who: string, delays = [500, 1000]) {
+  for (let attempt = 0; ; attempt++) {
+    let res: Response;
+    try {
+      res = await f(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+    } catch {
+      throw new ScanError(`Could not reach ${who}. Try again.`, 502);
+    }
+    if (res.ok) return res.json();
+    if ((res.status === 429 || res.status >= 500) && attempt < delays.length) {
+      await sleep(delays[attempt]);
+      continue;
+    }
+    if (res.status === 401 || res.status === 403) throw new ScanError(`${who} rejected the API key.`, 502);
+    if (res.status === 429) throw new ScanError(`${who} is rate-limiting us. Wait a minute and retry.`, 429);
+    throw new ScanError(`${who} failed (HTTP ${res.status}).`, 502);
+  }
+}
+
+export function anthropicCall(apiKey: string, model: string, f: FetchFn = fetch, delays?: number[]): Call {
+  return async (input, reminder) => {
+    const content: unknown[] = [
+      { type: "image", source: { type: "base64", media_type: input.mediaType, data: input.imageB64 } },
+      { type: "text", text: reminder ? `${userText(input.hint)}\n\n${RETRY_REMINDER}` : userText(input.hint) },
+    ];
+    const json = await postJson(
+      f,
+      "https://api.anthropic.com/v1/messages",
+      { "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
+      { model, max_tokens: 600, system: SYSTEM_PROMPT, output_config: { effort: "low" }, messages: [{ role: "user", content }] },
+      "Anthropic",
+      delays,
+    );
+    const blocks = Array.isArray(json?.content) ? json.content : [];
+    return blocks.filter((b: { type?: string }) => b.type === "text").map((b: { text?: string }) => b.text ?? "").join("");
+  };
+}
+
+export function openrouterCall(apiKey: string, model: string, f: FetchFn = fetch, delays?: number[]): Call {
+  return async (input, reminder) => {
+    const content = [
+      { type: "image_url", image_url: { url: `data:${input.mediaType};base64,${input.imageB64}` } },
+      { type: "text", text: reminder ? `${userText(input.hint)}\n\n${RETRY_REMINDER}` : userText(input.hint) },
+    ];
+    const json = await postJson(
+      f,
+      "https://openrouter.ai/api/v1/chat/completions",
+      { authorization: `Bearer ${apiKey}` },
+      { model, max_tokens: 600, temperature: 0, messages: [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content }] },
+      "OpenRouter",
+      delays,
+    );
+    const c = json?.choices?.[0]?.message?.content;
+    return typeof c === "string" ? c : Array.isArray(c) ? c.map((p: { text?: string }) => p.text ?? "").join("") : "";
+  };
+}
+
+// --- shared parse + retry ----------------------------------------------------------------------
+
+/** Calls the model, parses the reply; on a parse failure asks once more with the firmer reminder. */
+export async function scanWith(call: Call, input: ScanInput): Promise<CardCandidate> {
+  checkImage(input);
+  let text = await call(input, false);
+  try {
+    return parseCandidate(text);
+  } catch {
+    text = await call(input, true);
+    try {
+      return parseCandidate(text);
+    } catch {
+      throw new ScanError("The model did not return a readable answer for that photo. Try a clearer one or enter the card by hand.", 502);
+    }
+  }
+}
+
+type Env = Record<string, string | undefined>;
+
+export function resolveProvider(env: Env = process.env): { provider: Provider; model: string; apiKey: string } {
+  const provider = (env.SCAN_PROVIDER?.trim() || "anthropic") as Provider;
+  if (provider !== "anthropic" && provider !== "openrouter") throw new ScanError("SCAN_PROVIDER must be anthropic or openrouter.", 500);
+  const apiKey = provider === "anthropic" ? env.ANTHROPIC_API_KEY : env.OPENROUTER_API_KEY;
+  if (!apiKey) throw new ScanError(`Photo scan is not set up: ${provider === "anthropic" ? "ANTHROPIC_API_KEY" : "OPENROUTER_API_KEY"} is missing.`, 503);
+  const model = (provider === "anthropic" ? env.SCAN_MODEL_ANTHROPIC : env.SCAN_MODEL_OPENROUTER)?.trim() || DEFAULT_MODELS[provider];
+  return { provider, model, apiKey };
+}
+
+/** Scans one photo with the provider chosen by env. Never writes anywhere. */
+export async function scanCard(input: ScanInput, env: Env = process.env, f: FetchFn = fetch): Promise<ScanResult> {
+  checkImage(input);
+  const { provider, model, apiKey } = resolveProvider(env);
+  const call = provider === "anthropic" ? anthropicCall(apiKey, model, f) : openrouterCall(apiKey, model, f);
+  return { candidate: await scanWith(call, input), provider, model };
+}

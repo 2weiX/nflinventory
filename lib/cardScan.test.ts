@@ -1,0 +1,177 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  anthropicCall, base64Bytes, checkImage, MAX_IMAGE_BYTES, openrouterCall, parseCandidate, RETRY_REMINDER, scanCard, scanWith, ScanError,
+} from "./cardScan.ts";
+import { handleScan } from "./scanHandler.ts";
+
+const IMG = { imageB64: Buffer.from("fakejpeg").toString("base64"), mediaType: "image/jpeg" };
+const GOOD = { year: 2026, brand: "Topps", set_name: "Chrome", card_number: "101", player_names: "Caleb Williams", is_rookie: true, confidence: 0.9 };
+
+type Call = { url: string; init: RequestInit; body: any };
+function mockFetch(replies: (() => Response)[]) {
+  const calls: Call[] = [];
+  const f = (async (url: string, init: RequestInit) => {
+    calls.push({ url, init, body: JSON.parse(String(init.body)) });
+    const next = replies[Math.min(calls.length - 1, replies.length - 1)];
+    return next();
+  }) as unknown as typeof fetch;
+  return { f, calls };
+}
+const anthropicReply = (text: string, status = 200) => () => Response.json({ content: [{ type: "text", text }] }, { status });
+const orReply = (text: string, status = 200) => () => Response.json({ choices: [{ message: { content: text } }] }, { status });
+
+test("parseCandidate: clean JSON, fence, prose, nulls", () => {
+  assert.equal(parseCandidate(JSON.stringify(GOOD)).card_number, "101");
+  assert.equal(parseCandidate("```json\n" + JSON.stringify(GOOD) + "\n```").year, 2026);
+  assert.equal(parseCandidate("Here you go: " + JSON.stringify({ ...GOOD, year: "2026", card_number: 7 })).card_number, "7");
+  const c = parseCandidate('{"brand":"Panini","card_number":null,"player_names":["A","B"],"confidence":7}');
+  assert.equal(c.card_number, null);
+  assert.equal(c.player_names, "A / B");
+  assert.equal(c.confidence, null);
+});
+
+test("parseCandidate: malformed throws", () => {
+  assert.throws(() => parseCandidate("sorry, I cannot tell"));
+  assert.throws(() => parseCandidate('{"brand": '));
+  assert.throws(() => parseCandidate("[1,2]"));
+});
+
+test("anthropic adapter: message shape, effort low, model", async () => {
+  const { f, calls } = mockFetch([anthropicReply(JSON.stringify(GOOD))]);
+  const r = await scanCard({ ...IMG, hint: "gold" }, { SCAN_PROVIDER: "anthropic", ANTHROPIC_API_KEY: "k" }, f);
+  assert.equal(r.provider, "anthropic");
+  assert.equal(r.model, "claude-haiku-5-5");
+  assert.equal(r.candidate.player_names, "Caleb Williams");
+  const c = calls[0];
+  assert.equal(c.url, "https://api.anthropic.com/v1/messages");
+  assert.equal((c.init.headers as Record<string, string>)["x-api-key"], "k");
+  assert.equal(c.body.output_config.effort, "low");
+  assert.equal(c.body.messages[0].content[0].source.data, IMG.imageB64);
+  assert.match(c.body.messages[0].content[1].text, /gold/);
+});
+
+test("openrouter adapter: image_url data URI, env model", async () => {
+  const { f, calls } = mockFetch([orReply(JSON.stringify(GOOD))]);
+  const r = await scanCard(IMG, { SCAN_PROVIDER: "openrouter", OPENROUTER_API_KEY: "k", SCAN_MODEL_OPENROUTER: "moonshot/kimi-k3" }, f);
+  assert.equal(r.model, "moonshot/kimi-k3");
+  assert.equal(calls[0].url, "https://openrouter.ai/api/v1/chat/completions");
+  assert.equal(calls[0].body.messages[1].content[0].image_url.url, `data:image/jpeg;base64,${IMG.imageB64}`);
+  const def = await scanCard(IMG, { SCAN_PROVIDER: "openrouter", OPENROUTER_API_KEY: "k" }, f);
+  assert.equal(def.model, "z-ai/glm-5.3-flash");
+});
+
+test("provider selection: default anthropic, bad name and missing key are plain errors", async () => {
+  await assert.rejects(scanCard(IMG, { SCAN_PROVIDER: "gemini", ANTHROPIC_API_KEY: "k" }), /anthropic or openrouter/);
+  await assert.rejects(scanCard(IMG, {}), (e: ScanError) => e.status === 503 && /ANTHROPIC_API_KEY/.test(e.message));
+  await assert.rejects(scanCard(IMG, { SCAN_PROVIDER: "openrouter" }), /OPENROUTER_API_KEY/);
+});
+
+test("retry once with the firmer reminder on malformed JSON, both providers", async () => {
+  const a = mockFetch([anthropicReply("I think it is a Topps card"), anthropicReply(JSON.stringify(GOOD))]);
+  const r = await scanWith(anthropicCall("k", "m", a.f), IMG);
+  assert.equal(r.card_number, "101");
+  assert.equal(a.calls.length, 2);
+  assert.ok(a.calls[1].body.messages[0].content[1].text.includes(RETRY_REMINDER));
+  assert.ok(!a.calls[0].body.messages[0].content[1].text.includes(RETRY_REMINDER));
+
+  const o = mockFetch([orReply("nope"), orReply(JSON.stringify(GOOD))]);
+  assert.equal((await scanWith(openrouterCall("k", "m", o.f), IMG)).year, 2026);
+  assert.equal(o.calls.length, 2);
+});
+
+test("gives up after the one retry", async () => {
+  const { f, calls } = mockFetch([anthropicReply("garbage")]);
+  await assert.rejects(scanWith(anthropicCall("k", "m", f), IMG), /did not return a readable answer/);
+  assert.equal(calls.length, 2);
+});
+
+test("429/5xx backoff twice, then plain error; 401 is not retried", async () => {
+  const ok = mockFetch([anthropicReply("x", 529), anthropicReply("x", 429), anthropicReply(JSON.stringify(GOOD))]);
+  assert.equal((await scanWith(anthropicCall("k", "m", ok.f, [1, 1]), IMG)).year, 2026);
+  assert.equal(ok.calls.length, 3);
+
+  const bad = mockFetch([anthropicReply("x", 503)]);
+  await assert.rejects(scanWith(anthropicCall("k", "m", bad.f, [1, 1]), IMG), /failed \(HTTP 503\)/);
+  assert.equal(bad.calls.length, 3);
+
+  const rl = mockFetch([orReply("x", 429)]);
+  await assert.rejects(scanWith(openrouterCall("k", "m", rl.f, [1, 1]), IMG), (e: ScanError) => e.status === 429);
+
+  const auth = mockFetch([orReply("x", 401)]);
+  await assert.rejects(scanWith(openrouterCall("k", "m", auth.f, [1, 1]), IMG), /rejected the API key/);
+  assert.equal(auth.calls.length, 1);
+});
+
+test("5 MB cap, media type and junk are rejected before any call", async () => {
+  const big = Buffer.alloc(MAX_IMAGE_BYTES + 1).toString("base64");
+  assert.ok(base64Bytes(big) > MAX_IMAGE_BYTES);
+  assert.throws(() => checkImage({ imageB64: big, mediaType: "image/jpeg" }), (e: ScanError) => e.status === 413);
+  assert.doesNotThrow(() => checkImage({ imageB64: Buffer.alloc(MAX_IMAGE_BYTES).toString("base64"), mediaType: "image/png" }));
+  assert.throws(() => checkImage({ ...IMG, mediaType: "application/pdf" }), (e: ScanError) => e.status === 400);
+  assert.throws(() => checkImage({ imageB64: "not base64!!", mediaType: "image/png" }), /could not be read/);
+  const { f, calls } = mockFetch([anthropicReply("{}")]);
+  await assert.rejects(scanCard({ imageB64: big, mediaType: "image/jpeg" }, { ANTHROPIC_API_KEY: "k" }, f), /over 5 MB/);
+  assert.equal(calls.length, 0);
+});
+
+// A client that records every call; the scan path must not touch the data tables at all.
+function spyClient() {
+  const touched: string[] = [];
+  const handler = (path: string): any => new Proxy(() => {}, {
+    get: (_t, p) => handler(`${path}.${String(p)}`),
+    apply: () => { touched.push(path); return handler(path); },
+  });
+  return { client: handler("db"), touched };
+}
+
+test("handleScan: signed-out is 401 and never scans; signed-in returns the candidate and writes nothing", async () => {
+  const { client, touched } = spyClient();
+  const m = mockFetch([anthropicReply(JSON.stringify(GOOD))]);
+  const env = { ANTHROPIC_API_KEY: "k" };
+  const getUser = async (t: string) => { client.auth.getUser(t); return t === "good" ? "user-1" : null; };
+  const body = { image_b64: IMG.imageB64, media_type: IMG.mediaType };
+
+  const no = await handleScan("", body, { env, fetch: m.f, getUser });
+  assert.equal(no.status, 401);
+  assert.equal(m.calls.length, 0);
+
+  const yes = await handleScan("Bearer good", body, { env, fetch: m.f, getUser });
+  assert.equal(yes.status, 200);
+  assert.deepEqual(Object.keys(yes.json).sort(), ["candidate", "model", "provider"]);
+  assert.deepEqual(touched, ["db.auth.getUser"]); // only the auth lookup; zero from/insert/update/upsert/delete
+
+  const bad = await handleScan("Bearer good", { image_b64: 5 }, { env, fetch: m.f, getUser });
+  assert.equal(bad.status, 400);
+});
+
+test("scan route source has no database write calls", async () => {
+  const { readFileSync } = await import("node:fs");
+  for (const f of ["../app/api/scan/route.ts", "./scanHandler.ts", "./cardScan.ts"]) {
+    const src = readFileSync(new URL(f, import.meta.url), "utf8");
+    assert.ok(!/\.(insert|upsert|update|delete|rpc)\(|\.from\(["'`]/.test(src), `${f} must not write`);
+  }
+});
+
+import { canConfirm, resolveForm, setVariants, unverifiedCard, type ReviewForm } from "./scanReview.ts";
+import type { CacheRow } from "./entry.ts";
+
+const form: ReviewForm = { year: "2026", brand: "Topps", set_name: "Chrome", subset: "", player_names: "Caleb Williams", card_number: "101", parallel: "", is_rookie: true, is_auto: false, is_patch: false };
+const cacheRow = (o: Partial<CacheRow>): CacheRow => ({
+  id: "c1", set_key: "2026toppschrome", set_label: "2026 Topps Chrome", card_no: "101", player_names: "Caleb Williams", team: "Bears", subset: null,
+  parallel: null, serial_to: null, is_rookie: true, is_auto: false, is_patch: false, checklist_date: null, ...o,
+});
+
+test("scanReview: variants, resolve against cache, unverified fallback", () => {
+  assert.deepEqual(setVariants(form)[0], "2026 Topps Chrome");
+  assert.equal(resolveForm(form, [cacheRow({})]).kind, "matched");
+  assert.equal(resolveForm({ ...form, card_number: "999" }, [cacheRow({})]).kind, "unverified");
+  assert.equal(resolveForm({ ...form, brand: "", year: "" }, [cacheRow({ set_key: "chrome" })]).kind, "matched");
+  const r = resolveForm(form, []);
+  assert.equal(r.kind, "unverified");
+  const u = unverifiedCard({ ...form, year: "20x6" });
+  assert.equal(u.unverified, true);
+  assert.equal(u.year, null);
+  assert.equal(u.subset, null);
+  assert.equal(canConfirm({ ...form, card_number: " " }), false);
+});
