@@ -47,6 +47,7 @@ He works at a desk for bulk jobs and on his phone at shows. He also works throug
 | S14 | Link cards to the break they came from | P3 | 💤 |
 | S15 | Scan photos to add cards | P1 | 🔜 built (bdd164e, checker-fixed c00637c); awaits migrations/env + #36 condition validation |
 | S15c | Multi-card sheets: crop cascade + front/back pairing | P2 | 🔜 filed 2026-11-30, hosting decision first (harness vs Cloud Run vs no-SAM) |
+| S15d | MCP scan_card tool + cowork vision workflow | P1 | 🔜 filed 2026-11-30; blocked on S7 endpoint going live; owner's manual scan-6 sessions are the reference |
 
 ---
 
@@ -372,6 +373,30 @@ The football MCP is not involved. Nothing auto-saves, ever.
 
 Tests: multi-card split (a synthetic 3-up sheet image), pairing rules (order mismatch, odd
 counts), merged front+back candidate, batch cap, the no-write guarantee carried over.
+
+## S15d · MCP `scan_card` tool + cowork vision workflow 🔜 P1 (from the owner's 2026-11-30 ask)
+
+*As Dennis, I hand my cowork agent a card photo (path, paste, or drop) and it identifies the card
+and adds it — or shows me the candidate first — through the same machinery the app uses.*
+
+**Two layers, deliberately separated:**
+- [ ] `scan_card` as an MCP tool on the S7 endpoint (`app/api/mcp`): wraps `lib/cardScan.ts` —
+      photo path/bytes in, strict-JSON candidate out, the same prompt discipline and schema as
+      the app's route. Provider = `SCAN_PROVIDER` (the `cli` adapter makes this free on the
+      subscription). Blocked only on the S7 endpoint going live (Supabase OAuth Server step).
+- [ ] The cowork-vision workflow: the CLI agents can read images natively — so the documented
+      workflow for a cowork is: read the photo, extract the fields (the MCP tool enforces the
+      schema instead), resolve against the checklist (`pc` on the football MCP), then
+      `add_card` on the inventory MCP, showing Dennis the candidate. Dennis has ALREADY run
+      manual scan-6 sessions (front+back sheets via Claude cowork) several times — **capture
+      his cowork's own summary of process and findings as the reference workflow** before
+      formalizing, so the story encodes what actually worked, not a guess.
+- [ ] Schema shared with the app: the same strict-JSON contract in one place (`lib/cardScan.ts`),
+      both surfaces (app route + MCP tool) calling it.
+- [ ] Review-before-save carries over: the tool returns the candidate; only an explicit add
+      writes. For the cowork path the agent shows the fields and asks.
+
+Tests: tool round-trip (mock scan), schema parity with the app route, no-write on scan.
 
 
 ---
