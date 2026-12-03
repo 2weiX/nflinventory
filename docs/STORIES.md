@@ -349,12 +349,14 @@ photos, and the app finds every card, pairs fronts with backs, and shows me six 
 review — one photo batch in, six cards out.*
 
 **Scope (borrowing contract per the neonbinder grant, credit in module headers):**
-- [ ] Crop cascade as a service: port `services/preprocess`'s cascade (classical → BiRefNet →
-      SAM → text-count gates) to a hosted endpoint. Model weights are ~400 MB (BiRefNet) and
-      ~8 GB (SAM at their config) — that is why they run Cloud Run, not a laptop. Options, in
-      cost order: (a) harness-only deployment on this machine (GPU-less, slow but free, fine
-      for tens of cards), (b) Cloud Run like theirs (per-minute billing), (c) skip SAM first,
-      classical+BiRefNet only, add SAM only if crop quality demands it. DECIDE before build.
+- [ ] Crop cascade. **The preferred implementation changed 2026-11-30:** Dennis's cowork
+      sessions already built a working, battle-tested cropper — pure Python projection masks,
+      no giant models (see `docs/reference/scan-pipeline-findings.md`: cut13/cut15, loose
+      foreground mask, deepest-gap boundary selection, physical size checks, fallback bands).
+      That beats porting neonbinder's SAM/BiRefNet cascade (400 MB–8 GB) for our use. Port
+      cut13/cut15 into a service the app can call; keep neonbinder's cascade as the fallback
+      if the projection approach hits sheets it can't split. The hosting decision mostly
+      dissolves: the projection cropper runs on the harness (OpenCV, CPU-only).
 - [ ] Front/back pairing: one batch of N fronts + M backs pairs into min(N,M) complete cards
       by order and OCR-confirmed set/number agreement; unpaired extras stay as singles with a
       review note. Their scanner client (`apps/scanner`) is the reference for the pairing rules.
