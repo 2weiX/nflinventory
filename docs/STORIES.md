@@ -45,7 +45,8 @@ He works at a desk for bulk jobs and on his phone at shows. He also works throug
 | S12 | Match cards to the eBay catalog | P1 | 🔨 production taxonomy + Browse live now; Catalog product search and the sold-comps API are gated |
 | S13 | Whatnot integration | P3 | 💤 |
 | S14 | Link cards to the break they came from | P3 | 💤 |
-| S15 | Scan photos to add cards | P1 | 🔜 pulled up by owner ruling 2026-11-30 (neonbinder grant) — model provider: Anthropic CLI or OpenRouter (both viable, decide at build) |
+| S15 | Scan photos to add cards | P1 | 🔜 built (bdd164e, checker-fixed c00637c); awaits migrations/env + #36 condition validation |
+| S15c | Multi-card sheets: crop cascade + front/back pairing | P2 | 🔜 filed 2026-11-30, hosting decision first (harness vs Cloud Run vs no-SAM) |
 
 ---
 
@@ -339,6 +340,39 @@ Environment: `SCAN_PROVIDER`, `ANTHROPIC_API_KEY` (already live, ~$195 unspent) 
 Haiku 5.5.
 
 ---
+
+## S15c · Multi-card sheets: crop cascade + front/back pairing 🔜 P2 (from the owner's 2026-11-30 ask: "six fronts and the backs in one scan")
+
+*As Dennis, I put six cards on the glass (or run a sheet through the scanner), drop one or two
+photos, and the app finds every card, pairs fronts with backs, and shows me six candidates to
+review — one photo batch in, six cards out.*
+
+**Scope (borrowing contract per the neonbinder grant, credit in module headers):**
+- [ ] Crop cascade as a service: port `services/preprocess`'s cascade (classical → BiRefNet →
+      SAM → text-count gates) to a hosted endpoint. Model weights are ~400 MB (BiRefNet) and
+      ~8 GB (SAM at their config) — that is why they run Cloud Run, not a laptop. Options, in
+      cost order: (a) harness-only deployment on this machine (GPU-less, slow but free, fine
+      for tens of cards), (b) Cloud Run like theirs (per-minute billing), (c) skip SAM first,
+      classical+BiRefNet only, add SAM only if crop quality demands it. DECIDE before build.
+- [ ] Front/back pairing: one batch of N fronts + M backs pairs into min(N,M) complete cards
+      by order and OCR-confirmed set/number agreement; unpaired extras stay as singles with a
+      review note. Their scanner client (`apps/scanner`) is the reference for the pairing rules.
+- [ ] Two reads per card: front read (player, team, parallel cues) + back read (card number,
+      set year — where Haiku's eval scored 106/106). The candidate merges both reads.
+- [ ] The review step is UNCHANGED from S15: same page, same editable forms, same confirm-then-
+      save. Only the input changes: the queue becomes N candidates from one batch.
+- [ ] Rate limits: the preprocess endpoint is a shared resource — per-user cap like the scan
+      route's, and a batch cap (12 photos/request).
+- [ ] S15b (the Mac sheet-fed scanner client, `apps/scanner` pattern) rides on this: same
+      pairing + reads, just a different capture path. File separately when this story lands.
+
+Environment/cost: the Anthropic/OpenRouter read is the same as S15; the crop cascade adds
+compute that scales with area scanned, not cards — budget the hosting choice before the build.
+The football MCP is not involved. Nothing auto-saves, ever.
+
+Tests: multi-card split (a synthetic 3-up sheet image), pairing rules (order mismatch, odd
+counts), merged front+back candidate, batch cap, the no-write guarantee carried over.
+
 
 ---
 
