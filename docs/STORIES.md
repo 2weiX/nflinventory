@@ -349,14 +349,21 @@ photos, and the app finds every card, pairs fronts with backs, and shows me six 
 review — one photo batch in, six cards out.*
 
 **Scope (borrowing contract per the neonbinder grant, credit in module headers):**
-- [ ] Crop cascade. **The preferred implementation changed 2026-11-30:** Dennis's cowork
-      sessions already built a working, battle-tested cropper — pure Python projection masks,
-      no giant models (see `docs/reference/scan-pipeline-findings.md`: cut13/cut15, loose
-      foreground mask, deepest-gap boundary selection, physical size checks, fallback bands).
-      That beats porting neonbinder's SAM/BiRefNet cascade (400 MB–8 GB) for our use. Port
-      cut13/cut15 into a service the app can call; keep neonbinder's cascade as the fallback
-      if the projection approach hits sheets it can't split. The hosting decision mostly
-      dissolves: the projection cropper runs on the harness (OpenCV, CPU-only).
+- [ ] Crop cascade — **the two approaches compose, they don't compete** (ruling 2026-11-30):
+      **stage A, sheet-split** = the cowork's projection method (cut13/cut15 in
+      `docs/reference/scan-pipeline-findings.md`): loose foreground mask, per-axis projections,
+      deepest-gap boundaries, per-column row bands, physical size guards — built for N-up
+      sheets of touching toploaders, pure OpenCV, runs on the harness CPU.
+      **stage B, card-refine** = neonbinder's `cropper/tiered.py` classical geometry
+      (components → merge → hull → minAreaRect → 4-line-fit → warpPerspective snapped to
+      2.5:3.5; QC gates; frame-echo demotion) — built for finding the exact card boundary
+      INSIDE a region and perspective-correcting it. The cowork's physical size check
+      (2120–2700 × 1520–1940 px at scan resolution) is the guard BETWEEN the stages: a refine
+      that leaves the plausible size falls back to the band, per the findings doc. BiRefNet
+      (their 400 MB fallback tier) only enters if classical refine QC-fails on real scans —
+      optional, later, and the only heavyweight piece we might ever need. Verification stays
+      contact sheets + human eyes (the findings doc's rule); automated clip detection stays
+      banned.
 - [ ] Front/back pairing: one batch of N fronts + M backs pairs into min(N,M) complete cards
       by order and OCR-confirmed set/number agreement; unpaired extras stay as singles with a
       review note. Their scanner client (`apps/scanner`) is the reference for the pairing rules.
