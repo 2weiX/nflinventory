@@ -4,6 +4,7 @@ import {
   anthropicCall, base64Bytes, checkImage, MAX_IMAGE_BYTES, openrouterCall, parseCandidate, RETRY_REMINDER, scanCard, scanWith, ScanError,
 } from "./cardScan.ts";
 import { scanRequest } from "./scanHandler.ts";
+import { tmpdir } from "node:os";
 
 const IMG = { imageB64: Buffer.from("fakejpeg").toString("base64"), mediaType: "image/jpeg" };
 const GOOD = { year: 2026, brand: "Topps", set_name: "Chrome", card_number: "101", player_names: "Caleb Williams", is_rookie: true, confidence: 0.9 };
@@ -62,7 +63,7 @@ test("openrouter adapter: image_url data URI, env model", async () => {
 });
 
 test("provider selection: default anthropic, bad name and missing key are plain errors", async () => {
-  await assert.rejects(scanCard(IMG, { SCAN_PROVIDER: "gemini", ANTHROPIC_API_KEY: "k" }), /anthropic or openrouter/);
+  await assert.rejects(scanCard(IMG, { SCAN_PROVIDER: "gemini", ANTHROPIC_API_KEY: "k" }), /anthropic, openrouter or cli/);
   await assert.rejects(scanCard(IMG, {}), (e: ScanError) => e.status === 503 && /ANTHROPIC_API_KEY/.test(e.message));
   await assert.rejects(scanCard(IMG, { SCAN_PROVIDER: "openrouter" }), /OPENROUTER_API_KEY/);
 });
@@ -191,4 +192,81 @@ test("scanReview: variants, resolve against cache, unverified fallback", () => {
   assert.equal(u.year, null);
   assert.equal(u.subset, null);
   assert.equal(canConfirm({ ...form, card_number: " " }), false);
+});
+
+// --- cli provider ------------------------------------------------------------------------------
+
+import { cliCall, cliResultText, type ExecFn } from "./cardScan.ts";
+import { existsSync, readFileSync } from "node:fs";
+
+type ExecCall = { file: string; args: string[]; env: NodeJS.ProcessEnv; cwd: string; path: string; bytes: string };
+function mockExec(replies: (() => string | Error)[]) {
+  const calls: ExecCall[] = [];
+  const exec: ExecFn = async (file, args, opts) => {
+    const path = /Read the image (\S+) and/.exec(args[1])?.[1] ?? "";
+    calls.push({ file, args, env: opts.env, cwd: opts.cwd, path, bytes: existsSync(path) ? readFileSync(path, "utf8") : "" });
+    const r = replies[Math.min(calls.length - 1, replies.length - 1)]();
+    if (r instanceof Error) throw r;
+    return { stdout: r };
+  };
+  return { exec, calls };
+}
+const envelope = (result: string, is_error = false) => JSON.stringify({ type: "result", is_error, result });
+
+test("cli adapter: argv, temp path in prompt (file present during call, gone after), no API key in env", async () => {
+  const { exec, calls } = mockExec([() => envelope(JSON.stringify(GOOD))]);
+  const r = await scanCard(IMG, { SCAN_PROVIDER: "cli", ANTHROPIC_API_KEY: "secret", PATH: "/bin" }, undefined, exec);
+  assert.equal(r.provider, "cli");
+  assert.equal(r.candidate.card_number, "101");
+  const c = calls[0];
+  assert.equal(c.args[0], "-p");
+  assert.ok(c.path.startsWith(tmpdir()) && c.path.endsWith(".jpg"));
+  assert.equal(c.bytes, "fakejpeg");
+  assert.equal(existsSync(c.path), false);
+  assert.deepEqual(c.args.slice(2), ["--model", "claude-haiku-5-5", "--allowedTools", "Read", "--output-format", "json"]);
+  assert.match(c.args[1], /NEVER invent or guess digits/);
+  assert.equal("ANTHROPIC_API_KEY" in c.env, false);
+  assert.equal(c.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, "1");
+  assert.equal(c.env.PATH, "/bin");
+});
+
+test("cli adapter: SCAN_MODEL_CLI and SCAN_CLI_BIN are respected", async () => {
+  const { exec, calls } = mockExec([() => envelope(JSON.stringify(GOOD))]);
+  const r = await scanCard(IMG, { SCAN_PROVIDER: "cli", SCAN_MODEL_CLI: "claude-opus-5-5", SCAN_CLI_BIN: "/opt/claude" }, undefined, exec);
+  assert.equal(r.model, "claude-opus-5-5");
+  assert.equal(calls[0].args[3], "claude-opus-5-5");
+  assert.equal(calls[0].file, "/opt/claude");
+});
+
+test("cli adapter: envelope result text, code fences, error envelope", () => {
+  assert.equal(cliResultText(envelope('{"a":1}')), '{"a":1}');
+  assert.equal(cliResultText(envelope('```json\n{"a":1}\n```')), '{"a":1}');
+  assert.throws(() => cliResultText(envelope("boom", true)));
+  assert.throws(() => cliResultText("not json"));
+});
+
+test("cli adapter: fenced reply parses; malformed reply gets the firm reminder once", async () => {
+  const fenced = mockExec([() => envelope("```json\n" + JSON.stringify(GOOD) + "\n```")]);
+  assert.equal((await scanCard(IMG, { SCAN_PROVIDER: "cli" }, undefined, fenced.exec)).candidate.year, 2026);
+  const retry = mockExec([() => envelope("cannot tell"), () => envelope(JSON.stringify(GOOD))]);
+  await scanCard(IMG, { SCAN_PROVIDER: "cli" }, undefined, retry.exec);
+  assert.equal(retry.calls.length, 2);
+  assert.ok(!retry.calls[0].args[1].includes(RETRY_REMINDER));
+  assert.ok(retry.calls[1].args[1].includes(RETRY_REMINDER));
+});
+
+test("cli adapter: timeout then success retries once; two failures give a plain-word error", async () => {
+  const timeout = Object.assign(new Error("timed out"), { killed: true });
+  const ok = mockExec([() => timeout, () => envelope(JSON.stringify(GOOD))]);
+  assert.equal((await scanCard(IMG, { SCAN_PROVIDER: "cli" }, undefined, ok.exec)).candidate.card_number, "101");
+  assert.equal(ok.calls.length, 2);
+
+  const dead = mockExec([() => timeout]);
+  await assert.rejects(cliCall("m", dead.exec)(IMG, false), (e: ScanError) => e.status === 502 && /too long/.test(e.message));
+  assert.equal(dead.calls.length, 2);
+  assert.equal(existsSync(dead.calls[0].path), false);
+
+  const bad = mockExec([() => new Error("exit 1")]);
+  await assert.rejects(cliCall("m", bad.exec)(IMG, false), /could not read that photo/);
+  assert.equal(bad.calls.length, 2);
 });
