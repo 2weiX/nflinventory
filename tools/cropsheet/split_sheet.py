@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
 """Stage A of the S15c crop cascade: split a flatbed sheet into one band per card.
 
-Algorithm from Dennis's scan-6 cowork sessions, documented in
-docs/reference/scan-pipeline-findings.md (stages 1-2); clean-room port from that document.
+This is a FAITHFUL port of cut13.py (Dennis's scan-6 cowork sessions; the real script
+arrived via the uploads share 2026-12-03 and supersedes the earlier clean-room port,
+which derived the grid from gap structure and could not split sheets whose toploaders
+touch). The contract with lib/sheetSplit.ts is unchanged: JSON list of
+    {bbox:[x,y,w,h], long_px, short_px, work_scale, col, row, widened, size_ok, refined}
+in ORIGINAL pixels.
 
-    python3 split_sheet.py IMG [-o outdir] [--scan-scale S] [--pad P] [--refine] [--max-edge N]
+    python3 split_sheet.py IMG [-o outdir] [--rows N] [--cols N] [--pad P] [--refine]
+                             [--max-edge N] [--scan-scale S]
 
-Prints a JSON list to stdout, one record per band:
-    {bbox:[x,y,w,h], long_px, short_px, work_scale, col, row, widened, size_ok}
-bbox and long_px/short_px are in ORIGINAL pixels. Orientation (portrait/landscape) is not
-decided here: stage 3 reads it per card, so the raw band is reported as it lies on the sheet.
-With -o the crops are written as <outdir>/card_NN.jpg (column-major: left column top to bottom,
-then the next column). With --refine each size_ok band is run through refine_card.refine; when it
-finds a card quad the crop is the perspective-warped card and the record gains refined:true and
-quad (sheet pixels), otherwise the plain band is kept (refined:false). --max-edge N downsizes the
-written crops to at most N px on the long side (records stay in original pixels).
+The grid (rows x cols) is an INPUT, per cut13: the caller knows the layout; deriving it
+from gap structure fails when holders touch. Irregular sheets (staggered rows, unequal
+columns, booklets) are the cut15 case and are not auto-split: they are scanned one card
+at a time or cut with an explicit per-sheet spec (future: --spec JSON, cut15.shape).
+
+Orientation is not decided here (stage 3 reads it per card), but like cut13 the crop is
+rotated to portrait on output. With --refine each band is snapped to the card extent by
+cut15's refine() (longest-run + aspect + physical size), falling back to the band.
 """
 import argparse
 import json
@@ -24,218 +28,179 @@ import sys
 import cv2
 import numpy as np
 
-# Physical card size at the reference scan resolution (findings doc, stage 2), original px.
+# Physical card size at the reference scan resolution (findings doc, stage 2).
 LONG_RANGE = (2120, 2700)
 SHORT_RANGE = (1520, 1940)
-WIDEN_BELOW = 1900  # a band whose long side is under this clips whatever it holds
-WIDEN_TO = 2400  # ...so it is widened to this long side (bigger than a card is fine)
-
-WORK_LONG = 2400  # long side of the analysis image
-BG_RATIO = 0.992  # g / local background below this is foreground
-SAT_MIN = 10  # or HSV saturation above this
-COVER_GAP = 0.80  # relative coverage below this is a gap run
-WINDOW_FRAC = 0.22  # expected boundary +/- this fraction of a cell
-SIGNIFICANT_DEPTH = 0.5  # runs this deep count towards N; shallower ones are design dips
-MIN_CAND_DEPTH = 0.15
-OCC_MIN = 0.05  # coverage above this counts as occupied (extent detection)
-TRIM_COVER = 0.10  # empty margin trimmed off a cell below this coverage
-LEEWAY = 0.04
 
 
-def foreground_mask(bgr, bg_kernel):
-    """Loose mask: local background division (g/bg < 0.992) OR saturation > 10."""
-    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
-    sat = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)[:, :, 1]
-    h, w = gray.shape
-    ds = 8
-    small = cv2.resize(gray, (max(1, w // ds), max(1, h // ds)), interpolation=cv2.INTER_AREA)
-    k = int(min(max(3, bg_kernel / ds), min(small.shape))) | 1
-    # bg must be the paper, so the kernel is bigger than any card: a max filter finds it
-    bg = cv2.dilate(small, np.ones((k, k), np.uint8))
-    bg = cv2.GaussianBlur(bg, (0, 0), max(1.0, k / 4))
-    bg = cv2.resize(bg, (w, h), interpolation=cv2.INTER_LINEAR)
-    mask = ((gray / np.maximum(bg, 1.0)) < BG_RATIO) | (sat > SAT_MIN)
-    mask = mask.astype(np.uint8)
-    return cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+def loose_fg(bgr):
+    """Loose foreground mask: local background division g/bg < 0.992 OR saturation > 10.
 
-
-def _runs(flag):
-    d = np.diff(np.concatenate(([0], flag.astype(np.int8), [0])))
-    return list(zip(np.nonzero(d == 1)[0].tolist(), np.nonzero(d == -1)[0].tolist()))
-
-
-def _candidates(cover, rel, lo, hi):
-    out = []
-    for s, e in _runs(rel[lo:hi] < COVER_GAP):
-        s, e = s + lo, e + lo
-        seg = cover[s:e]
-        deepest = np.nonzero(seg <= seg.min() + 0.02)[0]
-        out.append({"s": s, "e": e, "c": s + int(np.median(deepest)),
-                    "depth": 1.0 - float(rel[s:e].min())})
-    return out
-
-
-def analyse_axis(cover, window, min_cell):
-    """Return (lo, hi, cuts) for one axis: occupied extent and the cut positions between cells.
-
-    Gaps are runs where coverage (relative to the local plateau, so a short column does not
-    read as a gap) drops below 0.80. N is derived from the count of deep runs. Each expected
-    boundary then takes the DEEPEST candidate within +/-22% of a cell, not the nearest.
+    cut13's exact estimator: the background is a MEDIAN blur computed at 1/8 resolution
+    (median is robust to the cards themselves; a Gaussian bg estimate is dragged toward
+    the cards and loses pale backs on white paper). Work happens at 1/4 scale in bands().
     """
-    cover = cover.astype(np.float32)
-    occ = np.nonzero(cover > OCC_MIN)[0]
-    if occ.size == 0:
-        return None
-    plateau = cv2.dilate(cover[None, :], np.ones((1, 2 * window + 1), np.uint8))[0]
-    rel = cover / np.maximum(plateau, 1e-6)
-    lo, hi = int(occ[0]), int(occ[-1]) + 1
-    while hi > lo:  # runs touching an end are margin, not gaps: move the extent inwards
-        runs = _runs(rel[lo:hi] < COVER_GAP)
-        if runs and runs[0][0] == 0:
-            lo += runs[0][1]
-        elif runs and runs[-1][1] == hi - lo:
-            hi = lo + runs[-1][0]
+    g = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    h, w = g.shape
+    small = cv2.resize(g, (max(w // 8, 8), max(h // 8, 8))).astype(np.uint8)
+    bg = np.maximum(cv2.resize(cv2.medianBlur(small, 31).astype(np.float32), (w, h)), 1.0)
+    sat = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)[:, :, 1].astype(np.float32)
+    return ((((g / bg) < 0.992) | (sat > 10)).astype(np.uint8)) * 255
+
+
+def bands(prof, n, length, sc):
+    """Split a projection profile into n bands at its deepest interior gaps.
+
+    cut13's exact logic: the holders touch, so an even grid drifts; the gaps are where
+    the truth is. For each expected boundary take the nearest real gap within
+    +/- L/n*0.22, and among those the DEEPEST (the real gap between holders) - a shallow
+    dip inside a card can be closer to the expected line than the true gap. A boundary
+    with no near gap falls back to the expected position (correct for well-spaced sheets).
+    """
+    k = np.ones(9) / 9.0
+    p = np.convolve(prof, k, "same")
+    L = len(p)
+    runs = []
+    i = 0
+    while i < L:
+        if p[i] < 0.80:
+            j = i
+            while j < L and p[j] < 0.80:
+                j += 1
+            runs.append((i, j, float(p[i:j].min())))
+            i = j
         else:
-            break
-    if hi <= lo:
-        return None
-    cands = _candidates(cover, rel, lo, hi)
-    cands = [c for c in cands if lo < c["c"] < hi]
-
-    sig = []
-    for c in sorted((c for c in cands if c["depth"] >= SIGNIFICANT_DEPTH), key=lambda c: -c["depth"]):
-        pts = [lo, hi] + [x["c"] for x in sig]
-        if all(abs(c["c"] - p) >= min_cell for p in pts):
-            sig.append(c)
-    sig_cuts = sorted(c["c"] for c in sig)
-    n = len(sig_cuts) + 1
-    if n == 1:
-        return lo, hi, []
-
-    cell = (hi - lo) / n
-    chosen = []
-    for k in range(1, n):
-        expect = lo + k * cell
-        near = [c for c in cands if c["depth"] >= MIN_CAND_DEPTH and abs(c["c"] - expect) <= WINDOW_FRAC * cell]
-        if not near:
-            break
-        best = max(near, key=lambda c: (round(c["depth"], 2), -abs(c["c"] - expect)))
-        chosen.append(best["c"])
-    edges = [lo] + chosen + [hi]
-    ok = len(chosen) == n - 1 and all(b - a >= min_cell for a, b in zip(edges, edges[1:]))
-    return lo, hi, (chosen if ok else sig_cuts)
+            i += 1
+    inner = [((r[0] + r[1]) // 2, r[2]) for r in runs if r[0] > L * 0.06 and r[1] < L * 0.94]
+    cuts = []
+    for i in range(n - 1):
+        want = L * (i + 1) / n
+        near = [(g, d) for g, d in inner if abs(g - want) <= L / n * 0.22]
+        cuts.append(int(min(near, key=lambda gd: gd[1])[0]) if near else int(want))
+    cuts = sorted(cuts)
+    edges = [0] + cuts + [L]
+    return [(edges[i] * sc, edges[i + 1] * sc) for i in range(n)]
 
 
-def _trim(mask, x0, y0, x1, y1):
-    """Drop empty margin inside a cell so the band hugs the card (leeway is added later)."""
-    sub = mask[y0:y1, x0:x1]
-    xs = np.nonzero(sub.mean(0) >= TRIM_COVER)[0]
-    ys = np.nonzero(sub.mean(1) >= TRIM_COVER)[0]
-    if xs.size == 0 or ys.size == 0:
-        return None
-    return x0 + int(xs[0]), y0 + int(ys[0]), x0 + int(xs[-1]) + 1, y0 + int(ys[-1]) + 1
+def refine(cell, scan_scale=1.0):
+    """cut15's snap: the card's real extent inside a cell that holds exactly one card.
 
-
-def size_guard(bbox, img_w, img_h, scan_scale=1.0):
-    """Hard physical size check. Returns (bbox, widened, size_ok).
-
-    Under ~1900 px long side (scaled) the band is widened: a fallback bigger than a card is
-    cosmetic, a clipped card is not. A band outside the 2120-2700 x 1520-1940 box is flagged
-    size_ok=False: keep the band, do not refine.
+    Longest foreground run per axis at 0.22, aspect gate, then the physical size gate
+    (a real card at the REFERENCE scan resolution is 2120-2700 x 1520-1940 px; scan_scale
+    scales those ranges for smaller fixtures). Returns None when the snap is
+    untrustworthy - the caller keeps the band. The findings doc's rule: overlapping bands
+    are fine, a sliver of a neighbour is cosmetic, a clipped card isn't.
     """
-    x, y, w, h = bbox
-    widened = False
-    if max(w, h) < WIDEN_BELOW * scan_scale:
-        f = WIDEN_TO * scan_scale / max(w, h)
-        cx, cy, nw, nh = x + w / 2, y + h / 2, w * f, h * f
-        x0, y0 = max(0, round(cx - nw / 2)), max(0, round(cy - nh / 2))
-        x1, y1 = min(img_w, round(cx + nw / 2)), min(img_h, round(cy + nh / 2))
-        x, y, w, h = x0, y0, x1 - x0, y1 - y0
-        widened = True
-    long_, short = max(w, h), min(w, h)
-    ok = (LONG_RANGE[0] * scan_scale <= long_ <= LONG_RANGE[1] * scan_scale
-          and SHORT_RANGE[0] * scan_scale <= short <= SHORT_RANGE[1] * scan_scale)
-    return [int(x), int(y), int(w), int(h)], widened, bool(ok)
+    h, w = cell.shape[:2]
+    sc = 4
+    s = cv2.resize(cell, (max(w // sc, 8), max(h // sc, 8)))
+    m = (loose_fg(s) // 255).astype(float)
+
+    def longest(prof, thr):
+        best = (0, 0, 0)
+        i = 0
+        L = len(prof)
+        while i < L:
+            if prof[i] > thr:
+                j = i
+                while j < L and prof[j] > thr:
+                    j += 1
+                if j - i > best[0]:
+                    best = (j - i, i, j)
+                i = j
+            else:
+                i += 1
+        return best[1], best[2]
+
+    y0, y1 = longest(m.mean(axis=1), 0.22)
+    x0, x1 = longest(m.mean(axis=0), 0.22)
+    y0, y1, x0, x1 = y0 * sc, y1 * sc, x0 * sc, x1 * sc
+    bw, bh = x1 - x0, y1 - y0
+    ar = bw / max(bh, 1)
+    if not (0.58 < ar < 0.88 or 1.14 < ar < 1.72):
+        return None
+    lo, sh = max(bw, bh), min(bw, bh)
+    if not (LONG_RANGE[0] * scan_scale < lo < LONG_RANGE[1] * scan_scale
+            and SHORT_RANGE[0] * scan_scale < sh < SHORT_RANGE[1] * scan_scale):
+        return None
+    return x0, y0, x1, y1
 
 
-def split_sheet(img, scan_scale=1.0, pad=None, work_long=WORK_LONG):
-    """Split a BGR sheet image into card bands. Returns the list of records (see module doc)."""
+def split_sheet(img, rows=3, cols=2, pad=0.040, scan_scale=1.0, do_refine=False):
+    """cut13's run(): grid bands at 1/4 work scale, crops from the full-res original.
+
+    Returns the full record list (bbox, size_ok, refined, ...); the CLI adds file output
+    on top, so direct callers and the JSON contract share one code path.
+    """
     H, W = img.shape[:2]
-    ws = min(1.0, work_long / max(H, W))
-    work = cv2.resize(img, None, fx=ws, fy=ws, interpolation=cv2.INTER_AREA) if ws < 1 else img
-    s = scan_scale * ws  # physical guard scale in work pixels
-    mask = foreground_mask(work, bg_kernel=1.3 * LONG_RANGE[1] * s)
-    window = max(2, int(0.3 * SHORT_RANGE[0] * s))
-    min_cell = int(0.5 * SHORT_RANGE[0] * s)
-    leeway = LEEWAY if pad is None else pad
-
-    cols = analyse_axis(mask.mean(0), window, min_cell)
-    if cols is None:
-        return []
-    xe = [cols[0]] + cols[2] + [cols[1]]
-    out = []
-    for ci, (xa, xb) in enumerate(zip(xe, xe[1:])):
-        rows = analyse_axis(mask[:, xa:xb].mean(1), window, min_cell)
-        if rows is None:
-            continue
-        ye = [rows[0]] + rows[2] + [rows[1]]
-        for ri, (ya, yb) in enumerate(zip(ye, ye[1:])):
-            t = _trim(mask, xa, ya, xb, yb)
-            if t is None:
-                continue
-            x0, y0, x1, y1 = (v / ws for v in t)
-            px, py = (x1 - x0) * leeway, (y1 - y0) * leeway
-            x0, y0 = max(0, round(x0 - px)), max(0, round(y0 - py))
-            x1, y1 = min(W, round(x1 + px)), min(H, round(y1 + py))
-            bbox, widened, ok = size_guard([x0, y0, x1 - x0, y1 - y0], W, H, scan_scale)
-            out.append({"bbox": bbox, "long_px": max(bbox[2:]), "short_px": min(bbox[2:]),
-                        "work_scale": round(ws, 6), "col": ci, "row": ri,
-                        "widened": widened, "size_ok": ok})
-    return out
-
-
-def crop(img, bbox):
-    x, y, w, h = bbox
-    return img[y:y + h, x:x + w]
+    sc = 4
+    s = cv2.resize(img, (W // sc, H // sc))
+    m = (loose_fg(s) // 255).astype(float)
+    rb = bands(m.mean(axis=1), rows, H, sc)
+    cb = bands(m.mean(axis=0), cols, W, sc)
+    records = []
+    for r, (y0, y1) in enumerate(rb):
+        for c, (x0, x1) in enumerate(cb):
+            py = int((y1 - y0) * pad)
+            px = int((x1 - x0) * pad)
+            a = max(0, y0 - py)
+            b = min(H, y1 + py)
+            e = max(0, x0 - px)
+            f = min(W, x1 + px)
+            crop = img[a:b, e:f]
+            x, y, w, h = e, a, f - e, b - a
+            refined = False
+            if do_refine:
+                q = refine(crop, scan_scale)
+                if q:
+                    rx0, ry0, rx1, ry1 = q
+                    crop = crop[ry0:ry1, rx0:rx1]
+                    x, y, w, h = e + rx0, a + ry0, rx1 - rx0, ry1 - ry0
+                    refined = True
+            lo, sh = max(w, h), min(w, h)
+            size_ok = (LONG_RANGE[0] * scan_scale < lo < LONG_RANGE[1] * scan_scale
+                       and SHORT_RANGE[0] * scan_scale < sh < SHORT_RANGE[1] * scan_scale)
+            records.append({
+                "bbox": [int(x), int(y), int(w), int(h)],
+                "long_px": int(lo), "short_px": int(sh),
+                "work_scale": 1.0,
+                "col": c, "row": r,
+                "widened": False, "size_ok": bool(size_ok), "refined": bool(refined),
+                "crop": crop,
+            })
+    return records
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap = argparse.ArgumentParser()
     ap.add_argument("image")
-    ap.add_argument("-o", "--outdir", help="write crops as card_NN.jpg here")
-    ap.add_argument("--scan-scale", type=float, default=1.0,
-                    help="this scan's resolution relative to the reference (default 1.0)")
-    ap.add_argument("--pad", type=float, default=None,
-                    help="leeway fraction per side instead of 0.04 (0.075 for tight holders)")
-    ap.add_argument("--refine", action="store_true",
-                    help="refine each size_ok band to the card quad (refine_card) and write the warped card")
-    ap.add_argument("--max-edge", type=int, default=None, help="downsize written crops to this long side")
-    args = ap.parse_args(argv)
-    from refine_card import refine, warp_card  # lazy: refine_card imports this module's constants
-    img = cv2.imread(args.image, cv2.IMREAD_COLOR)
+    ap.add_argument("-o", "--outdir")
+    ap.add_argument("--rows", type=int, default=3)
+    ap.add_argument("--cols", type=int, default=2)
+    ap.add_argument("--pad", type=float, default=0.040)
+    ap.add_argument("--refine", action="store_true")
+    ap.add_argument("--max-edge", type=int, default=None, help="downsize written crops to at most N px on the long side")
+    ap.add_argument("--scan-scale", type=float, default=1.0, help="fixture scale vs the reference scan resolution (scales the physical size guard)")
+    a = ap.parse_args(argv)
+
+    img = cv2.imread(a.image)
     if img is None:
-        print(f"cannot read image: {args.image}", file=sys.stderr)
+        print(json.dumps({"error": "unreadable image"}))
         return 2
-    cards = split_sheet(img, args.scan_scale, args.pad)
-    if args.outdir:
-        os.makedirs(args.outdir, exist_ok=True)
-    for i, c in enumerate(cards, 1):
-        out = crop(img, c["bbox"])
-        c["refined"] = False
-        if args.refine and c["size_ok"]:
-            res = refine(out, args.scan_scale)
-            if res:
-                x, y = c["bbox"][:2]
-                c["quad"] = [[qx + x, qy + y] for qx, qy in res["quad"]]
-                c["refined"] = True
-                out = warp_card(out, res["quad"])
-        if args.outdir:
-            if args.max_edge and max(out.shape[:2]) > args.max_edge:
-                k = args.max_edge / max(out.shape[:2])
-                out = cv2.resize(out, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
-            cv2.imwrite(os.path.join(args.outdir, f"card_{i:02d}.jpg"), out, [cv2.IMWRITE_JPEG_QUALITY, 95])
-    json.dump(cards, sys.stdout)
-    sys.stdout.write("\n")
+
+    records = split_sheet(img, a.rows, a.cols, a.pad, a.scan_scale, a.refine)
+    for i, rec in enumerate(records):
+        crop = rec.pop("crop")
+        # cut13's output rule: rotate to portrait on the way out.
+        if crop.shape[1] > crop.shape[0]:
+            crop = cv2.rotate(crop, cv2.ROTATE_90_CLOCKWISE)
+        if a.max_edge and max(crop.shape[:2]) > a.max_edge:
+            sc = a.max_edge / max(crop.shape[:2])
+            crop = cv2.resize(crop, (int(crop.shape[1] * sc), int(crop.shape[0] * sc)), interpolation=cv2.INTER_AREA)
+        if a.outdir:
+            os.makedirs(a.outdir, exist_ok=True)
+            cv2.imwrite(os.path.join(a.outdir, f"card_{i + 1:02d}.jpg"), crop, [cv2.IMWRITE_JPEG_QUALITY, 94])
+    print(json.dumps(records))
     return 0
 
 
