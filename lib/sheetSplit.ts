@@ -1,0 +1,108 @@
+// Sheet split (S15c): runs the Python crop service (tools/cropsheet) on a multi-card sheet photo and returns one
+// cropped image per detected card. Harness-only: it spawns a local Python with opencv, which Vercel does not have.
+// When that Python is missing the result is a plain "unavailable" state and the caller scans the photo as one card.
+
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { defaultExec, type ExecFn } from "./cardScan.ts";
+
+export const SPLIT_TIMEOUT_MS = 90_000;
+export const CROP_MAX_EDGE = 1600; // crops are scanned and previewed, so they are downsized like single photos
+
+export type SheetCrop = {
+  buffer: Buffer;
+  /** [x, y, w, h] in the original sheet's pixels. */
+  bbox: [number, number, number, number];
+  long_px: number;
+  refined: boolean;
+};
+
+export type SplitResult =
+  | { ok: true; crops: SheetCrop[] }
+  | { ok: false; reason: "unavailable" | "timeout" | "failed"; message: string };
+
+export type SplitOptions = {
+  exec?: ExecFn;
+  root?: string;
+  exists?: (p: string) => boolean;
+  timeoutMs?: number;
+  /** Spawn environment override; tests inject CROPSHEET_PYTHON here. */
+  env?: Record<string, string | undefined>;
+  scanScale?: number;
+};
+
+const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
+const UNAVAILABLE = "The crop service is not set up on this server, so the photo is scanned as a single card.";
+
+type Record_ = { bbox: [number, number, number, number]; long_px: number; refined?: boolean };
+
+export async function splitSheet(image: Buffer, mediaType: string, opts: SplitOptions = {}): Promise<SplitResult> {
+  const exec = opts.exec ?? defaultExec;
+  const root = opts.root ?? process.cwd();
+  const exists = opts.exists ?? existsSync;
+  const timeout = opts.timeoutMs ?? SPLIT_TIMEOUT_MS;
+  const dir = path.join(root, "tools", "cropsheet");
+  // Python resolution NEVER names the venv path in code: Turbopack's file tracer
+  // evaluates path/template constants, followed the .venv/bin/python symlink out
+  // of the project root, and panicked the build. The venv interpreter comes from
+  // the environment instead (CROPSHEET_PYTHON, set by the harness runtime); the
+  // code-visible fallback is bare "python3" with a cv2 probe. Also excluded via
+  // outputFileTracingExcludes in next.config.ts. See the panic fix 2026-12-01.
+
+  const run = (file: string, args: string[], t: number) => exec(file, args, { timeout: t, env: { ...process.env, ...opts.env }, cwd: dir, maxBuffer: 16 * 1024 * 1024 });
+
+  let python = (opts.env ?? process.env).CROPSHEET_PYTHON ?? "";
+  if (!python || !exists(python)) {
+    // No env-configured interpreter: system python3 only counts if it has opencv.
+    python = "python3";
+    try {
+      await run(python, ["-c", "import cv2, numpy"], 15_000);
+    } catch {
+      return { ok: false, reason: "unavailable", message: UNAVAILABLE };
+    }
+  }
+
+  const work = await mkdtemp(path.join(tmpdir(), "nflsheet-"));
+  try {
+    const src = path.join(work, `sheet.${EXT[mediaType] ?? "jpg"}`);
+    const out = path.join(work, "crops");
+    await writeFile(src, image);
+    const args = [path.join(dir, "split_sheet.py"), src, "-o", out, "--refine", "--max-edge", String(CROP_MAX_EDGE)];
+    if (opts.scanScale) args.push("--scan-scale", String(opts.scanScale));
+
+    let stdout: string;
+    try {
+      ({ stdout } = await run(python, args, timeout));
+    } catch (e) {
+      const err = e as { killed?: boolean; code?: unknown };
+      if (err.killed || err.code === "ETIMEDOUT") {
+        return { ok: false, reason: "timeout", message: "Splitting the sheet took too long. Try a smaller photo or scan the cards one by one." };
+      }
+      return { ok: false, reason: "failed", message: "Could not split that sheet. Scan the cards one by one." };
+    }
+
+    let records: Record_[];
+    try {
+      records = JSON.parse(stdout);
+      if (!Array.isArray(records)) throw new Error("not a list");
+    } catch {
+      return { ok: false, reason: "failed", message: "The crop service gave an unreadable answer. Scan the cards one by one." };
+    }
+
+    const files = (await readdir(out).catch(() => [] as string[])).filter((f) => /^card_\d+\.jpg$/.test(f)).sort();
+    const crops: SheetCrop[] = [];
+    for (let i = 0; i < records.length && i < files.length; i++) {
+      crops.push({
+        buffer: await readFile(path.join(out, files[i])),
+        bbox: records[i].bbox,
+        long_px: records[i].long_px,
+        refined: !!records[i].refined,
+      });
+    }
+    return { ok: true, crops };
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+}

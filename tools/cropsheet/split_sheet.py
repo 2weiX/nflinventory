@@ -4,14 +4,17 @@
 Algorithm from Dennis's scan-6 cowork sessions, documented in
 docs/reference/scan-pipeline-findings.md (stages 1-2); clean-room port from that document.
 
-    python3 split_sheet.py IMG [-o outdir] [--scan-scale S] [--pad P]
+    python3 split_sheet.py IMG [-o outdir] [--scan-scale S] [--pad P] [--refine] [--max-edge N]
 
 Prints a JSON list to stdout, one record per band:
     {bbox:[x,y,w,h], long_px, short_px, work_scale, col, row, widened, size_ok}
 bbox and long_px/short_px are in ORIGINAL pixels. Orientation (portrait/landscape) is not
 decided here: stage 3 reads it per card, so the raw band is reported as it lies on the sheet.
 With -o the crops are written as <outdir>/card_NN.jpg (column-major: left column top to bottom,
-then the next column).
+then the next column). With --refine each size_ok band is run through refine_card.refine; when it
+finds a card quad the crop is the perspective-warped card and the record gains refined:true and
+quad (sheet pixels), otherwise the plain band is kept (refined:false). --max-edge N downsizes the
+written crops to at most N px on the long side (records stay in original pixels).
 """
 import argparse
 import json
@@ -204,7 +207,11 @@ def main(argv=None):
                     help="this scan's resolution relative to the reference (default 1.0)")
     ap.add_argument("--pad", type=float, default=None,
                     help="leeway fraction per side instead of 0.04 (0.075 for tight holders)")
+    ap.add_argument("--refine", action="store_true",
+                    help="refine each size_ok band to the card quad (refine_card) and write the warped card")
+    ap.add_argument("--max-edge", type=int, default=None, help="downsize written crops to this long side")
     args = ap.parse_args(argv)
+    from refine_card import refine, warp_card  # lazy: refine_card imports this module's constants
     img = cv2.imread(args.image, cv2.IMREAD_COLOR)
     if img is None:
         print(f"cannot read image: {args.image}", file=sys.stderr)
@@ -212,9 +219,21 @@ def main(argv=None):
     cards = split_sheet(img, args.scan_scale, args.pad)
     if args.outdir:
         os.makedirs(args.outdir, exist_ok=True)
-        for i, c in enumerate(cards, 1):
-            cv2.imwrite(os.path.join(args.outdir, f"card_{i:02d}.jpg"), crop(img, c["bbox"]),
-                        [cv2.IMWRITE_JPEG_QUALITY, 95])
+    for i, c in enumerate(cards, 1):
+        out = crop(img, c["bbox"])
+        c["refined"] = False
+        if args.refine and c["size_ok"]:
+            res = refine(out, args.scan_scale)
+            if res:
+                x, y = c["bbox"][:2]
+                c["quad"] = [[qx + x, qy + y] for qx, qy in res["quad"]]
+                c["refined"] = True
+                out = warp_card(out, res["quad"])
+        if args.outdir:
+            if args.max_edge and max(out.shape[:2]) > args.max_edge:
+                k = args.max_edge / max(out.shape[:2])
+                out = cv2.resize(out, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+            cv2.imwrite(os.path.join(args.outdir, f"card_{i:02d}.jpg"), out, [cv2.IMWRITE_JPEG_QUALITY, 95])
     json.dump(cards, sys.stdout)
     sys.stdout.write("\n")
     return 0

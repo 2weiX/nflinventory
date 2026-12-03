@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import type { CacheRow, Resolution } from "@/lib/entry";
 import type { CardCandidate } from "@/lib/cardScan";
+import type { SheetScanResult } from "@/lib/scanHandler";
 import { canConfirm, lookupKeys, resolveForm, unverifiedCard, type ReviewForm } from "@/lib/scanReview";
 
 const MAX_EDGE = 1600;
@@ -64,6 +65,21 @@ async function scan(b64: string, hint: string) {
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json.error ?? "Scan failed.");
   return json as { candidate: CardCandidate; model: string; provider: string };
+}
+
+class Unavailable extends Error {}
+
+/** Sheet mode: the original file goes up unshrunk (the crop service works at scan resolution); the server splits and scans. */
+async function scanSheet(file: File, hint: string): Promise<SheetScanResult> {
+  const form = new FormData();
+  form.set("file", file);
+  form.set("sheet", "true");
+  form.set("hint", hint);
+  const res = await fetch("/api/scan", { method: "POST", headers: { authorization: `Bearer ${await token()}` }, body: form });
+  const json = await res.json().catch(() => ({}));
+  if (json.unavailable) throw new Unavailable(json.error);
+  if (!res.ok) throw new Error(json.error ?? "Scan failed.");
+  return json as SheetScanResult;
 }
 
 async function loadCache(f: ReviewForm): Promise<CacheRow[]> {
@@ -164,6 +180,7 @@ function Row({ item, onChange, onConfirm, onResolve }: { item: Item; onChange: (
 export default function ScanPage() {
   const [items, setItems] = useState<Item[]>([]);
   const [hint, setHint] = useState("");
+  const [sheet, setSheet] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const next = useRef(1);
   const resolutions = useRef<Record<number, Resolution | null>>({});
@@ -173,8 +190,27 @@ export default function ScanPage() {
   const add = useCallback(async (files: File[]) => {
     for (const file of files.filter((f) => f.type.startsWith("image/"))) {
       const id = next.current++;
-      setItems((cur) => [...cur, { id, name: file.name || "pasted photo", preview: "", state: "scanning", form: blank, reviewed: false }]);
+      const name = file.name || "pasted photo";
+      setItems((cur) => [...cur, { id, name, preview: "", state: "scanning", form: blank, reviewed: false }]);
       try {
+        if (sheet) {
+          try {
+            const r = await scanSheet(file, hint);
+            // One review item per detected card, in place of the sheet's placeholder.
+            const cards: Item[] = r.cards.map((c) => ({
+              id: next.current++, name: `Card ${c.index} · ${name}`, preview: `data:${c.media_type};base64,${c.image_b64}`, reviewed: false,
+              ...("result" in c
+                ? { state: "ready" as const, form: formFrom(c.result.candidate), model: `${c.result.provider} · ${c.result.model}`, confidence: c.result.candidate.confidence }
+                : { state: "error" as const, form: blank, error: c.error }),
+            }));
+            setItems((cur) => cur.flatMap((i) => (i.id === id ? cards : [i])));
+            setMsg(r.note ?? null);
+            continue;
+          } catch (e) {
+            if (!(e instanceof Unavailable)) throw e;
+            setMsg(`${e.message} Scanning it as a single card.`);
+          }
+        }
         const { b64, preview } = await shrink(file);
         patch(id, { preview });
         const r = await scan(b64, hint);
@@ -183,7 +219,7 @@ export default function ScanPage() {
         patch(id, { state: "error", error: e instanceof Error ? e.message : "Scan failed." });
       }
     }
-  }, [hint, patch]);
+  }, [hint, sheet, patch]);
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -244,6 +280,10 @@ export default function ScanPage() {
       >
         <span>Drop photos here, or paste (Ctrl+V)</span>
         <input type="file" accept="image/*" multiple onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }} />
+        <label className="flex items-center gap-2 text-zinc-700">
+          <input type="checkbox" checked={sheet} onChange={(e) => setSheet(e.target.checked)} />
+          Sheet (multiple cards): split one photo of a page into separate cards
+        </label>
         <input value={hint} onChange={(e) => setHint(e.target.value)} placeholder="Optional hint for the reader, e.g. 2026 Topps Chrome"
           className="w-full max-w-md rounded border border-zinc-300 px-2 py-1 text-zinc-900" />
       </div>

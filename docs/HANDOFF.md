@@ -2,6 +2,18 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-12-03 · Claude Sonnet 5.5 · S15c wiring: sheet photo -> N candidates in the review queue
+Status: In progress (code, tests, typecheck done; `next build` could NOT run here; never run on a real sheet; uncommitted on s15c-wiring, no PR)
+Branch / PR: s15c-wiring, no PR yet.
+What changed:
+- `split_sheet.py`: `--refine` (each size_ok band goes through `refine_card.refine`; on a hit the crop is the warped card and the record gets `refined:true` + `quad` in sheet px, else the plain band, `refined:false`) and `--max-edge N` (written crops downsized; records stay in original px). `refine_card` is imported lazily (it imports this module's constants).
+- `lib/sheetSplit.ts`: temp file, `.venv/bin/python split_sheet.py ... -o <tmp>/crops --refine --max-edge 1600`, 90 s timeout, temp dir removed in `finally`, returns `[{buffer, bbox, long_px, refined}]`. No venv: system `python3` is used only if `import cv2, numpy` works, else `unavailable` ("scanned as a single card"). Timeout / crash / bad JSON are separate plain-word failures.
+- `lib/scanHandler.ts` / `app/api/scan/route.ts`: `sheet: true` (JSON, or multipart field `sheet`; optional `scan_scale`). Auth and the rate limit run first, so a sheet counts as 1 request. Crops are scanned through the unchanged `scanCard`, 3 at a time; at most 12 (`skipped` + `note` otherwise); a failing crop becomes an `error` card, not a failed sheet. Reply `{sheet:true, cards:[{index, bbox, image_b64, result | error}], skipped, note?}`. Unavailable / no crops -> 503 `{error, unavailable:true}`. `maxDuration` 60 -> 300. The handler still has no db handle beyond `auth.getUser`.
+- `app/scan/page.tsx`: "Sheet (multiple cards)" checkbox. In sheet mode the ORIGINAL file is uploaded (not shrunk: the size guards assume scan resolution, ~2100-2700 px card long side) and the placeholder is replaced by one item per card ("Card N · file"), using the existing Row UI unchanged. On `unavailable` the page shows the plain-word note and scans the file as a single card.
+Evidence: `npm test` 85/85 (11 new in `lib/sheetSplit.test.ts`: mocked exec for argv/JSON/crops/cleanup, venv-missing both ways, timeout/crash/garbage; handler: 3-crop sheet -> 3 candidates, auth first, 12 cap, partial failure, unavailable, sheet:false unchanged, multipart flag). Python `unittest test_split` 15/15 (new CLI --refine test). `npm run typecheck` clean. `npm run build` fails here only on `.vscode` permission denied (as in earlier entries).
+Open issues / next step: tests use `node --test` like the rest of the repo (not vitest). The client does not downscale in sheet mode, so a phone photo of a sheet has the wrong pixel scale for the guards (bands get widened / size_ok false, refine skipped): pass `scan_scale` or use flatbed scans until a real-sheet check. The crop images ride back in the JSON (<=12 x ~0.3 MB). `unavailable` also covers "no cards found". Run `npm run build` where `.vscode` is readable; one live sheet on the harness.
+Anything Dennis must do: a real sheet scan to try it; the harness needs `tools/cropsheet/.venv` (README).
+
 ## 2026-12-03 · Claude Sonnet 5.5 · S15c stage-A crop service (sheet split + card refine)
 Status: In progress (code and synthetic tests done; not wired in; never run on a real scan; no PR)
 Branch / PR: s15c-crop-cascade, no PR yet.
