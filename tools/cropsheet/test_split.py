@@ -197,6 +197,29 @@ class RefineTests(unittest.TestCase):
         for i in (0, 2, 3):  # TR was bitten away; the rest must still land on the card (the printed border, ~7 px in, is acceptable)
             self.assertLess(np.linalg.norm(got[i] - want[i]), 14.0, (got, want))
 
+    def test_cli_refine_writes_crops_and_flags(self):
+        import json, subprocess, sys, tempfile, os
+        cw, ch, m = 611, 441, 70
+        img = sheet(2 * (cw + GAP) + 2 * m - GAP, 3 * (ch + GAP) + 2 * m - GAP)
+        for c in range(2):
+            for r in range(3):
+                holder(img, m + c * (cw + GAP), m + r * (ch + GAP), cw, ch)
+        with tempfile.TemporaryDirectory() as d:
+            src, out = os.path.join(d, "s.jpg"), os.path.join(d, "o")
+            cv2.imwrite(src, img)
+            here = os.path.dirname(os.path.abspath(__file__))
+            r = subprocess.run([sys.executable, os.path.join(here, "split_sheet.py"), src, "-o", out,
+                                "--scan-scale", str(SCALE), "--refine", "--max-edge", "300"],
+                               capture_output=True, text=True, check=True)
+            cards = json.loads(r.stdout)
+            self.assertEqual(len(cards), 6)
+            for i, c in enumerate(cards, 1):
+                self.assertIn("refined", c)
+                if c["refined"]:
+                    self.assertEqual(len(c["quad"]), 4)
+                crop = cv2.imread(os.path.join(out, f"card_{i:02d}.jpg"))
+                self.assertLessEqual(max(crop.shape[:2]), 300)
+
 
 if __name__ == "__main__":
     unittest.main()
