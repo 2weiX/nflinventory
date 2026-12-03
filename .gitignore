@@ -10,3 +10,6 @@ __pycache__/
 
 # Claude CLI working artifacts - never claims, never committed
 .claude/
+
+# S15c crop service venv
+tools/cropsheet/.venv

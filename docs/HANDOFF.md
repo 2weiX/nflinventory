@@ -2,6 +2,14 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-12-03 · Claude Sonnet 5.5 · S15c stage-A crop service (sheet split + card refine)
+Status: In progress (code and synthetic tests done; not wired in; never run on a real scan; no PR)
+Branch / PR: s15c-crop-cascade, no PR yet.
+What changed: new `tools/cropsheet/` (Python, own git-ignored `.venv`: opencv-python-headless 5.1, numpy 2.5). `split_sheet.py` is stage A, a clean-room port of stages 1-2 of `docs/reference/scan-pipeline-findings.md`: loose mask, projection gaps, deepest gap within +/-22%, N derived from gap structure, per-column row bands for staggered sheets, 4% leeway or `--pad`, physical size guard (widen under 1900 px, `size_ok` flag, no refine when outside). `refine_card.py` is stage B (neonbinder geometry, credited): LAB 0.5/1.0 and Canny candidates, merge, hull, minAreaRect, 4-line fit with the 12 degree fallback, frame-filling demotion, size guard, `warp_card` snapped to 2.5:3.5. Classical only. README states stages 3 (orientation) and 4 (pairing) are out of scope. `.gitignore` gets `tools/cropsheet/.venv`.
+Evidence: `cd tools/cropsheet && .venv/bin/python -m unittest test_split -v`: 14/14 (2x3 grid, staggered 3+2, right item spanning two rows, single card, deepest-gap-beats-nearest-dip, widening, size-guard unit, blank sheet, tilted-card corners, size-guard-on-refine, frame-filling demotion, bitten corner). Manual: CLI on a rendered 2x3 sheet, and a full-resolution (5468x5892, work scale 0.41) sheet split in 0.3 s into six size_ok bands. `npm test` / typecheck not rerun (no JS changed).
+Open issues / next step: wire into the app (next round) with a Python call from the harness, not Vercel. Needs a run on real scans: thresholds are from the doc but untested on real paper, and the mask assumes paper brighter than the holders. Refine on a pale card in a faint holder can land on the printed border (~7 px inside) in synthetic tests. Two holders with no seam are not split. Order is column-major, not reading order.
+Anything Dennis must do: provide a few real scan sheets (incl. sheet 8 and 22 style) for a threshold check.
+
 ## 2026-12-03 · Claude Sonnet 5.5 · S15 cli provider added - zero-cost scanning on the subscription seat
 Status: In progress (code, tests, typecheck done; `next build` could NOT run here; nothing live-tested; no PR)
 Branch / PR: s15-cli-provider, no PR yet.
