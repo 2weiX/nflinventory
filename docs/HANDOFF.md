@@ -2,6 +2,17 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-12-03 · Claude Sonnet 5.5 · S15 cli provider added - zero-cost scanning on the subscription seat
+Status: In progress (code, tests, typecheck done; `next build` could NOT run here; nothing live-tested; no PR)
+Branch / PR: s15-cli-provider, no PR yet.
+What changed:
+- `lib/cardScan.ts`: `SCAN_PROVIDER=cli` adapter (`cliCall`). Spawns `claude -p <prompt> --model <m> --allowedTools Read --output-format json` via `execFile` (no shell), 120 s timeout, cwd = a per-call temp dir. The image is written to `os.tmpdir()/nflscan-*/card.<ext>`, the prompt says "Read the image <path> and ...", and the dir is removed in `finally`. The env drops `ANTHROPIC_API_KEY` and sets `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`. The envelope's `result` is unwrapped and de-fenced, then goes through the shared parse + one-firm-retry. Exec failure (timeout, non-zero exit, `is_error`, bad envelope) retries once, then a plain-word 502.
+- Model from `SCAN_MODEL_CLI` (default `claude-haiku-5-5`); binary from `SCAN_CLI_BIN` (default `/home/dennis/.hermes/tools/node-26.7.0-linux-x64/bin/claude`). No API key needed for this provider. `scanCard` takes an injectable `exec` (the tests mock it instead of spawning).
+- `.env.example`: all three providers with trade-offs. `app/api/scan/route.ts` and `lib/scanHandler.ts` unchanged: the provider abstraction held, the temp-file handoff stays inside the adapter.
+Evidence: `npm test` 74/74 (new: argv, temp path in prompt and removed after, no API key in env, SCAN_MODEL_CLI / SCAN_CLI_BIN, envelope + fences + error envelope, parse retry, timeout -> retry -> success and -> plain error). `npm run typecheck` clean. `npm run build` fails here only on `.vscode` permission denied (as in earlier entries).
+Open issues / next step: run `npm run build` where `.vscode` is readable; one live call with a real photo on the harness (not done: the CLI was not run). Anyone who can set the scan hint can steer a CLI that has the Read tool (hint is capped at 300 chars and sign-in is required). The in-memory rate limit does not bound CLI concurrency. cli is harness-only: do not set it on Vercel.
+Anything Dennis must do: on the harness set `SCAN_PROVIDER=cli` (and optionally `SCAN_MODEL_CLI`); the `claude` binary must be logged in via OAuth.
+
 ## 2026-12-02 · Claude Sonnet 5.5 · checker round 1 fixes
 Status: In progress (code, tests, typecheck done; `next build` could NOT run here; nothing committed)
 Branch / PR: fix/checker-round-1, uncommitted worktree for review.
