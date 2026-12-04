@@ -56,7 +56,23 @@ test("condition mapping: graded vs ungraded", () => {
   assert.deepEqual(a["Graded"], ["Yes"]);
   assert.deepEqual(a["Professional Grader"], ["PSA"]);
   assert.deepEqual(a["Grade"], ["9"]);
-  assert.equal(conditionFor({ grader: "PSA", grade: null }).id, "4000");
+});
+
+const noGrade = (e: unknown) => e instanceof DraftError && e.code === "no_grade";
+
+test("condition: grader without grade, or grade without grader, is refused in plain words", () => {
+  assert.throws(() => conditionFor({ grader: "PSA", grade: null }), (e: unknown) => noGrade(e) && /grader but no grade/.test((e as Error).message));
+  assert.throws(() => conditionFor({ grader: null, grade: "9" }), (e: unknown) => noGrade(e) && /grade but no grader/.test((e as Error).message));
+  assert.throws(() => conditionFor({ grader: " ", grade: "9" }), noGrade);
+  assert.throws(() => buildInventoryItem({ ...card, grader: "PSA", grade: null }), noGrade);
+});
+
+test("condition: unknown grader or non-numeric grade is refused, not half-specified", () => {
+  assert.throws(() => conditionFor({ grader: "ACME", grade: "9" }), (e: unknown) => noGrade(e) && /ACME/.test((e as Error).message));
+  assert.throws(() => conditionFor({ grader: "PSA", grade: "Authentic" }), noGrade);
+  assert.throws(() => conditionFor({ grader: "PSA", grade: "9.3" }), noGrade);
+  assert.equal(conditionFor({ grader: "psa", grade: "9" }).descriptors.length, 2);
+  assert.equal(buildInventoryItem({ ...card, grader: "SGC", grade: "8.5" }).condition, "LIKE_NEW");
 });
 
 test("sku is alphanumeric", () => assert.equal(skuFor(card.id), "11111111222233334444555555555555"));

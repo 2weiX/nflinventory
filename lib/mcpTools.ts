@@ -201,7 +201,19 @@ const cardProps = {
   is_patch: { type: "boolean" }, grader: text, grade: text, grading_candidate: { enum: ["yes", "maybe", "no"] },
   cost: dollars, estimate: { ...dollars, description: "Est. price in dollars" }, comp: { ...dollars, description: "Price: last eBay comp in dollars" },
   list_price: dollars, status: { enum: [...STATUSES] }, ebay_epid: text, ebay_catalog_title: text, price_source_url: text, notes: text,
+  value_source: { type: "string", description: "where a new estimate or comp came from, kept in the value history (default \"mcp\")" },
 };
+/** Best-effort value history (card_values): a failed insert must never fail the card write. */
+async function recordValues(db: SupabaseClient, cardId: string, cents: (number | undefined)[], source: string) {
+  try {
+    const rows = cents.filter((c): c is number => c !== undefined).map((value_cents) => ({ card_id: cardId, value_cents, source }));
+    if (rows.length) await db.from("card_values").insert(rows);
+  } catch {
+    /* history is a convenience; the card write already succeeded */
+  }
+}
+const valueSource = (a: Args) => str(a, "value_source") ?? "mcp";
+
 const cardId = { type: "string", description: "card id from search_cards" };
 
 export const TOOLS: Tool[] = [
@@ -267,6 +279,7 @@ export const TOOLS: Tool[] = [
       if (fields.grader === undefined && fields.grade !== undefined) throw new ToolError("grade needs a grader (PSA, BGS, SGC…)");
       const row = { card_number: str(a, "card_number", true), player_names: str(a, "player_names", true), ...fields };
       const card = check<{ id: string; [k: string]: unknown }>(await db.from("cards").insert(row).select("*").single(), "couldn't add the card");
+      await recordValues(db, card.id, [fields.estimate_cents as number | undefined, fields.comp_cents as number | undefined], valueSource(a));
       return { id: card.id, card: cardOut(card) };
     },
   },
@@ -282,8 +295,22 @@ export const TOOLS: Tool[] = [
       if (cn !== undefined) patch.card_number = cn;
       if (pn !== undefined) patch.player_names = pn;
       if (!Object.keys(patch).length) throw new ToolError("Nothing to change: pass at least one field besides card_id");
+      const watching = patch.estimate_cents !== undefined || patch.comp_cents !== undefined;
+      let before: Row | null = null;
+      if (watching) {
+        try {
+          const r = await db.from("cards").select("estimate_cents,comp_cents").eq("id", id).maybeSingle();
+          if (!r.error) before = r.data as Row | null;
+        } catch {
+          /* no history this time */
+        }
+      }
       const card = check(await db.from("cards").update(patch).eq("id", id).select("*").maybeSingle(), "couldn't update the card");
       if (!card) throw new ToolError("No card with that id");
+      if (before) {
+        const changed = (k: "estimate_cents" | "comp_cents") => (patch[k] !== undefined && patch[k] !== before![k] ? (patch[k] as number) : undefined);
+        await recordValues(db, id, [changed("estimate_cents"), changed("comp_cents")], valueSource(a));
+      }
       return { card: cardOut(card) };
     },
   },
@@ -325,6 +352,7 @@ export const TOOLS: Tool[] = [
       };
       const card = check<{ id: string; cost_cents: number | null; status: string }>(await db.from("cards").select("id,cost_cents,status").eq("id", id).maybeSingle(), "lookup failed");
       if (!card) throw new ToolError("No card with that id");
+      if (card.status === "sold") throw new ToolError("this card is already recorded as sold");
       const sale = check<{ id: string; [k: string]: unknown }>(await db.from("sales").insert(row).select("*").single(), "couldn't record the sale");
       const upd = await db.from("cards").update({ status: "sold" }).eq("id", id);
       if (upd.error) {

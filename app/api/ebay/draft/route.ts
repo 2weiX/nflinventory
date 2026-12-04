@@ -6,7 +6,7 @@ import { json, userFromRequest } from "@/lib/ebayServer";
 
 export const dynamic = "force-dynamic";
 
-const STATUS = { not_configured: 503, not_connected: 409, not_found: 404, no_price: 422, ebay_error: 502, save_failed: 500 } as const;
+const STATUS = { not_configured: 503, not_connected: 409, not_found: 404, no_price: 422, no_grade: 422, ebay_error: 502, save_failed: 500 } as const;
 
 export async function POST(req: Request) {
   const user = await userFromRequest(req);

@@ -4,7 +4,7 @@
 // credited per the license note in docs/STORIES.md; the cardlister lineage (edvedafi/cardlister) likewise.
 // Pure of Next and Supabase: fetch is injectable so tests never touch the network.
 
-import { execFile } from "node:child_process";
+import { execFile, type ExecFileOptions } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -185,13 +185,26 @@ export function openrouterCall(apiKey: string, model: string, f: FetchFn = fetch
 
 export type ExecResult = { stdout: string };
 /** execFile, promisified. Injectable so tests never spawn a process. */
-export type ExecFn = (file: string, args: string[], opts: { timeout: number; env: NodeJS.ProcessEnv; cwd: string; maxBuffer: number }) => Promise<ExecResult>;
+export type ExecFn = (
+  file: string,
+  args: string[],
+  opts: { timeout: number; env: NodeJS.ProcessEnv; cwd: string; maxBuffer: number; onSpawn?: (pid: number | undefined) => void },
+) => Promise<ExecResult>;
 
-export const defaultExec: ExecFn = (file, args, opts) =>
+/**
+ * SIGKILL on timeout (a CLI that ignores SIGTERM cannot hang the call) and a detached child, so it leads its own
+ * process group and the caller can kill the whole group with -pid. `onSpawn` hands the pid to that outer timer.
+ */
+export const defaultExec: ExecFn = (file, args, { onSpawn, ...opts }) =>
   new Promise((resolve, reject) => {
-    const child = execFile(file, args, opts, (err, stdout) => (err ? reject(err) : resolve({ stdout: String(stdout) })));
+    const child = execFile(file, args, { ...opts, killSignal: "SIGKILL", detached: true } as ExecFileOptions, (err, stdout) => (err ? reject(err) : resolve({ stdout: String(stdout) })));
+    onSpawn?.(child.pid);
     child.stdin?.end(); // print mode must not wait on an open stdin
   });
+
+/** Tools the CLI may use: Read, and only on the temp dir this adapter writes the image into. Everything else is denied. */
+export const CLI_DISALLOWED_TOOLS = "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Glob,Grep,Task,Agent,TodoWrite,SlashCommand,Skill";
+export const cliAllowedTools = () => `Read(/${join(tmpdir(), "nflscan-*", "**")})`;
 
 const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
 
@@ -215,19 +228,31 @@ export function cliResultText(stdout: string): string {
   return env.result.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
 }
 
-export function cliCall(model: string, exec: ExecFn = defaultExec, env: Env = process.env, timeoutMs = CLI_TIMEOUT_MS): Call {
+export const CLI_KILL_GRACE_MS = 5_000;
+
+export function cliCall(model: string, exec: ExecFn = defaultExec, env: Env = process.env, timeoutMs = CLI_TIMEOUT_MS, graceMs = CLI_KILL_GRACE_MS): Call {
   return async (input, reminder) => {
     const dir = await mkdtemp(join(tmpdir(), "nflscan-"));
     try {
       const path = join(dir, `card.${EXT[input.mediaType] ?? "jpg"}`);
       await writeFile(path, Buffer.from(input.imageB64.replace(/\s/g, ""), "base64"));
-      const prompt = `${SYSTEM_PROMPT}\n\nRead the image ${path} and ${userText(input.hint).replace(/^Identify this card\./, "identify this card.")}${reminder ? `\n\n${RETRY_REMINDER}` : ""}`;
-      const args = ["-p", prompt, "--model", model, "--allowedTools", "Read", "--output-format", "json"];
-      const opts = { timeout: timeoutMs, env: cliEnv(env), cwd: dir, maxBuffer: 10 * 1024 * 1024 };
+      // No owner hint here: the image is the input, and free text steers a model that can read files.
+      const prompt = `${SYSTEM_PROMPT}\n\nRead the image ${path} and identify this card. Emit raw JSON only.${reminder ? `\n\n${RETRY_REMINDER}` : ""}`;
+      const args = ["-p", prompt, "--model", model, "--allowedTools", cliAllowedTools(), "--disallowedTools", CLI_DISALLOWED_TOOLS, "--strict-mcp-config", "--output-format", "json"];
       const bin = env.SCAN_CLI_BIN?.trim() || DEFAULT_CLI_BIN;
       for (let attempt = 0; ; attempt++) {
+        let pid: number | undefined;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const opts = { timeout: timeoutMs, env: cliEnv(env), cwd: dir, maxBuffer: 10 * 1024 * 1024, onSpawn: (p: number | undefined) => { pid = p; } };
+        // Backstop for execFile's own timeout: when the process never settles, kill its group and give up.
+        const backstop = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            if (pid) try { process.kill(-pid, "SIGKILL"); } catch { /* already gone */ }
+            reject(Object.assign(new Error("cli did not exit in time"), { killed: true }));
+          }, timeoutMs + graceMs);
+        });
         try {
-          return cliResultText((await exec(bin, args, opts)).stdout);
+          return cliResultText((await Promise.race([exec(bin, args, opts), backstop])).stdout);
         } catch (e) {
           if (attempt === 0) continue; // timeout, non-zero exit or bad envelope: one retry
           const timedOut = (e as { killed?: boolean })?.killed === true;
@@ -235,6 +260,8 @@ export function cliCall(model: string, exec: ExecFn = defaultExec, env: Env = pr
             timedOut ? "The Claude CLI took too long to read that photo. Try again." : "The Claude CLI could not read that photo. Check that claude is installed and logged in on the harness.",
             502,
           );
+        } finally {
+          clearTimeout(timer);
         }
       }
     } finally {

@@ -25,10 +25,9 @@ export function setVariants(f: Pick<ReviewForm, "year" | "brand" | "set_name">):
   return [...new Set(out)];
 }
 
-/** Cache keys and card numbers to fetch for a form. */
+/** Cache keys to fetch for a form: set keys and the normalised card key (checklist_cache.card_key), so "007" finds "7". */
 export function lookupKeys(f: ReviewForm) {
-  const raw = f.card_number.trim().replace(/^#/, "");
-  return { setKeys: setVariants(f).map(setKey).filter(Boolean), cardNos: [...new Set([raw, cardKey(f.card_number)].filter(Boolean))] };
+  return { setKeys: setVariants(f).map(setKey).filter(Boolean), cardKeys: [cardKey(f.card_number)].filter(Boolean) };
 }
 
 /** First variant whose set is in the cache decides; no match anywhere stays unverified (never a guess). */
@@ -36,10 +35,23 @@ export function resolveForm(f: ReviewForm, cache: CacheRow[]): Resolution {
   let last: Resolution = { kind: "unverified", row: rowFor(f, setVariants(f)[0] ?? ""), reason: "no_set" };
   for (const set of setVariants(f)) {
     const res = resolveRow(rowFor(f, set), cache);
-    if (!(res.kind === "unverified" && res.reason === "no_set")) return res;
+    if (!(res.kind === "unverified" && res.reason === "no_set")) return unconfirmedParallel(f, res, cache);
     last = res;
   }
   return last;
+}
+
+/**
+ * A scan with no readable parallel must not become the base card when the checklist has several versions of
+ * that number: the base is a guess, so it goes to review with a note (mass entry keeps "no hint = base").
+ */
+function unconfirmedParallel(f: ReviewForm, res: Resolution, cache: CacheRow[]): Resolution {
+  if (res.kind !== "matched" || f.parallel.trim()) return res;
+  const sk = setKey(res.row.set);
+  const ck = cardKey(res.row.cardNo);
+  const candidates = cache.filter((c) => c.set_key === sk && cardKey(c.card_no) === ck);
+  if (candidates.length < 2) return res;
+  return { kind: "review", row: res.row, candidates, note: "Parallel unconfirmed: the photo shows no parallel, and this card number has several versions. Pick the right one." };
 }
 
 const rowFor = (f: ReviewForm, set: string): EntryRow => ({ set, cardNo: f.card_number.trim(), hint: f.parallel.trim() });

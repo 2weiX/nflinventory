@@ -70,11 +70,13 @@ async function scan(b64: string, hint: string) {
 class Unavailable extends Error {}
 
 /** Sheet mode: the original file goes up unshrunk (the crop service works at scan resolution); the server splits and scans. */
-async function scanSheet(file: File, hint: string): Promise<SheetScanResult> {
+async function scanSheet(file: File, hint: string, rows: number, cols: number): Promise<SheetScanResult> {
   const form = new FormData();
   form.set("file", file);
   form.set("sheet", "true");
   form.set("hint", hint);
+  form.set("rows", String(rows));
+  form.set("cols", String(cols));
   const res = await fetch("/api/scan", { method: "POST", headers: { authorization: `Bearer ${await token()}` }, body: form });
   const json = await res.json().catch(() => ({}));
   if (json.unavailable) throw new Unavailable(json.error);
@@ -83,9 +85,9 @@ async function scanSheet(file: File, hint: string): Promise<SheetScanResult> {
 }
 
 async function loadCache(f: ReviewForm): Promise<CacheRow[]> {
-  const { setKeys, cardNos } = lookupKeys(f);
-  if (!setKeys.length || !cardNos.length) return [];
-  const { data } = await supabase.from("checklist_cache").select("*").in("set_key", setKeys).in("card_no", cardNos).limit(200);
+  const { setKeys, cardKeys } = lookupKeys(f);
+  if (!setKeys.length || !cardKeys.length) return [];
+  const { data } = await supabase.from("checklist_cache").select("*").in("set_key", setKeys).in("card_key", cardKeys).limit(200);
   return (data ?? []) as unknown as CacheRow[];
 }
 
@@ -153,7 +155,7 @@ function Row({ item, onChange, onConfirm, onResolve }: { item: Item; onChange: (
                 )}
                 {res?.kind === "review" && (
                   <div className="space-y-1">
-                    <span className="text-amber-700">Several variants fit. Pick one:</span>
+                    <span className="text-amber-700">{res.note ?? "Several variants fit. Pick one:"}</span>
                     {res.candidates.map((c) => (
                       <label key={c.id} className="flex items-center gap-2">
                         <input type="radio" name={`pick-${item.id}`} checked={item.pick === c.id} onChange={() => onChange({ pick: c.id })} />
@@ -181,6 +183,8 @@ export default function ScanPage() {
   const [items, setItems] = useState<Item[]>([]);
   const [hint, setHint] = useState("");
   const [sheet, setSheet] = useState(false);
+  const [rows, setRows] = useState(3);
+  const [cols, setCols] = useState(2);
   const [msg, setMsg] = useState<string | null>(null);
   const next = useRef(1);
   const resolutions = useRef<Record<number, Resolution | null>>({});
@@ -195,7 +199,7 @@ export default function ScanPage() {
       try {
         if (sheet) {
           try {
-            const r = await scanSheet(file, hint);
+            const r = await scanSheet(file, hint, rows, cols);
             // One review item per detected card, in place of the sheet's placeholder.
             const cards: Item[] = r.cards.map((c) => ({
               id: next.current++, name: `Card ${c.index} · ${name}`, preview: `data:${c.media_type};base64,${c.image_b64}`, reviewed: false,
@@ -219,7 +223,7 @@ export default function ScanPage() {
         patch(id, { state: "error", error: e instanceof Error ? e.message : "Scan failed." });
       }
     }
-  }, [hint, sheet, patch]);
+  }, [hint, sheet, rows, cols, patch]);
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -243,7 +247,7 @@ export default function ScanPage() {
         const r = await fetch("/api/entry", {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${await token()}` },
-      body: JSON.stringify({ choices: [{ row: res.row, cacheId }] }),
+      body: JSON.stringify({ choices: [{ row: res.row, cacheId, flags: { is_rookie: f.is_rookie, is_auto: f.is_auto, is_patch: f.is_patch } }] }),
     });
     const json = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(json.error ?? "Could not save.");
@@ -284,6 +288,19 @@ export default function ScanPage() {
           <input type="checkbox" checked={sheet} onChange={(e) => setSheet(e.target.checked)} />
           Sheet (multiple cards): split one photo of a page into separate cards
         </label>
+        {sheet && (
+          <div className="flex items-center gap-2 text-zinc-700">
+            <span>Layout:</span>
+            <select aria-label="Rows" value={rows} onChange={(e) => setRows(Number(e.target.value))} className="rounded border border-zinc-300 px-1 py-0.5">
+              {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+            <span>rows ×</span>
+            <select aria-label="Columns" value={cols} onChange={(e) => setCols(Number(e.target.value))} className="rounded border border-zinc-300 px-1 py-0.5">
+              {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+            <span>columns</span>
+          </div>
+        )}
         <input value={hint} onChange={(e) => setHint(e.target.value)} placeholder="Optional hint for the reader, e.g. 2026 Topps Chrome"
           className="w-full max-w-md rounded border border-zinc-300 px-2 py-1 text-zinc-900" />
       </div>

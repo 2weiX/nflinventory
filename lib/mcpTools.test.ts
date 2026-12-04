@@ -101,7 +101,7 @@ test("add_card validates and stores cents", async () => {
   assert.deepEqual(op(calls[0], "insert")?.args[0], { card_number: "151", player_names: "Fernando Mendoza", year: 2026, brand: "Topps", set_name: "Flagship", serial_to: 150, estimate_cents: 16000 });
   await assert.rejects(callTool("add_card", { player_names: "X" }, db), /card_number is required/);
   await assert.rejects(callTool("add_card", { card_number: "1", player_names: "X", grade: "10" }, db), /grader/);
-  assert.equal(calls.length, 1, "bad input never reaches the database");
+  assert.equal(calls.filter((c) => c.table === "cards").length, 1, "bad input never reaches the database");
 });
 
 test("update_card sends only the given fields", async () => {
@@ -140,6 +140,17 @@ test("record_sale stores cents, marks the card sold and returns profit", async (
   await assert.rejects(callTool("record_sale", { card_id: ID, channel: "ebay" }, db), /price is required/);
   await assert.rejects(callTool("record_sale", { card_id: ID, channel: "bay", price: 1 }, db), /channel/);
   await assert.rejects(callTool("record_sale", { card_id: ID, channel: "ebay", price: 1, sold_at: "2026-02-30" }, db), /sold_at/);
+});
+
+test("record_sale refuses a card that is already sold", async () => {
+  let sales = 0;
+  const { db } = fakeDb((c) => {
+    if (c.table === "cards" && op(c, "maybeSingle")) return { data: { id: ID, cost_cents: 500, status: "sold" } };
+    if (c.table === "sales") sales++;
+    return {};
+  });
+  await assert.rejects(callTool("record_sale", { card_id: ID, channel: "ebay", price: 10 }, db), /this card is already recorded as sold/);
+  assert.equal(sales, 0);
 });
 
 test("record_sale removes the sale if the card can't be marked sold", async () => {
@@ -183,4 +194,38 @@ test("protocol: initialize, notifications, bad input as tool errors", async () =
   assert.match(r.content[0].text, /player_names is required/);
   const unknown = await handleMessage({ jsonrpc: "2.0", id: 3, method: "nope" }, db);
   assert.equal((unknown as { error: { code: number } }).error.code, -32601);
+});
+
+test("update_card with a changed estimate writes a card_values row; unchanged or failed history does not matter", async () => {
+  const mk = (insertFails: boolean) =>
+    fakeDb((c) => {
+      if (c.table === "cards" && op(c, "update")) return { data: { id: ID, estimate_cents: 9000, comp_cents: 5000 } };
+      if (c.table === "cards") return { data: { estimate_cents: 8000, comp_cents: 5000 } };
+      if (c.table === "card_values" && insertFails) return { error: { message: "rls" } };
+      return {};
+    });
+  const a = mk(false);
+  const out = (await callTool("update_card", { card_id: ID, estimate: 90, comp: 50, value_source: "football:pc" }, a.db)) as { card: Record<string, unknown> };
+  assert.equal(out.card.estimate, 90);
+  const vals = a.calls.filter((c) => c.table === "card_values");
+  assert.equal(vals.length, 1); // comp is unchanged, so only the estimate is logged
+  assert.deepEqual(op(vals[0], "insert")?.args[0], [{ card_id: ID, value_cents: 9000, source: "football:pc" }]);
+
+  const d = mk(false);
+  await callTool("update_card", { card_id: ID, estimate: 90 }, d.db);
+  assert.equal((op(d.calls.find((c) => c.table === "card_values")!, "insert")?.args[0] as { source: string }[])[0].source, "mcp");
+
+  const same = mk(false);
+  await callTool("update_card", { card_id: ID, estimate: 80 }, same.db);
+  assert.ok(!same.calls.some((c) => c.table === "card_values"));
+
+  const bad = mk(true);
+  await callTool("update_card", { card_id: ID, estimate: 90 }, bad.db); // must not throw
+});
+
+test("add_card with an estimate logs it in the value history", async () => {
+  const { db, calls } = fakeDb((c) => (c.table === "cards" ? { data: { id: ID, estimate_cents: 16000 } } : {}));
+  await callTool("add_card", { card_number: "1", player_names: "X", estimate: 160 }, db);
+  const v = calls.find((c) => c.table === "card_values")!;
+  assert.deepEqual(op(v, "insert")?.args[0], [{ card_id: ID, value_cents: 16000, source: "mcp" }]);
 });

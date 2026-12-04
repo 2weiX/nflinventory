@@ -2,6 +2,22 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-12-04 · Claude Sonnet 5.5 · fix round 2 (Fable full-repo review)
+Status: In progress (all 8 fixes coded and tested; `next build` could NOT run here; migration 0006 written, NOT applied; no PR)
+Branch / PR: fix/round2, no PR yet.
+What changed:
+- #1 sheet grid: the scan page has a 1-4 rows x 1-4 columns selector (default 3x2) shown in sheet mode; rows/cols travel in the request (JSON or multipart), `gridDim()` validates whole numbers 1..4 (else 400), and `splitSheet` always passes `--rows/--cols` to split_sheet.py.
+- #2 size_ok/refined: `split_sheet.py` already printed both per record (no Python change); `splitSheet` now reads `size_ok` into each crop. The handler does not scan a crop with neither `size_ok` nor `refined`: it comes back as `{error: "no card found", no_card: true}`. Zero usable cards is now a 200 `{sheet: true, cards: [...], note: "No cards were found..."}` (was a 503 fallback to single-card), so the page shows it. The 12-card cap now counts only scanned crops.
+- #3 CLI scope: `--allowedTools "Read(//tmp/nflscan-*/**)"` (built from `os.tmpdir()`), `--disallowedTools Bash,Edit,Write,...`, `--strict-mcp-config`; the hint is gone from the CLI prompt.
+- #4 CLI hang: `defaultExec` uses `killSignal: SIGKILL` + a detached child and reports its pid (`onSpawn`); `cliCall` races exec against a timer (timeout + 5 s) that kills the process group (`-pid`).
+- #5 eBay: grader xor grade -> `DraftError("no_grade")`; a graded card with an unknown grader or a non-numeric/non-step grade is refused too (no half-specified condition). `createDraft` checks it before any eBay call; the route maps `no_grade` to 422.
+- #6 `record_sale` refuses a card already `sold` ("this card is already recorded as sold").
+- #7 entry/scan: migration `0006_checklist_cache_year_brand_key.sql` adds generated columns `card_key`, `year`, `brand` to `checklist_cache` (computed from card_no / set_label, so the harness filling the cache changes nothing). `cardFromResolution` carries year/brand (cache column, else `parseSetLabel`) and ORs in the scan's rookie/auto/patch flags (the scan page sends them with the choice; the route ignores non-booleans). Scan resolution with no parallel read and >1 version of that number returns `review` with a "Parallel unconfirmed" note (mass entry keeps "no hint = base"). Both prefilters (scan page, /api/entry) query `card_key` with `cardKey()`.
+- #8 `update_card` / `add_card`: a new or changed estimate/comp inserts a `card_values` row (source = optional `value_source`, default `mcp`), best-effort (a failed insert never fails the card write). Both fields changed = two rows with the same source (the table has no field column).
+Evidence: `npm test` 102/102 (new tests for each fix, incl. a never-settling fake exec for the race timer); `npm run typecheck` clean; `detached` + `killSignal` checked at runtime with a real `sleep`. `npm run build` fails here only on `.vscode` permission denied (as in earlier entries).
+Open issues / next step: apply migration 0006 BEFORE merging (the scan page and /api/entry now filter on `card_key`; without the column they error). It is additive (generated columns, no UPDATE) but untested against a real Postgres: the regexes (lookahead, `\s`) are standard but check the `year`/`brand`/`card_key` values on a few rows after applying. Run `npm run build` where `.vscode` is readable. A live CLI scan with the scoped tools is still untried: confirm the CLI honours `Read(//tmp/...)` path syntax on this harness (the tmpdir there must be /tmp, else the pattern follows `os.tmpdir()`).
+Anything Dennis must do: nothing new; the migration above is the one step before merge.
+
 ## 2026-12-03 · Claude Sonnet 5.5 · S15c wiring: sheet photo -> N candidates in the review queue
 Status: In progress (code, tests, typecheck done; `next build` could NOT run here; never run on a real sheet; uncommitted on s15c-wiring, no PR)
 Branch / PR: s15c-wiring, no PR yet.
