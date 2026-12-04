@@ -47,6 +47,7 @@ He works at a desk for bulk jobs and on his phone at shows. He also works throug
 | S14 | Link cards to the break they came from | P3 | 💤 |
 | S15 | Scan photos to add cards | P1 | 🔜 built (bdd164e, checker-fixed c00637c); awaits migrations/env + #36 condition validation |
 | S15c | Multi-card sheets: crop cascade + front/back pairing | P2 | 🔨 stage A+B built (1537ad6, a20b3bb, faithful cut13/cut15 port, corpus-verified); awaits real-scan validation |
+| S18 | Magic-link sign-in and password reset | P1 | 🔜 filed 2026-12-04 (issue #47); Supabase Auth supports both natively |
 | S15d | MCP scan_card tool + cowork vision workflow | P1 | 🔜 filed 2026-11-30; blocked on S7 endpoint going live; owner's manual scan-6 sessions are the reference |
 
 ---
@@ -308,6 +309,23 @@ the app. What he wants instead is a **mass-entry grid that emulates his Google S
 - [ ] **Resolution on submit**: each row matches against the cached checklist - exact (set, card_no, parallel hint) → the card is created with the platform identity (player, subset, parallel, flags); ambiguous (the hint matches several variants, e.g. 7+ refractors) → the row lands in a **review list** where Dennis picks the variant once per group; no match → created as free text, flagged unverified (the #6 free-text escape hatch).
 - [ ] After every submit: a summary line - N cards created, N matched to the platform, N in review, N unverified - and the review list is one click, not a wall.
 - [ ] The cache records which set version it came from (the MCP's checklist date) so a stale cache is visible; a refresh button re-pulls one set.
+
+## S18 · Magic-link sign-in and password reset 🔜 P1 (owner request, issue #47)
+
+*As Dennis, I enter only my email and get a link that signs me in - and if I forget the
+password, I get a reset link instead of being locked out.*
+
+- [ ] Magic-link sign-in: email-only entry on the login page -> `signInWithOtp({ email })` ->
+      the emailed link opens the app signed-in (redirect URL registered in the Supabase
+      auth URL config: the Vercel origin + localhost for dev)
+- [ ] Password reset: "forgot password" on the login form -> `resetPasswordForEmail` -> the
+      emailed link lands on a reset page -> `updateUser({ password })`
+- [ ] Both flows coexist with the existing email+password sign-in
+- [ ] Tests: an OTP-only account signs in; a password reset changes the password; a used or
+      expired link shows a plain-word error
+
+Supabase Auth provides both flows natively; the work is the two UI paths plus the redirect
+URL config.
 
 ## 💤 Later: S13 Whatnot integration (selling side; board pricing is S16)
 
