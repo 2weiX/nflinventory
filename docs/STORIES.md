@@ -35,18 +35,18 @@ He works at a desk for bulk jobs and on his phone at shows. He also works throug
 | S4 | Import any inventory sheet | P0 | ✅ v1 |
 | S5 | Record a sale, see profit | P0 | ✅ v1 |
 | S6 | Export and back up | P1 | ✅ v1 (CSV); JSON backup 🔜 |
-| S7 | Claude can work with my inventory (MCP) | P0 | 🔜 |
-| S8 | Claude refreshes values with my football MCP | P1 | 🔜 (needs S7) |
-| S9 | Value history per card (+ the price-research screen, from issue #3) | P1 | 🔜 |
-| S17 | Add-card flow: pick from what the football MCP knows | P1 | 🔜 (from issues #4 #5 #6) |
+| S7 | Claude can work with my inventory (MCP) | P0 | 🔨 built (ed2cee9); awaits the Supabase OAuth Server enable (owner) + the claude.ai end-to-end test |
+| S8 | Claude refreshes values with my football MCP | P1 | 🔜 (needs S7 live + the value-history write) |
+| S9 | Value history per card (+ the price-research screen, from issue #3) | P1 | 🔨 built (3e68b9f); awaits migration 0004 + the first manual value entry |
+| S17 | Add-card flow: pick from what the football MCP knows | P1 | 🔨 built (efd28a2); awaits migration 0003 + the checklist_cache policy call |
 | S10 | Works well on my phone at a show | P1 | 🔜 |
 | S16 | Whatnot board prices from the harness (desktop) | P2 | 🔜 |
-| S11 | Create an eBay draft in one click | P0 | 🔨 production keys live (2026-11-22, verified); user-token flow needs a registered redirect URL; sold-comps API is a separate growth check |
+| S11 | Create an eBay draft in one click | P0 | 🔨 built (ed9dcc5, no-ePID default path); awaits the redirect-URL registration (owner) + Vercel env + #36 condition validation |
 | S12 | Match cards to the eBay catalog | P1 | 🔨 production taxonomy + Browse live now; Catalog product search and the sold-comps API are gated |
 | S13 | Whatnot integration | P3 | 💤 |
 | S14 | Link cards to the break they came from | P3 | 💤 |
 | S15 | Scan photos to add cards | P1 | 🔜 built (bdd164e, checker-fixed c00637c); awaits migrations/env + #36 condition validation |
-| S15c | Multi-card sheets: crop cascade + front/back pairing | P2 | 🔜 filed 2026-11-30, hosting decision first (harness vs Cloud Run vs no-SAM) |
+| S15c | Multi-card sheets: crop cascade + front/back pairing | P2 | 🔨 stage A+B built (1537ad6, a20b3bb, faithful cut13/cut15 port, corpus-verified); awaits real-scan validation |
 | S15d | MCP scan_card tool + cowork vision workflow | P1 | 🔜 filed 2026-11-30; blocked on S7 endpoint going live; owner's manual scan-6 sessions are the reference |
 
 ---
@@ -103,7 +103,7 @@ He works at a desk for bulk jobs and on his phone at shows. He also works throug
 
 ---
 
-## S7 · Claude can work with my inventory (MCP) 🔜 P0
+## S7 · Claude can work with my inventory (MCP) 🔨 P0
 *As Dennis, I ask Claude, on any device, "what Mendoza cards do I have in stock?" or "mark the Hurts /99 as sold for $40 on Whatnot", and it happens in my app.*
 
 **Design constraints**
