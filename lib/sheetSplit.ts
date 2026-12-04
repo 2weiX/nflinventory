@@ -17,6 +17,8 @@ export type SheetCrop = {
   bbox: [number, number, number, number];
   long_px: number;
   refined: boolean;
+  /** The band passed the physical size guard (split_sheet's size_ok). */
+  size_ok: boolean;
 };
 
 export type SplitResult =
@@ -31,12 +33,18 @@ export type SplitOptions = {
   /** Spawn environment override; tests inject CROPSHEET_PYTHON here. */
   env?: Record<string, string | undefined>;
   scanScale?: number;
+  /** Sheet grid, validated ints 1..4 by the caller; default 3 rows x 2 columns. */
+  rows?: number;
+  cols?: number;
 };
+
+export const DEFAULT_ROWS = 3;
+export const DEFAULT_COLS = 2;
 
 const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
 const UNAVAILABLE = "The crop service is not set up on this server, so the photo is scanned as a single card.";
 
-type Record_ = { bbox: [number, number, number, number]; long_px: number; refined?: boolean };
+type Record_ = { bbox: [number, number, number, number]; long_px: number; refined?: boolean; size_ok?: boolean };
 
 export async function splitSheet(image: Buffer, mediaType: string, opts: SplitOptions = {}): Promise<SplitResult> {
   const exec = opts.exec ?? defaultExec;
@@ -69,7 +77,7 @@ export async function splitSheet(image: Buffer, mediaType: string, opts: SplitOp
     const src = path.join(work, `sheet.${EXT[mediaType] ?? "jpg"}`);
     const out = path.join(work, "crops");
     await writeFile(src, image);
-    const args = [path.join(dir, "split_sheet.py"), src, "-o", out, "--refine", "--max-edge", String(CROP_MAX_EDGE)];
+    const args = [path.join(dir, "split_sheet.py"), src, "-o", out, "--refine", "--max-edge", String(CROP_MAX_EDGE), "--rows", String(opts.rows ?? DEFAULT_ROWS), "--cols", String(opts.cols ?? DEFAULT_COLS)];
     if (opts.scanScale) args.push("--scan-scale", String(opts.scanScale));
 
     let stdout: string;
@@ -99,6 +107,7 @@ export async function splitSheet(image: Buffer, mediaType: string, opts: SplitOp
         bbox: records[i].bbox,
         long_px: records[i].long_px,
         refined: !!records[i].refined,
+        size_ok: !!records[i].size_ok,
       });
     }
     return { ok: true, crops };

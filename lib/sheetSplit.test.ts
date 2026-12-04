@@ -9,7 +9,7 @@ import { MAX_SHEET_CROPS, scanRequest, handleScan, type ScanDeps } from "./scanH
 import type { SplitResult } from "./sheetSplit.ts";
 
 const SHEET = Buffer.from("fakesheet");
-const REC = (n: number) => ({ bbox: [n, 0, 600, 440], long_px: 2400, short_px: 1700, refined: n % 2 === 0 });
+const REC = (n: number) => ({ bbox: [n, 0, 600, 440], long_px: 2400, short_px: 1700, refined: n % 2 === 0, size_ok: n !== 2 });
 
 /** Fake python: records the call, writes card_NN.jpg into the -o dir, and prints the JSON like split_sheet.py. */
 function fakeSplit(count: number) {
@@ -35,6 +35,9 @@ test("splitSheet: env python, refine flag, JSON in and crops out, temp dir remov
   assert.deepEqual(r.crops[1].bbox, [1, 0, 600, 440]);
   assert.equal(r.crops[0].refined, true);
   assert.equal(r.crops[1].refined, false);
+  assert.deepEqual(r.crops.map((c) => c.size_ok), [true, true, false]);
+  assert.equal(calls[0].args[calls[0].args.indexOf("--rows") + 1], "3");
+  assert.equal(calls[0].args[calls[0].args.indexOf("--cols") + 1], "2");
   assert.equal(calls.length, 1);
   // the interpreter comes from the environment (CROPSHEET_PYTHON); the venv path
   // must never appear in code - Turbopack's tracer followed it and panicked
@@ -82,7 +85,7 @@ test("splitSheet: timeout, crash and garbage output are plain-word failures", as
 
 const crops = (n: number): SplitResult => ({
   ok: true,
-  crops: Array.from({ length: n }, (_, i) => ({ buffer: Buffer.from(`crop${i + 1}`), bbox: [i * 700, 0, 600, 440] as [number, number, number, number], long_px: 2400, refined: true })),
+  crops: Array.from({ length: n }, (_, i) => ({ buffer: Buffer.from(`crop${i + 1}`), bbox: [i * 700, 0, 600, 440] as [number, number, number, number], long_px: 2400, refined: true, size_ok: true })),
 });
 const result = (no: string) => ({ candidate: { card_number: no } as never, provider: "anthropic" as const, model: "m" });
 let user = 0;
@@ -141,15 +144,64 @@ test("sheet mode: one failing crop does not sink the sheet", async () => {
   assert.match(j.cards[1].error, /Scan failed/);
 });
 
-test("sheet mode: crop service unavailable -> 503 with the flag; zero crops likewise", async () => {
+test("sheet mode: crop service unavailable -> 503 with the flag", async () => {
   const off = setup({ ok: false, reason: "unavailable", message: "The crop service is not set up" });
   const r = await handleScan("Bearer good", off.body(), off.deps);
   assert.equal(r.status, 503);
   assert.deepEqual(r.json, { error: "The crop service is not set up", unavailable: true });
-  const none = setup(crops(0));
-  const r2 = await handleScan("Bearer good", none.body(), none.deps);
-  assert.equal(r2.status, 503);
-  assert.equal((r2.json as any).unavailable, true);
+});
+
+const emptyCrop = (i: number) => ({ buffer: Buffer.from(`empty${i}`), bbox: [i, 0, 600, 440] as [number, number, number, number], long_px: 900, refined: false, size_ok: false });
+
+test("sheet mode: rows/cols from the request reach the splitter; default is left to the splitter", async () => {
+  const seen: unknown[] = [];
+  const { deps, body } = setup(crops(1));
+  deps.splitSheet = async (_i, _m, o) => { seen.push(o); return crops(1); };
+  await handleScan("Bearer good", body({ rows: 2, cols: "4" }), deps);
+  await handleScan("Bearer good", body(), deps);
+  assert.deepEqual(seen, [{ rows: 2, cols: 4 }, {}]);
+});
+
+test("sheet mode: rows/cols outside 1..4 or not whole numbers -> 400, nothing split", async () => {
+  for (const bad of [{ rows: 0 }, { rows: 5 }, { cols: 1.5 }, { cols: "x" }, { rows: -1 }, { cols: "2; rm" }]) {
+    const { deps, body } = setup(crops(1));
+    let split = false;
+    deps.splitSheet = async () => { split = true; return crops(1); };
+    const r = await handleScan("Bearer good", body(bad), deps);
+    assert.equal(r.status, 400, JSON.stringify(bad));
+    assert.ok(!split);
+  }
+});
+
+test("splitSheet passes rows and cols to the CLI", async () => {
+  const { exec, calls } = fakeSplit(1);
+  await splitSheet(SHEET, "image/jpeg", { ...withVenv, exec, rows: 4, cols: 1 });
+  const a = calls[0].args;
+  assert.equal(a[a.indexOf("--rows") + 1], "4");
+  assert.equal(a[a.indexOf("--cols") + 1], "1");
+});
+
+test("sheet mode: crops with neither size_ok nor refined are not scanned and say 'no card found'", async () => {
+  const split: SplitResult = { ok: true, crops: [crops(1).ok ? (crops(1) as any).crops[0] : null, emptyCrop(1), { ...emptyCrop(2), refined: true }] };
+  const { deps, scanned, body } = setup(split);
+  const j = (await handleScan("Bearer good", body(), deps)).json as any;
+  assert.equal(j.cards.length, 3);
+  assert.equal(scanned.length, 2);
+  assert.equal(j.cards[1].error, "no card found");
+  assert.ok("result" in j.cards[0] && "result" in j.cards[2]);
+});
+
+test("sheet mode: zero cards found is a 200 with a note, not a fallback", async () => {
+  for (const sp of [crops(0), { ok: true, crops: [emptyCrop(0), emptyCrop(1)] } as SplitResult]) {
+    const { deps, scanned, body } = setup(sp);
+    const r = await handleScan("Bearer good", body(), deps);
+    assert.equal(r.status, 200);
+    const j = r.json as any;
+    assert.equal(j.sheet, true);
+    assert.equal(scanned.length, 0);
+    assert.ok(j.cards.every((c: any) => c.error === "no card found"));
+    assert.match(j.note, /No cards were found/);
+  }
 });
 
 test("sheet false keeps the single-card path: no split, one scan, plain result", async () => {

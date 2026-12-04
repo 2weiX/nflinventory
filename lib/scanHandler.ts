@@ -12,11 +12,11 @@ export type ScanDeps = {
   getUser: (token: string) => Promise<string | null>;
   now?: () => number;
   /** Sheet mode: the crop service and the single-card scan, injectable for tests. */
-  splitSheet?: (image: Buffer, mediaType: string, opts?: { scanScale?: number }) => Promise<SplitResult>;
+  splitSheet?: (image: Buffer, mediaType: string, opts?: { scanScale?: number; rows?: number; cols?: number }) => Promise<SplitResult>;
   scan?: typeof scanCard;
 };
 
-export type ScanBody = { image_b64?: unknown; media_type?: unknown; hint?: unknown; sheet?: unknown; scan_scale?: unknown } | null;
+export type ScanBody = { image_b64?: unknown; media_type?: unknown; hint?: unknown; sheet?: unknown; scan_scale?: unknown; rows?: unknown; cols?: unknown } | null;
 
 /** One detected card of a sheet: its crop (for the preview) and either a result or a plain-word error. */
 export type SheetCard = {
@@ -24,9 +24,16 @@ export type SheetCard = {
   bbox: [number, number, number, number];
   image_b64: string;
   media_type: "image/jpeg";
-} & ({ result: ScanResult } | { error: string });
+} & ({ result: ScanResult } | { error: string; no_card?: true });
 export type SheetScanResult = { sheet: true; cards: SheetCard[]; skipped: number; note?: string };
 export type ScanReply = ScanResult | SheetScanResult | { error: string; unavailable?: true };
+
+/** A grid dimension from the request: undefined when absent, null when present but not an integer 1..4. */
+export function gridDim(v: unknown): number | undefined | null {
+  if (v === undefined || v === null || v === "") return undefined;
+  const n = typeof v === "number" ? v : typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v) : NaN;
+  return Number.isInteger(n) && n >= 1 && n <= 4 ? n : null;
+}
 
 export const MAX_SHEET_CROPS = 12;
 export const MAX_SHEET_BYTES = 40 * 1024 * 1024;
@@ -84,31 +91,59 @@ async function handleSheet(body: NonNullable<ScanBody>, deps: ScanDeps): Promise
   const b64 = String(body.image_b64);
   if (!(MEDIA_TYPES as readonly string[]).includes(mediaType)) return { status: 400, json: { error: "Use a JPEG, PNG, WebP or GIF photo." } };
   if (base64Bytes(b64) > MAX_SHEET_BYTES) return { status: 413, json: { error: "That sheet photo is over 40 MB. Shrink it and try again." } };
+  const rows = gridDim(body.rows);
+  const cols = gridDim(body.cols);
+  if (rows === null || cols === null) return { status: 400, json: { error: "Rows and columns must each be a whole number from 1 to 4." } };
   const scale = Number(body.scan_scale);
-  const split = await (deps.splitSheet ?? splitSheet)(Buffer.from(b64, "base64"), mediaType, scale > 0 && scale <= 4 ? { scanScale: scale } : {});
+  const split = await (deps.splitSheet ?? splitSheet)(Buffer.from(b64, "base64"), mediaType, {
+    ...(scale > 0 && scale <= 4 ? { scanScale: scale } : {}),
+    ...(rows ? { rows } : {}),
+    ...(cols ? { cols } : {}),
+  });
   if (!split.ok) return { status: split.reason === "unavailable" ? 503 : 502, json: { error: split.message, unavailable: true } };
-  if (split.crops.length === 0) return { status: 503, json: { error: "No separate cards were found on that sheet, so it is scanned as a single card.", unavailable: true } };
 
-  const used = split.crops.slice(0, MAX_SHEET_CROPS);
-  const skipped = split.crops.length - used.length;
+  // A band that neither passed the size guard nor refined to a card is empty holder or background: not scanned.
   const scan = deps.scan ?? scanCard;
-  const cards: SheetCard[] = new Array(used.length);
+  const cards: SheetCard[] = [];
+  const todo: number[] = [];
+  let skipped = 0;
+  split.crops.forEach((crop, i) => {
+    const base = { index: i + 1, bbox: crop.bbox, image_b64: crop.buffer.toString("base64"), media_type: "image/jpeg" as const };
+    if (!crop.size_ok && !crop.refined) {
+      cards.push({ ...base, error: "no card found", no_card: true });
+    } else if (todo.length >= MAX_SHEET_CROPS) {
+      skipped++;
+    } else {
+      todo.push(cards.length);
+      cards.push(base as SheetCard);
+    }
+  });
+  const found = todo.length + skipped;
   let nextCrop = 0;
   const worker = async () => {
-    for (let i = nextCrop++; i < used.length; i = nextCrop++) {
-      const crop = used[i];
-      const base = { index: i + 1, bbox: crop.bbox, image_b64: crop.buffer.toString("base64"), media_type: "image/jpeg" as const };
+    for (let i = nextCrop++; i < todo.length; i = nextCrop++) {
+      const slot = todo[i];
+      const base = cards[slot];
       try {
-        cards[i] = { ...base, result: await scan({ imageB64: base.image_b64, mediaType: base.media_type, hint: typeof body.hint === "string" ? body.hint : undefined }, deps.env ?? process.env, deps.fetch ?? fetch) };
+        cards[slot] = { ...base, result: await scan({ imageB64: base.image_b64, mediaType: base.media_type, hint: typeof body.hint === "string" ? body.hint : undefined }, deps.env ?? process.env, deps.fetch ?? fetch) };
       } catch (e) {
-        cards[i] = { ...base, error: e instanceof ScanError ? e.message : "Scan failed. Try again." };
+        cards[slot] = { ...base, error: e instanceof ScanError ? e.message : "Scan failed. Try again." };
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(SHEET_SCAN_CONCURRENCY, used.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(SHEET_SCAN_CONCURRENCY, todo.length) }, worker));
   return {
     status: 200,
-    json: { sheet: true, cards, skipped, ...(skipped ? { note: `Found ${split.crops.length} cards; only the first ${MAX_SHEET_CROPS} were read. Scan the rest separately.` } : {}) },
+    json: {
+      sheet: true,
+      cards,
+      skipped,
+      ...(found === 0
+        ? { note: "No cards were found on that sheet. Check the rows and columns setting, or scan the cards one by one." }
+        : skipped
+          ? { note: `Found ${found} cards; only the first ${MAX_SHEET_CROPS} were read. Scan the rest separately.` }
+          : {}),
+    },
   };
 }
 
@@ -118,7 +153,7 @@ export async function readScanBody(req: Request): Promise<ScanBody> {
     const form = await req.formData().catch(() => null);
     const file = form?.get("file");
     if (!(file instanceof File)) return null;
-    return { image_b64: Buffer.from(await file.arrayBuffer()).toString("base64"), media_type: file.type, hint: String(form?.get("hint") ?? ""), sheet: form?.get("sheet") ?? undefined, scan_scale: form?.get("scan_scale") ?? undefined };
+    return { image_b64: Buffer.from(await file.arrayBuffer()).toString("base64"), media_type: file.type, hint: String(form?.get("hint") ?? ""), rows: form?.get("rows") ?? undefined, cols: form?.get("cols") ?? undefined, sheet: form?.get("sheet") ?? undefined, scan_scale: form?.get("scan_scale") ?? undefined };
   }
   return req.json().catch(() => null);
 }
