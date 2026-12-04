@@ -104,6 +104,14 @@ He works at a desk for bulk jobs and on his phone at shows. He also works throug
 ---
 
 ## S7 · Claude can work with my inventory (MCP) 🔨 P0
+
+**Owner ruling (issue #14, 2026-12-04):** *"Just connect to my MCP on my own harness, at
+least until I want to give this app into production for the public, and use the connection
+from the harness through Supabase and inventory searches."* The Supabase OAuth 2.1 server
+flow is parked (it returns when the app goes public). The near-term path: serve the
+inventory MCP from the HARNESS (the cc-mcp pattern: loopback bind, bearer token, funnel
+path) so claude.ai / cowork connects with the existing token infrastructure. The S7 tool
+code is unchanged - what changes is where it is served and how it is authenticated.
 *As Dennis, I ask Claude, on any device, "what Mendoza cards do I have in stock?" or "mark the Hurts /99 as sold for $40 on Whatnot", and it happens in my app.*
 
 **Design constraints**
