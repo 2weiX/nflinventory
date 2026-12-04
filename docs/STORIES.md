@@ -184,6 +184,14 @@ cached, never a bulk crawl.
 - [ ] The app can be added to the home screen (web app manifest and icon).
 
 ## S16 · Whatnot board prices from the harness 🔜 P2
+
+**Owner direction (issue #22, 2026-12-04):** Dennis already runs an MCP integration on
+Whatnot. The imagined flow: tap a card in the app -> "Sell on Whatnot" -> creates the
+inventory item and adds it to the running show, no manual Whatnot fiddling. **Needs
+scoping first**: what can the Whatnot MCP create (listings? show entries?), what its
+write capabilities and limits are. The board-price ingest stays as specced; the
+selling-side flow rides on the Whatnot MCP's capabilities once scoped.
+
 *As Dennis, I open the app on my desktop and see every Whatnot board my harness scraped this hour. For each spot I see the room price, the card value and my max bid, with good buys flagged. When I paste a board link the harness hasn't seen yet, it gets priced on the next run.*
 
 **Who does what**
@@ -293,7 +301,10 @@ the app. What he wants instead is a **mass-entry grid that emulates his Google S
 - [ ] After every submit: a summary line - N cards created, N matched to the platform, N in review, N unverified - and the review list is one click, not a wall.
 - [ ] The cache records which set version it came from (the MCP's checklist date) so a stale cache is visible; a refresh button re-pulls one set.
 
-## 💤 Later: S13 Whatnot integration (selling side; board pricing is S16) · S14 link cards to the break they came from (from Dennis's break trackers)
+## 💤 Later: S13 Whatnot integration (selling side; board pricing is S16)
+
+S13 note (owner, issue #23, 2026-12-04): an email-driven integration was rejected as too
+much work per listing. The selling-side flow follows the S16 Whatnot-MCP scoping instead. · S14 link cards to the break they came from (from Dennis's break trackers)
 
 ---
 
@@ -343,6 +354,13 @@ Haiku 5.5.
 ---
 
 ## S15c · Multi-card sheets: crop cascade + front/back pairing 🔜 P2 (from the owner's 2026-11-30 ask: "six fronts and the backs in one scan")
+
+**Owner addendum (issue #24, 2026-12-04):** capture will often be a PHONE PHOTO of six
+cards laid on a table (front sheet + back sheet), not only flatbed scans - perspective,
+lighting and cluttered backgrounds are in scope. The projection cascade was tuned on
+flatbed scans; phone photos may need the segmentation tier (the neonbinder BiRefNet/SAM
+fallback exists for exactly this). Also confirmed: pairs arrive as 6 fronts + 6 backs and
+the app must say which is which - the pairing rules cover it.
 
 *As Dennis, I put six cards on the glass (or run a sheet through the scanner), drop one or two
 photos, and the app finds every card, pairs fronts with backs, and shows me six candidates to
