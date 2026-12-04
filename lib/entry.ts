@@ -19,11 +19,15 @@ export type CacheRow = {
   is_auto: boolean;
   is_patch: boolean;
   checklist_date: string | null;
+  /** Generated from set_label / card_no by migration 0006 (optional: older fixtures and rows lack them). */
+  year?: number | null;
+  brand?: string | null;
+  card_key?: string | null;
 };
 
 export type Resolution =
   | { kind: "matched"; row: EntryRow; match: CacheRow }
-  | { kind: "review"; row: EntryRow; candidates: CacheRow[] }
+  | { kind: "review"; row: EntryRow; candidates: CacheRow[]; note?: string }
   | { kind: "unverified"; row: EntryRow; reason: "no_set" | "no_card" | "no_hint_match" };
 
 export const emptyRow = (): EntryRow => ({ set: "", cardNo: "", hint: "" });
@@ -31,6 +35,15 @@ export const isBlank = (r: EntryRow) => !r.set.trim() && !r.cardNo.trim() && !r.
 
 export const setKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 export const cardKey = (s: string) => s.toLowerCase().replace(/^#/, "").replace(/\s+/g, "").replace(/^0+(?=\d)/, "");
+export const BRANDS = ["Upper Deck", "Topps", "Panini", "Donruss", "Bowman", "Leaf", "Score", "Fleer"];
+
+/** Year and brand from a set label ("2026 Topps Chrome"); null where it can't tell. Mirrors migration 0006. */
+export function parseSetLabel(label: string): { year: number | null; brand: string | null } {
+  const y = /^((?:19|20)\d{2})(?!\d)/.exec(label.trim());
+  const brand = BRANDS.find((b) => new RegExp(`(^|[^a-z])${b}([^a-z]|$)`, "i").test(label));
+  return { year: y ? Number(y[1]) : null, brand: brand ?? null };
+}
+
 const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 
 /** Splits pasted TSV/CSV text into rows (Set, Card number, Parallel hint). Drops a header line. */
@@ -83,10 +96,16 @@ export function summarize(res: Resolution[]): Summary {
 }
 
 /** Card insert payload. Unverified rows keep what Dennis typed. */
-export function cardFromResolution(r: Resolution, chosen?: CacheRow) {
+export type ScanFlags = { is_rookie?: boolean; is_auto?: boolean; is_patch?: boolean };
+
+/** `flags` are what the photo scan saw: a checklist row only says "no" by default, so a scan's "yes" is kept. */
+export function cardFromResolution(r: Resolution, chosen?: CacheRow, flags: ScanFlags = {}) {
   const m = r.kind === "matched" ? r.match : chosen;
   if (m) {
+    const parsed = parseSetLabel(m.set_label);
     return {
+      year: m.year ?? parsed.year,
+      brand: m.brand ?? parsed.brand,
       set_name: m.set_label,
       subset: m.subset,
       card_number: m.card_no,
@@ -94,9 +113,9 @@ export function cardFromResolution(r: Resolution, chosen?: CacheRow) {
       team: m.team,
       parallel: m.parallel?.trim() || null,
       serial_to: m.serial_to,
-      is_rookie: m.is_rookie,
-      is_auto: m.is_auto,
-      is_patch: m.is_patch,
+      is_rookie: m.is_rookie || flags.is_rookie === true,
+      is_auto: m.is_auto || flags.is_auto === true,
+      is_patch: m.is_patch || flags.is_patch === true,
       unverified: false,
     };
   }

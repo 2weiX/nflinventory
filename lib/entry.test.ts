@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parsePaste, resolveRow, summarize, cardFromResolution, type CacheRow } from "./entry.ts";
+import { parsePaste, parseSetLabel, resolveRow, summarize, cardFromResolution, cardKey, type CacheRow } from "./entry.ts";
 
 const c = (id: string, card_no: string, parallel: string | null, extra: Partial<CacheRow> = {}): CacheRow => ({
   id, set_key: "2026toppsflagship", set_label: "2026 Topps Flagship", card_no, player_names: "P" + card_no,
@@ -44,4 +44,33 @@ test("summarize and card payloads", () => {
   assert.deepEqual(summarize(res), { created: 2, matched: 1, review: 1, unverified: 1 });
   assert.equal(cardFromResolution(res[0]).serial_to, 50);
   assert.equal(cardFromResolution(res[2]).unverified, true);
+});
+
+test("parseSetLabel: year and brand from the label, null where unclear", () => {
+  assert.deepEqual(parseSetLabel("2026 Topps Flagship"), { year: 2026, brand: "Topps" });
+  assert.deepEqual(parseSetLabel("2025 Panini Donruss Optic"), { year: 2025, brand: "Panini" });
+  assert.deepEqual(parseSetLabel("1990 Upper Deck"), { year: 1990, brand: "Upper Deck" });
+  assert.deepEqual(parseSetLabel("Chrome Update"), { year: null, brand: null });
+  assert.deepEqual(parseSetLabel("20265 Topps"), { year: null, brand: "Topps" });
+});
+
+test("cardFromResolution carries year and brand (cache columns, else parsed) and keeps the scan's flags", () => {
+  const row = { set: "2026 Topps Flagship", cardNo: "35", hint: "" };
+  const withCols = cardFromResolution({ kind: "matched", row, match: c("9", "35", null, { year: 2026, brand: "Topps" }) });
+  assert.equal(withCols.year, 2026);
+  assert.equal(withCols.brand, "Topps");
+  const parsed = cardFromResolution({ kind: "matched", row, match: c("9", "35", null) });
+  assert.equal(parsed.year, 2026);
+  assert.equal(parsed.brand, "Topps");
+  assert.equal(parsed.is_rookie, false);
+  const scanned = cardFromResolution({ kind: "matched", row, match: c("9", "35", null) }, undefined, { is_rookie: true, is_auto: true });
+  assert.deepEqual([scanned.is_rookie, scanned.is_auto, scanned.is_patch], [true, true, false]);
+  const cacheYes = cardFromResolution({ kind: "matched", row, match: c("9", "35", null, { is_patch: true }) }, undefined, { is_patch: false });
+  assert.equal(cacheYes.is_patch, true); // the cache's yes is not overruled by a scan's no
+});
+
+test("cardKey: 007, #7 and 7 share one key (what checklist_cache.card_key stores)", () => {
+  assert.equal(new Set(["007", "#7", " 7 ", "7"].map(cardKey)).size, 1);
+  assert.equal(cardKey("T-07"), "t-07");
+  assert.equal(cardKey("0"), "0");
 });

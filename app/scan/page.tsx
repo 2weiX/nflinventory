@@ -85,9 +85,9 @@ async function scanSheet(file: File, hint: string, rows: number, cols: number): 
 }
 
 async function loadCache(f: ReviewForm): Promise<CacheRow[]> {
-  const { setKeys, cardNos } = lookupKeys(f);
-  if (!setKeys.length || !cardNos.length) return [];
-  const { data } = await supabase.from("checklist_cache").select("*").in("set_key", setKeys).in("card_no", cardNos).limit(200);
+  const { setKeys, cardKeys } = lookupKeys(f);
+  if (!setKeys.length || !cardKeys.length) return [];
+  const { data } = await supabase.from("checklist_cache").select("*").in("set_key", setKeys).in("card_key", cardKeys).limit(200);
   return (data ?? []) as unknown as CacheRow[];
 }
 
@@ -155,7 +155,7 @@ function Row({ item, onChange, onConfirm, onResolve }: { item: Item; onChange: (
                 )}
                 {res?.kind === "review" && (
                   <div className="space-y-1">
-                    <span className="text-amber-700">Several variants fit. Pick one:</span>
+                    <span className="text-amber-700">{res.note ?? "Several variants fit. Pick one:"}</span>
                     {res.candidates.map((c) => (
                       <label key={c.id} className="flex items-center gap-2">
                         <input type="radio" name={`pick-${item.id}`} checked={item.pick === c.id} onChange={() => onChange({ pick: c.id })} />
@@ -247,7 +247,7 @@ export default function ScanPage() {
         const r = await fetch("/api/entry", {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${await token()}` },
-      body: JSON.stringify({ choices: [{ row: res.row, cacheId }] }),
+      body: JSON.stringify({ choices: [{ row: res.row, cacheId, flags: { is_rookie: f.is_rookie, is_auto: f.is_auto, is_patch: f.is_patch } }] }),
     });
     const json = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(json.error ?? "Could not save.");

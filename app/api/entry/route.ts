@@ -4,20 +4,27 @@
 // The football MCP is not reachable from Vercel: the harness fills checklist_cache per set.
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { cardFromResolution, cardKey, resolveRow, setKey, summarize, type CacheRow, type EntryRow, type Resolution } from "@/lib/entry";
+import { cardFromResolution, cardKey, resolveRow, setKey, summarize, type CacheRow, type EntryRow, type Resolution, type ScanFlags } from "@/lib/entry";
 
 const MAX_ROWS = 500;
 
 async function loadCache(db: SupabaseClient, rows: EntryRow[]): Promise<CacheRow[]> {
   const keys = [...new Set(rows.map((r) => setKey(r.set)).filter(Boolean))];
-  const nos = [...new Set(rows.flatMap((r) => [r.cardNo.trim().replace(/^#/, ""), cardKey(r.cardNo)]).filter(Boolean))];
+  const nos = [...new Set(rows.map((r) => cardKey(r.cardNo)).filter(Boolean))];
   const out: CacheRow[] = [];
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await db.from("checklist_cache").select("*").in("set_key", keys).in("card_no", nos).range(from, from + 999);
+    const { data, error } = await db.from("checklist_cache").select("*").in("set_key", keys).in("card_key", nos).range(from, from + 999);
     if (error) throw new Error(error.message);
     out.push(...(data as unknown as CacheRow[]));
     if (!data || data.length < 1000) return out;
   }
+}
+
+/** The photo scan's rookie/auto/patch flags; anything that isn't a boolean is ignored. */
+function scanFlags(v: unknown): ScanFlags {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const pick = (k: string) => (typeof o[k] === "boolean" ? (o[k] as boolean) : undefined);
+  return { is_rookie: pick("is_rookie"), is_auto: pick("is_auto"), is_patch: pick("is_patch") };
 }
 
 const isRow = (r: unknown): r is EntryRow =>
@@ -36,14 +43,14 @@ export async function POST(req: Request) {
   try {
     // Review picks: { row, cacheId }. Re-read the chosen variant so the client can't invent identity.
     if (Array.isArray(body.choices)) {
-      const choices = body.choices.slice(0, MAX_ROWS) as { row: unknown; cacheId: unknown }[];
+      const choices = body.choices.slice(0, MAX_ROWS) as { row: unknown; cacheId: unknown; flags?: unknown }[];
       if (!choices.every((c) => isRow(c.row) && typeof c.cacheId === "string")) return Response.json({ error: "Bad request." }, { status: 400 });
       const { data, error } = await db.from("checklist_cache").select("*").in("id", choices.map((c) => c.cacheId as string));
       if (error) throw new Error(error.message);
       const byId = new Map((data as unknown as CacheRow[]).map((c) => [c.id, c]));
       const inserts = choices.flatMap((c) => {
         const m = byId.get(c.cacheId as string);
-        return m ? [cardFromResolution({ kind: "matched", row: c.row as EntryRow, match: m })] : [];
+        return m ? [cardFromResolution({ kind: "matched", row: c.row as EntryRow, match: m }, undefined, scanFlags(c.flags))] : [];
       });
       if (inserts.length) {
         const { error: e } = await db.from("cards").insert(inserts);
