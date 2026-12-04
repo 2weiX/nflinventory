@@ -31,16 +31,24 @@ const GRADE_STEPS = ["10", "9.5", "9", "8.5", "8", "7.5", "7", "6.5", "6", "5.5"
 export const isGraded = (c: Pick<CardDraft, "grader" | "grade">) => !!(c.grader?.trim() && c.grade?.trim());
 
 export function conditionFor(c: Pick<CardDraft, "grader" | "grade">) {
+  const hasGrader = !!c.grader?.trim();
+  const hasGrade = !!c.grade?.trim();
+  if (hasGrader !== hasGrade) {
+    throw new DraftError("no_grade", `This card has a ${hasGrader ? "grader but no grade" : "grade but no grader"}. Set both (for example PSA and 9), or clear both if it is raw, before making an eBay draft.`);
+  }
   if (!isGraded(c)) {
     // 40001 = card condition, 400010 = Near Mint or Better
     return { ...CONDITION.ungraded, descriptors: [{ name: "40001", values: ["400010"] }] };
   }
-  const descriptors: { name: string; values: string[] }[] = [];
   const grader = GRADER_IDS[c.grader!.trim().toUpperCase()];
-  const step = GRADE_STEPS.indexOf(String(Number(c.grade)));
-  if (grader) descriptors.push({ name: "27501", values: [grader] });
-  if (step >= 0) descriptors.push({ name: "27502", values: [`27502${step}`] });
-  return { ...CONDITION.graded, descriptors };
+  if (!grader) {
+    throw new DraftError("no_grade", `eBay does not know the grader "${c.grader!.trim()}". Use one of ${Object.keys(GRADER_IDS).join(", ")}, or clear the grader and grade, before making an eBay draft.`);
+  }
+  const step = /^\d+(\.\d+)?$/.test(c.grade!.trim()) ? GRADE_STEPS.indexOf(String(Number(c.grade))) : -1;
+  if (step < 0) {
+    throw new DraftError("no_grade", `The grade "${c.grade!.trim()}" is not a number eBay accepts (1 to 10, in half steps). Fix the grade before making an eBay draft.`);
+  }
+  return { ...CONDITION.graded, descriptors: [{ name: "27501", values: [grader] }, { name: "27502", values: [`27502${step}`] }] };
 }
 
 // --- payloads --------------------------------------------------------------------------------------
@@ -120,7 +128,7 @@ const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", 
 
 // --- errors and retry -----------------------------------------------------------------------------------
 
-export type DraftErrorCode = "not_configured" | "not_connected" | "not_found" | "no_price" | "ebay_error" | "save_failed";
+export type DraftErrorCode = "not_configured" | "not_connected" | "not_found" | "no_price" | "no_grade" | "ebay_error" | "save_failed";
 
 export class DraftError extends Error {
   code: DraftErrorCode;
@@ -187,6 +195,7 @@ export async function createDraft(cardId: string, userId: string, deps: Deps): P
 
   const sku = skuFor(c.id);
   const offer = buildOffer(c, sku, deps.env); // validates the price before any eBay call
+  conditionFor(c); // and the grade, likewise
 
   const { data: existing } = await deps.db
     .from("listings").select("id, external_id").eq("card_id", c.id).eq("channel", "ebay").eq("status", "draft").limit(1).maybeSingle();
