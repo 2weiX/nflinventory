@@ -1,5 +1,10 @@
 "use client";
 
+// S18: password sign-in/signup, a magic link (email-only sign-in) and a password
+// reset - all three coexist. The magic link and the reset land back on this app
+// (the redirect URLs are registered in the Supabase auth URL config); the client
+// picks the session up from the link automatically.
+
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
@@ -26,6 +31,31 @@ export default function LoginPage() {
     else setMsg("Check your email to confirm the account, then sign in.");
   }
 
+  async function sendMagicLink() {
+    setBusy(true);
+    setMsg(null);
+    const { error } = await supabase.auth.signInWithOtp({
+      email,
+      options: { emailRedirectTo: `${window.location.origin}/` },
+    });
+    setBusy(false);
+    setMsg(error
+      ? error.message
+      : "Check your email - the link signs you in, no password needed.");
+  }
+
+  async function sendResetLink() {
+    setBusy(true);
+    setMsg(null);
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/auth/reset`,
+    });
+    setBusy(false);
+    setMsg(error
+      ? error.message
+      : "Check your email - the link opens a page to set a new password.");
+  }
+
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
       <form onSubmit={submit} className="card w-full max-w-sm space-y-4 p-6">
@@ -42,6 +72,14 @@ export default function LoginPage() {
         <button className="btn-primary w-full justify-center" disabled={busy}>
           {mode === "signin" ? "Sign in" : "Create account"}
         </button>
+        <div className="flex justify-between text-xs">
+          <button type="button" className="text-zinc-500 hover:text-zinc-900" onClick={sendMagicLink} disabled={busy || !email}>
+            Email me a sign-in link
+          </button>
+          <button type="button" className="text-zinc-500 hover:text-zinc-900" onClick={sendResetLink} disabled={busy || !email}>
+            Forgot password?
+          </button>
+        </div>
         <button type="button" className="w-full text-center text-xs text-zinc-500 hover:text-zinc-900"
           onClick={() => setMode(mode === "signin" ? "signup" : "signin")}>
           {mode === "signin" ? "First time? Create your account" : "Have an account? Sign in"}
