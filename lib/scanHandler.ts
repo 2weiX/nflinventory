@@ -100,7 +100,12 @@ async function handleSheet(body: NonNullable<ScanBody>, deps: ScanDeps): Promise
     ...(rows ? { rows } : {}),
     ...(cols ? { cols } : {}),
   });
-  if (!split.ok) return { status: split.reason === "unavailable" ? 503 : 502, json: { error: split.message, unavailable: true } };
+  if (!split.ok) {
+    // Only a missing crop service falls back to scanning the photo as one card; a timeout or crash must not
+    // silently spend a model call on a whole sheet.
+    if (split.reason === "unavailable") return { status: 503, json: { error: split.message, unavailable: true } };
+    return { status: 502, json: { error: "The splitter failed - try again or scan the cards one by one." } };
+  }
 
   // A band that neither passed the size guard nor refined to a card is empty holder or background: not scanned.
   const scan = deps.scan ?? scanCard;

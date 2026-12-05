@@ -6,8 +6,9 @@
 // picks the session up from the link automatically.
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { authHashError } from "@/lib/authHash";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -16,6 +17,11 @@ export default function LoginPage() {
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const err = authHashError(window.location.hash);
+    if (err) setMsg(err);
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -36,12 +42,11 @@ export default function LoginPage() {
     setMsg(null);
     const { error } = await supabase.auth.signInWithOtp({
       email,
-      options: { emailRedirectTo: `${window.location.origin}/` },
+      options: { emailRedirectTo: `${window.location.origin}/`, shouldCreateUser: false },
     });
     setBusy(false);
-    setMsg(error
-      ? error.message
-      : "Check your email - the link signs you in, no password needed.");
+    // Same words whether or not the address has an account (no email enumeration).
+    setMsg(error ? "Could not send the link. Try again in a moment." : "If that address has an account, a link is on its way.");
   }
 
   async function sendResetLink() {

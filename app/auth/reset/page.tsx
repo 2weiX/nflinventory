@@ -6,8 +6,9 @@
 // link leaves no session - updateUser says so in plain words.
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { authHashError } from "@/lib/authHash";
 
 export default function ResetPasswordPage() {
   const router = useRouter();
@@ -17,20 +18,27 @@ export default function ResetPasswordPage() {
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    const err = authHashError(window.location.hash);
+    if (err) setMsg(err);
+  }, []);
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (password !== confirm) return setMsg("The two passwords don't match.");
     setBusy(true);
     setMsg(null);
     const { error } = await supabase.auth.updateUser({ password });
-    setBusy(false);
     if (error) {
+      setBusy(false);
       const expired = /session|expired|invalid/i.test(error.message);
       setMsg(expired
         ? "This link is expired or was already used. Request a new one from the login page."
         : error.message);
       return;
     }
+    await supabase.auth.signOut({ scope: "others" }).catch(() => {}); // best effort: revoke other devices
+    setBusy(false);
     setDone(true);
     setTimeout(() => router.replace("/"), 1500);
   }

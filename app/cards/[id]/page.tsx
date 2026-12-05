@@ -255,12 +255,19 @@ function SalesBox({ cardId, cost, sales, onChange }: { cardId: string; cost: num
   async function add() {
     const price = toCents(form.price);
     if (price === null) return setErr("Enter the sale price.");
+    const { count, error: countErr } = await supabase.from("sales").select("id", { count: "exact", head: true }).eq("card_id", cardId);
+    if (countErr) return setErr(countErr.message);
+    if (count) return setErr("This card already has a sale recorded.");
     const { data, error } = await supabase.from("sales").insert({
       card_id: cardId, channel: form.channel, sold_at: form.date, price_cents: price,
       fees_cents: toCents(form.fees) ?? 0, shipping_cents: toCents(form.shipping) ?? 0,
     }).select("*").single();
     if (error) return setErr(error.message);
-    await supabase.from("cards").update({ status: "sold" }).eq("id", cardId);
+    const { error: statusErr } = await supabase.from("cards").update({ status: "sold" }).eq("id", cardId);
+    if (statusErr) {
+      await supabase.from("sales").delete().eq("id", (data as Sale).id); // no sale row on a card that isn't sold
+      return setErr(`Could not mark the card sold: ${statusErr.message}`);
+    }
     onChange([...sales, data as Sale]);
     setForm({ ...form, price: "", fees: "", shipping: "" });
     setErr(null);

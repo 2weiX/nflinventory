@@ -40,7 +40,7 @@ test("dollars to cents", () => {
   assert.equal(dollarsToCents(0.29), 29);
   assert.equal(centsToDollars(17500), 175);
   assert.equal(centsToDollars(null), null);
-  for (const bad of [-1, "abc", "", NaN, 1.005, null as unknown, {}]) {
+  for (const bad of [-1, "abc", "0x10", "1e3", "-5", "1.005", "$", ".5", "", NaN, 1.005, null as unknown, {}]) {
     assert.throws(() => dollarsToCents(bad, "price"), /price/, String(bad));
   }
 });
@@ -228,4 +228,10 @@ test("add_card with an estimate logs it in the value history", async () => {
   await callTool("add_card", { card_number: "1", player_names: "X", estimate: 160 }, db);
   const v = calls.find((c) => c.table === "card_values")!;
   assert.deepEqual(op(v, "insert")?.args[0], [{ card_id: ID, value_cents: 16000, source: "mcp" }]);
+});
+
+test("value_source is capped at 200 characters", async () => {
+  const { valueSource } = await import("./mcpTools.ts");
+  assert.equal(valueSource({ value_source: "x".repeat(500) }).length, 200);
+  assert.equal(valueSource({}), "mcp");
 });

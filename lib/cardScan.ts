@@ -254,8 +254,10 @@ export function cliCall(model: string, exec: ExecFn = defaultExec, env: Env = pr
         try {
           return cliResultText((await Promise.race([exec(bin, args, opts), backstop])).stdout);
         } catch (e) {
-          if (attempt === 0) continue; // timeout, non-zero exit or bad envelope: one retry
           const timedOut = (e as { killed?: boolean })?.killed === true;
+          // execFile's own timeout kills only the leader; take the whole group down.
+          if (pid) try { process.kill(-pid, "SIGKILL"); } catch { /* already gone */ }
+          if (attempt === 0 && !timedOut) continue; // non-zero exit or bad envelope: one retry; a timeout is not retried
           throw new ScanError(
             timedOut ? "The Claude CLI took too long to read that photo. Try again." : "The Claude CLI could not read that photo. Check that claude is installed and logged in on the harness.",
             502,
