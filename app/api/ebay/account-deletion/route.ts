@@ -50,5 +50,7 @@ export async function POST(req: Request) {
   const target = deletionTarget(payload);
   if (!target) return json({ erased: 0, failed: [] });
   // eBay only needs 200/204; we answer after the erase so the response carries what happened.
-  return json(await erase(target));
+  const result = await erase(target);
+  // A failed erase answers 503 so eBay retries the notice.
+  return json(result, result.failed.length ? 503 : 200);
 }

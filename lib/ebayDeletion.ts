@@ -10,16 +10,30 @@ export const challengeResponse = (challengeCode: string, verificationToken: stri
 type Key = { pem: string; digest: string; at: number };
 const keyCache = new Map<string, Key>();
 const KEY_TTL = 60 * 60_000;
+// Failed lookups are remembered too, so an unauthenticated POST naming the same bad kid cannot make us
+// call eBay on every request.
+const badKids = new Map<string, number>();
+const BAD_KID_TTL = 10 * 60_000;
+const BAD_KID_MAX = 500;
 
 async function publicKey(cfg: EbayConfig, kid: string, f: FetchLike, now: number): Promise<Key> {
   const hit = keyCache.get(kid);
   if (hit && now - hit.at < KEY_TTL) return hit;
-  const { accessToken } = await appToken(cfg, f);
-  const res = await f(`${apiBase(cfg)}/commerce/notification/v1/public_key/${encodeURIComponent(kid)}`, {
-    headers: { authorization: `Bearer ${accessToken}` },
-  });
-  if (!res.ok) throw new Error(`public key lookup failed (${res.status})`);
-  const j = (await res.json()) as { key: string; digest?: string };
+  const badAt = badKids.get(kid);
+  if (badAt !== undefined && now - badAt < BAD_KID_TTL) throw new Error("public key lookup failed recently");
+  let j: { key: string; digest?: string };
+  try {
+    const { accessToken } = await appToken(cfg, f);
+    const res = await f(`${apiBase(cfg)}/commerce/notification/v1/public_key/${encodeURIComponent(kid)}`, {
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    if (!res.ok) throw new Error(`public key lookup failed (${res.status})`);
+    j = (await res.json()) as { key: string; digest?: string };
+  } catch (e) {
+    if (badKids.size >= BAD_KID_MAX) badKids.delete(badKids.keys().next().value!);
+    badKids.set(kid, now);
+    throw e;
+  }
   const body = j.key.replace(/-----[A-Z ]+-----|\s/g, "");
   const key = { pem: `-----BEGIN PUBLIC KEY-----\n${body.match(/.{1,64}/g)!.join("\n")}\n-----END PUBLIC KEY-----\n`, digest: j.digest ?? "SHA1", at: now };
   keyCache.set(kid, key);

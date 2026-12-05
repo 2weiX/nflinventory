@@ -256,15 +256,15 @@ test("cli adapter: fenced reply parses; malformed reply gets the firm reminder o
   assert.ok(retry.calls[1].args[1].includes(RETRY_REMINDER));
 });
 
-test("cli adapter: timeout then success retries once; two failures give a plain-word error", async () => {
+test("cli adapter: a bad envelope retries once, a timeout does not; plain-word errors", async () => {
   const timeout = Object.assign(new Error("timed out"), { killed: true });
-  const ok = mockExec([() => timeout, () => envelope(JSON.stringify(GOOD))]);
+  const ok = mockExec([() => "not json", () => envelope(JSON.stringify(GOOD))]);
   assert.equal((await scanCard(IMG, { SCAN_PROVIDER: "cli" }, undefined, ok.exec)).candidate.card_number, "101");
   assert.equal(ok.calls.length, 2);
 
   const dead = mockExec([() => timeout]);
   await assert.rejects(cliCall("m", dead.exec)(IMG, false), (e: ScanError) => e.status === 502 && /too long/.test(e.message));
-  assert.equal(dead.calls.length, 2);
+  assert.equal(dead.calls.length, 1, "a timeout is not retried");
   assert.equal(existsSync(dead.calls[0].path), false);
 
   const bad = mockExec([() => new Error("exit 1")]);
@@ -311,4 +311,22 @@ test("scanReview: the cache prefilter uses the normalised card key", () => {
   assert.deepEqual(lookupKeys({ ...form, card_number: "#007" }).cardKeys, ["7"]);
   assert.deepEqual(lookupKeys({ ...form, card_number: "7" }).cardKeys, ["7"]);
   assert.deepEqual(lookupKeys({ ...form, card_number: " " }).cardKeys, []);
+});
+
+import { handleScan } from "./scanHandler.ts";
+
+test("scanHandler: a splitter timeout is an error, not the unavailable fallback", async () => {
+  const run = (reason: "unavailable" | "timeout" | "failed") =>
+    handleScan("Bearer t", async () => ({ image_b64: "AAAA", media_type: "image/jpeg", sheet: true }), {
+      getUser: async () => `user-${reason}`,
+      splitSheet: async () => ({ ok: false, reason, message: "m" }),
+    });
+  const u = await run("unavailable");
+  assert.equal(u.status, 503);
+  assert.deepEqual(u.json, { error: "m", unavailable: true });
+  for (const reason of ["timeout", "failed"] as const) {
+    const r = await run(reason);
+    assert.equal(r.status, 502);
+    assert.ok(!("unavailable" in r.json) && /splitter failed/.test((r.json as { error: string }).error));
+  }
 });

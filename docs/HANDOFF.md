@@ -2,6 +2,21 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-12-05 · Claude Sonnet 5.5 · fix round 3 (Fable review #2)
+Status: In progress (all 11 fixes coded; npm test 106/106 and typecheck green; `next build` could NOT run here)
+Branch / PR: fix/round3, no PR yet.
+What changed:
+- #3 `/auth/reset` is exempt from the AuthGate redirect, the Loading screen and the nav bar (`isPublicPath` in `lib/authHash.ts`). Login and reset pages read the Supabase error hash (`authHashError`) and say "The link expired or was already used - request a new one."
+- #4 `loadAllCards` orders by `created_at` then `id`. #5 `.order("id")` on the entry route's cache read and the scan page's cache read.
+- #8 reset page calls `signOut({scope:"others"})` after `updateUser` (best effort). #9 magic link uses `shouldCreateUser:false` and the neutral "If that address has an account..." message.
+- #7 `handleSheet`: only reason `unavailable` sets `unavailable:true` (503); timeout/failed return 502 "The splitter failed - try again or scan the cards one by one."
+- #12 `cliCall` kills the process group on every failure and retries only non-timeout failures (a timeout is one attempt).
+- #14 SalesBox refuses a second sale, checks the status update error and deletes the just-inserted sale on failure. #15 sales page pages `.range` + `.order("id")`.
+- #19 account-deletion route answers 503 when `failed` is non-empty; failed public-key lookups are cached per kid for 10 min (max 500 kids). #21 `dollarsToCents` strings must match `^\d+(\.\d{1,2})?$` after stripping `$`, commas, spaces; `value_source` capped at 200.
+Evidence (tests, build, manual checks): `npm test` 106 pass, `npm run typecheck` clean. New tests: authHash, handleScan splitter failure, cliCall timeout not retried, dollarsToCents strict cases, valueSource cap. `npm run build` fails in this sandbox before and after my changes (Turbopack gets "Permission denied" reading `.vscode`, a masked device node; webpack fails on `/home/dennis/package.json`), so the build is unverified here. Not tested: the auth hash handling in a browser, SalesBox, sales paging, deletion route (no component/route harness).
+Open issues / next step: run `npm run build` in a normal checkout, then PR and ship. Migrations untouched (0008 runs separately).
+Anything Dennis must do: in the Supabase dashboard enable "secure password change" (review #8).
+
 ## 2026-12-04 · Claude Sonnet 5.5 · fix round 2 (Fable full-repo review)
 Status: In progress (all 8 fixes coded and tested; `next build` could NOT run here; migration 0006 written, NOT applied; no PR)
 Branch / PR: fix/round2, no PR yet.

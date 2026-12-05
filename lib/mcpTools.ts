@@ -14,8 +14,13 @@ type Args = Record<string, unknown>;
 
 /** Dollars (number or "$1,234.50") to integer cents. Rejects negatives, NaN and more than 2 decimals. */
 export function dollarsToCents(v: unknown, name = "amount"): number {
-  const n = typeof v === "string" ? Number(v.replace(/[$,\s]/g, "")) : v;
-  if (typeof n !== "number" || !Number.isFinite(n) || (typeof v === "string" && v.trim() === "")) {
+  // Strings must be plain decimals: no hex, exponents or signs (Number() would take "0x10" and "1e3").
+  const clean = typeof v === "string" ? v.replace(/[$,\s]/g, "") : null;
+  if (clean !== null && !/^\d+(\.\d{1,2})?$/.test(clean)) {
+    throw new ToolError(`${name} must be a dollar amount like 12.50 (no negatives, 2 decimals at most)`);
+  }
+  const n = clean !== null ? Number(clean) : v;
+  if (typeof n !== "number" || !Number.isFinite(n)) {
     throw new ToolError(`${name} must be a dollar amount like 12.50`);
   }
   if (n < 0) throw new ToolError(`${name} can't be negative`);
@@ -212,7 +217,7 @@ async function recordValues(db: SupabaseClient, cardId: string, cents: (number |
     /* history is a convenience; the card write already succeeded */
   }
 }
-const valueSource = (a: Args) => str(a, "value_source") ?? "mcp";
+export const valueSource = (a: Args) => (str(a, "value_source") ?? "mcp").slice(0, 200);
 
 const cardId = { type: "string", description: "card id from search_cards" };
 

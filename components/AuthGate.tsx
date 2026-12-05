@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
+import { isPublicPath } from "@/lib/authHash";
 
 const NAV = [
   { href: "/", label: "Inventory" },
@@ -27,10 +28,10 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (session === null && pathname !== "/login") router.replace("/login");
+    if (session === null && !isPublicPath(pathname)) router.replace("/login");
   }, [session, pathname, router]);
 
-  if (pathname === "/login") return <>{children}</>;
+  if (isPublicPath(pathname)) return <>{children}</>;
   if (!session) return <div className="p-8 text-sm text-zinc-500">Loading…</div>;
 
   return (

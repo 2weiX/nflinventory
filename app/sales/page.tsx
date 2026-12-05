@@ -22,11 +22,20 @@ export default function SalesPage() {
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
-    supabase
-      .from("sales")
-      .select("id, card_id, channel, sold_at, price_cents, fees_cents, shipping_cents, cards(player_names, card_number, set_name, year, cost_cents)")
-      .order("sold_at", { ascending: false })
-      .then(({ data, error }) => (error ? setErr(error.message) : setRows(data as unknown as Row[])));
+    (async () => {
+      const out: Row[] = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabase
+          .from("sales")
+          .select("id, card_id, channel, sold_at, price_cents, fees_cents, shipping_cents, cards(player_names, card_number, set_name, year, cost_cents)")
+          .order("sold_at", { ascending: false })
+          .order("id")
+          .range(from, from + 999);
+        if (error) return setErr(error.message);
+        out.push(...(data as unknown as Row[]));
+        if (data.length < 1000) return setRows(out);
+      }
+    })();
   }, []);
 
   const years = useMemo(() => [...new Set((rows ?? []).map((r) => r.sold_at.slice(0, 4)))].sort().reverse(), [rows]);

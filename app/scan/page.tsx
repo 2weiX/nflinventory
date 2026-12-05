@@ -87,7 +87,7 @@ async function scanSheet(file: File, hint: string, rows: number, cols: number): 
 async function loadCache(f: ReviewForm): Promise<CacheRow[]> {
   const { setKeys, cardKeys } = lookupKeys(f);
   if (!setKeys.length || !cardKeys.length) return [];
-  const { data } = await supabase.from("checklist_cache").select("*").in("set_key", setKeys).in("card_key", cardKeys).limit(200);
+  const { data } = await supabase.from("checklist_cache").select("*").in("set_key", setKeys).in("card_key", cardKeys).order("id").limit(200);
   return (data ?? []) as unknown as CacheRow[];
 }
 

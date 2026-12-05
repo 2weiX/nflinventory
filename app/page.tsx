@@ -11,7 +11,7 @@ type SortKey = "estimate" | "player" | "number" | "newest";
 async function loadAllCards(): Promise<Card[]> {
   const out: Card[] = [];
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabase.from("cards").select("*").range(from, from + 999).order("created_at");
+    const { data, error } = await supabase.from("cards").select("*").range(from, from + 999).order("created_at").order("id");
     if (error) throw error;
     out.push(...(data as Card[]));
     if (!data || data.length < 1000) return out;

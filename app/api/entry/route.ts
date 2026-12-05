@@ -13,7 +13,7 @@ async function loadCache(db: SupabaseClient, rows: EntryRow[]): Promise<CacheRow
   const nos = [...new Set(rows.map((r) => cardKey(r.cardNo)).filter(Boolean))];
   const out: CacheRow[] = [];
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await db.from("checklist_cache").select("*").in("set_key", keys).in("card_key", nos).range(from, from + 999);
+    const { data, error } = await db.from("checklist_cache").select("*").in("set_key", keys).in("card_key", nos).order("id").range(from, from + 999);
     if (error) throw new Error(error.message);
     out.push(...(data as unknown as CacheRow[]));
     if (!data || data.length < 1000) return out;
