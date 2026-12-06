@@ -27,34 +27,45 @@ per player, 25,000+ variants per product.
 
 The compression that makes this estimable:
 
-    price(product, player, variant) = anchor_curve(product, family, serial)
-                                      x star_ratio(player vs anchor)
+    price(product, team, player, serial) =
+        team_anchor_curve(reference product, team)
+        x product_factor(product vs reference)
+        x player_ratio(player vs team anchor)
+        x serial_shape(family, serial)
 
-- **anchor_curve**: one shared curve per product and family, taken from
-  the product's best-priced reference player (the anchor line). The
-  shape carries curvature: flat through the base region, steeper through
-  the low serials, steepest at /1 (owner sketch, 2026-12-06: Mendoza and
-  Purdy ladders, same shape, different heights). A least-squares fit
-  with a smooth shape function; not a single log-linear slope.
-- **star_ratio**: the player's vertical scale against the anchor player.
-  Ratios are rank-stable across products: if Purdy runs at one fifth of
-  Mendoza in Flagship, the same ratio transfers to Midnight and prices
-  Purdy's whole Midnight ladder from Mendoza's Midnight curve (owner
-  rule, 2026-12-06: multiply the Mendoza line by the Flagship factor).
-  Each ratio carries a band: narrow where both players are priced in
-  that product, wider when the ratio comes from other products, widest
-  when it chains through an intermediate player.
+**No single-player anchor.** Players run hot and cold: injuries, form,
+hype. One player's curve would carry that drift into every other price.
+And a full multi-factor solve risks circularity. The structure instead:
 
-This transitive closure prices every variant of every player connected
-to any priced card: a price anywhere anchors that player's product
-curve, the curve plus a ratio prices the player's whole ladder, and
-ratios chain across players and products. Every imputed price carries
-its confidence band, so the chain never misleads silently.
+1. **The spine.** Flagship and Chrome are the reference products
+   (deepest price history). Every other product relates to the spine,
+   never to itself. A tree, no cycles.
+2. **The team anchor.** For each team, the best-priced player of that
+   team (most datapoints) in the spine products. Owner rule, 2026-12-06:
+   when pricing Midnight, take the anchor from Flagship and Chrome, two
+   sets where possible. Two references damp per-product drift.
+3. **The product factor.** Midnight vs the spine: the median ratio of
+   matched player prices (same player, same serial, both products),
+   over all players priced in both. Team-agnostic, computed from
+   hundreds of pairs, not from one hero card.
+4. **The player ratio.** The player's scale against the team anchor,
+   taken from the spine data where the player is priced there. Hot and
+   cold streaks cancel here: the ratio compares the same period in both
+   products, so form moves both sides together and drops out of the
+   ratio.
 
-The estimation unit is the **player, never the team**. Team spots are
-sums over per-player values, computed after the per-player work. A
-team average would flatten the spread inside the team, and the
-variance column lives in that spread.
+Team anchoring fits the market: the room pays team-shaped demand, and
+the relative pricing inside a team (star vs role player) is more stable
+across products than absolute levels.
+
+The transitive closure still holds: a price anywhere feeds the spine,
+the spine prices team anchors, team anchors plus player ratios price
+every player of the team. Every imputed price carries a band: narrow
+with a native fit, wider over the reference products, widest when the
+chain runs through several steps.
+
+Teams without a priced anchor player in any reference product fall back
+to the team's own sparse data or the feature model, and say so.
 
 Unpriced variants carry a confidence tag. Spot prices show a range
 (p25/p75), never a bare number, so imputed values cannot mislead
