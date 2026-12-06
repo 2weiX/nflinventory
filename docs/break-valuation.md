@@ -27,21 +27,29 @@ per player, 25,000+ variants per product.
 
 The compression that makes this estimable:
 
-    price(variant) = player_star(product, player) x product_shape(family, serial)
+    price(product, player, variant) = anchor_curve(product, family, serial)
+                                      x star_ratio(player vs anchor)
 
-- **product_shape**: one shared curve per product and family (base,
-  refractor, color parallel, auto, patch, insert), fitted from all
-  priced variants pooled. The shape carries curvature: flat through the
-  base region, steeper through the low serials, steepest at /1 (owner
-  sketch, 2026-12-06: Mendoza and Purdy ladders, same shape, different
-  heights). A least-squares fit with a smooth shape function; not a
-  single log-linear slope.
-- **player_star**: the player's vertical scale factor on that shape.
-  One number per player **per product** (product-local, never
-  market-wide). One priced variant pins the star, because the shape is
-  already known from the product. Cross-product star ratios serve only
-  as a prior for players with no priced variants in this product, and
-  carry a wide band.
+- **anchor_curve**: one shared curve per product and family, taken from
+  the product's best-priced reference player (the anchor line). The
+  shape carries curvature: flat through the base region, steeper through
+  the low serials, steepest at /1 (owner sketch, 2026-12-06: Mendoza and
+  Purdy ladders, same shape, different heights). A least-squares fit
+  with a smooth shape function; not a single log-linear slope.
+- **star_ratio**: the player's vertical scale against the anchor player.
+  Ratios are rank-stable across products: if Purdy runs at one fifth of
+  Mendoza in Flagship, the same ratio transfers to Midnight and prices
+  Purdy's whole Midnight ladder from Mendoza's Midnight curve (owner
+  rule, 2026-12-06: multiply the Mendoza line by the Flagship factor).
+  Each ratio carries a band: narrow where both players are priced in
+  that product, wider when the ratio comes from other products, widest
+  when it chains through an intermediate player.
+
+This transitive closure prices every variant of every player connected
+to any priced card: a price anywhere anchors that player's product
+curve, the curve plus a ratio prices the player's whole ladder, and
+ratios chain across players and products. Every imputed price carries
+its confidence band, so the chain never misleads silently.
 
 The estimation unit is the **player, never the team**. Team spots are
 sums over per-player values, computed after the per-player work. A
