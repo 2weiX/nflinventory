@@ -27,15 +27,26 @@ per player, 25,000+ variants per product.
 
 The compression that makes this estimable:
 
-    price(variant) = player_level x product_curve(family, serial)
+    price(variant) = player_star(product, player) x product_shape(family, serial)
 
-- **product_curve**: fit once per product and family (base, refractor,
-  color parallel, auto, patch, insert) from all priced variants pooled.
-  Price against serial count, log scale.
-- **player_level**: the player's height on that curve. One priced
-  numbered card pins it; three pin it well. Players with no priced
-  variant get an estimated level from card features (rookie, auto,
-  patch, case hit, team), tagged low confidence.
+- **product_shape**: one shared curve per product and family (base,
+  refractor, color parallel, auto, patch, insert), fitted from all
+  priced variants pooled. The shape carries curvature: flat through the
+  base region, steeper through the low serials, steepest at /1 (owner
+  sketch, 2026-12-06: Mendoza and Purdy ladders, same shape, different
+  heights). A least-squares fit with a smooth shape function; not a
+  single log-linear slope.
+- **player_star**: the player's vertical scale factor on that shape.
+  One number per player **per product** (product-local, never
+  market-wide). One priced variant pins the star, because the shape is
+  already known from the product. Cross-product star ratios serve only
+  as a prior for players with no priced variants in this product, and
+  carry a wide band.
+
+The estimation unit is the **player, never the team**. Team spots are
+sums over per-player values, computed after the per-player work. A
+team average would flatten the spread inside the team, and the
+variance column lives in that spread.
 
 Unpriced variants carry a confidence tag. Spot prices show a range
 (p25/p75), never a bare number, so imputed values cannot mislead
