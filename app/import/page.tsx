@@ -16,6 +16,11 @@ type Batch = { id: string; file_name: string; set_label: string | null; row_coun
 
 const cellText = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : v === null || v === undefined ? "" : String(v));
 
+// A stable empty grid: `?? []` built a fresh array per render, the headers
+// memo saw a changed dependency every time, and the mapping effect re-fired
+// endlessly - an invisible render loop that wedged all navigation.
+const EMPTY_GRID: Grid = [];
+
 /** First row with at least 3 filled cells is treated as the header row. */
 const guessHeaderRow = (grid: Grid) => Math.max(0, grid.findIndex((r) => r.filter((c) => cellText(c).trim()).length >= 3));
 
@@ -50,7 +55,7 @@ export default function ImportPage() {
       .then(({ data }) => setBatches((data as Batch[]) ?? []));
   useEffect(() => { loadBatches(); }, []);
 
-  const grid = source?.sheets[sheetIdx]?.grid ?? [];
+  const grid = source?.sheets[sheetIdx]?.grid ?? EMPTY_GRID;
   const headers = useMemo(() => {
     const raw = (grid[headerRow] ?? []).map((h, i) => cellText(h).trim() || `Column ${i + 1}`);
     // make duplicate header names unique
