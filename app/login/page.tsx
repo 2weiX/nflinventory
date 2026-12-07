@@ -61,6 +61,21 @@ export default function LoginPage() {
       : "Check your email - the link opens a page to set a new password.");
   }
 
+  async function signInWithGoogle() {
+    setBusy(true);
+    setMsg(null);
+    // OAuth goes through Supabase's Google provider; the session lands back
+    // here via the registered callback (no email involved, no SMTP limit).
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: `${window.location.origin}/` },
+    });
+    if (error) {
+      setBusy(false);
+      setMsg("Google sign-in is not available yet. Use the password or a sign-in link.");
+    }
+  }
+
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
       <form onSubmit={submit} className="card w-full max-w-sm space-y-4 p-6">
@@ -85,6 +100,13 @@ export default function LoginPage() {
             Forgot password?
           </button>
         </div>
+        <div className="flex items-center gap-3 text-xs text-zinc-400">
+          <span className="h-px flex-1 bg-zinc-200" /> or <span className="h-px flex-1 bg-zinc-200" />
+        </div>
+        <button type="button" onClick={signInWithGoogle} disabled={busy}
+          className="btn-primary w-full justify-center bg-white border border-zinc-300 text-zinc-800 hover:bg-zinc-50">
+          Continue with Google
+        </button>
         <button type="button" className="w-full text-center text-xs text-zinc-500 hover:text-zinc-900"
           onClick={() => setMode(mode === "signin" ? "signup" : "signin")}>
           {mode === "signin" ? "First time? Create your account" : "Have an account? Sign in"}
