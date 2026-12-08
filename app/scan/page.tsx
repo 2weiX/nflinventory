@@ -200,14 +200,16 @@ export default function ScanPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const next = useRef(1);
   const resolutions = useRef<Record<number, Resolution | null>>({});
+  // the fronts of the last sheet scan, waiting for their backs photo (the backs fill their empty fields)
+  const pendingFronts = useRef<Item[]>([]);
 
   const patch = useCallback((id: number, p: Partial<Item>) => setItems((cur) => cur.map((i) => (i.id === id ? { ...i, ...p } : i))), []);
 
   const add = useCallback(async (files: File[]) => {
     // front/back pairing (owner flow): the fronts photo, then the backs photo,
-    // same card order - the second sheet scan of a pair fills the first's empty
-    // fields (card number, set, year) and does not create its own rows.
-    let pendingFront: Item[] | null = null;
+    // same card order - the backs scan fills the fronts' empty fields (card
+    // number, set, year) and does not create its own rows. The pairing lives at
+    // page level, so separate drops still pair.
     for (const file of files.filter((f) => f.type.startsWith("image/"))) {
       const id = next.current++;
       const name = file.name || "pasted photo";
@@ -231,9 +233,9 @@ export default function ScanPage() {
             }));
             setItems((cur) => cur.flatMap((i) => (i.id === id ? cards : [i])));
             const ready = cards.filter((c) => c.state === "ready");
-            if (pendingFront && ready.length === pendingFront.length) {
+            const fronts = pendingFronts.current;
+            if (fronts.length > 0 && ready.length === fronts.length) {
               // this scan is the backs: merge into the fronts, no new rows
-              const fronts = pendingFront;
               setItems((cur) => cur.map((i) => {
                 const at = fronts.findIndex((f) => f.id === i.id);
                 if (at < 0 || at >= ready.length) return i;
@@ -241,10 +243,10 @@ export default function ScanPage() {
                 return { ...i, form: fillEmptyFields(i.form, back) };
               }));
               setMsg(`Merged the backs into the ${fronts.length} fronts by position.`);
-              pendingFront = null;
+              pendingFronts.current = [];
               continue;
             }
-            pendingFront = ready.length === r.cards.length ? ready : null;
+            pendingFronts.current = ready.length === r.cards.length ? ready : [];
             setMsg(r.note ?? null);
             continue;
           } catch (e) {
