@@ -176,9 +176,11 @@ export async function handleSheet(body: NonNullable<ScanBody>, deps: ScanDeps): 
             mode: "photo",
           });
           return { status: 200, json: out };
-        } catch {
-          // harness unreachable: the plain-word unavailable answer stands
-          return { status: 503, json: { error: split.message, unavailable: true } };
+        } catch (e) {
+          // harness unreachable: the plain-word unavailable answer stands, with
+          // the cause named - a silent swallow cost an hour of guessing
+          console.error("harness scan failed:", e);
+          return { status: 503, json: { error: `The harness reader failed: ${e instanceof Error ? e.message : String(e)}`, unavailable: true } };
         }
       }
       return { status: 503, json: { error: split.message, unavailable: true } };
