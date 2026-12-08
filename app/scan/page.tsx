@@ -34,6 +34,22 @@ const formFrom = (c: CardCandidate): ReviewForm => ({
   card_number: c.card_number ?? "", parallel: c.parallel ?? "", is_rookie: !!c.is_rookie, is_auto: !!c.is_auto, is_patch: !!c.is_patch,
 });
 
+/** The backs fill the fronts' EMPTY fields only - never overwrite what the front read. */
+function fillEmptyFields(front: ReviewForm, back: ReviewForm): ReviewForm {
+  return {
+    year: front.year || back.year,
+    brand: front.brand || back.brand,
+    set_name: front.set_name || back.set_name,
+    subset: front.subset || back.subset,
+    player_names: front.player_names || back.player_names,
+    card_number: front.card_number || back.card_number,
+    parallel: front.parallel || back.parallel,
+    is_rookie: front.is_rookie || back.is_rookie,
+    is_auto: front.is_auto || back.is_auto,
+    is_patch: front.is_patch || back.is_patch,
+  };
+}
+
 async function token() {
   const { data } = await supabase.auth.getSession();
   return data.session?.access_token ?? "";
@@ -69,15 +85,13 @@ async function scan(b64: string, hint: string) {
 
 class Unavailable extends Error {}
 
-/** Sheet mode: the original file goes up unshrunk (the crop service works at scan resolution); the server splits and scans. */
-async function scanSheet(file: File, hint: string, rows: number, cols: number): Promise<SheetScanResult> {
-  const form = new FormData();
-  form.set("file", file);
-  form.set("sheet", "true");
-  form.set("hint", hint);
-  form.set("rows", String(rows));
-  form.set("cols", String(cols));
-  const res = await fetch("/api/scan", { method: "POST", headers: { authorization: `Bearer ${await token()}` }, body: form });
+/** Sheet mode: the shrunk photo goes up (the original can exceed Vercel's body cap); the server splits or falls back to the harness whole-photo read. */
+async function scanSheet(shrunk: { b64: string }, hint: string, rows: number, cols: number): Promise<SheetScanResult> {
+  const res = await fetch("/api/scan", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${await token()}` },
+    body: JSON.stringify({ image_b64: shrunk.b64, media_type: "image/jpeg", sheet: true, hint, rows, cols }),
+  });
   const json = await res.json().catch(() => ({}));
   if (json.unavailable) throw new Unavailable(json.error);
   if (!res.ok) throw new Error(json.error ?? "Scan failed.");
@@ -192,27 +206,47 @@ export default function ScanPage() {
   const patch = useCallback((id: number, p: Partial<Item>) => setItems((cur) => cur.map((i) => (i.id === id ? { ...i, ...p } : i))), []);
 
   const add = useCallback(async (files: File[]) => {
+    // front/back pairing (owner flow): the fronts photo, then the backs photo,
+    // same card order - the second sheet scan of a pair fills the first's empty
+    // fields (card number, set, year) and does not create its own rows.
+    let pendingFront: Item[] | null = null;
     for (const file of files.filter((f) => f.type.startsWith("image/"))) {
       const id = next.current++;
       const name = file.name || "pasted photo";
       setItems((cur) => [...cur, { id, name, preview: "", state: "scanning", form: blank, reviewed: false }]);
       try {
+        const { b64, preview } = await shrink(file);
+        patch(id, { preview });
         if (sheet) {
           try {
-            const r = await scanSheet(file, hint, rows, cols);
+            const r = await scanSheet({ b64 }, hint, rows, cols);
             // the whole-photo mode has no per-card crop: the sheet's own preview stands in
-            const sheetPreview = await shrink(file).then((p) => p.preview);
             // One review item per detected card, in place of the sheet's placeholder.
             const cards: Item[] = r.cards.map((c) => ({
               id: next.current++,
               name: `Card ${c.index} · ${name}`,
-              preview: c.image_b64 ? `data:${c.media_type};base64,${c.image_b64}` : sheetPreview,
+              preview: c.image_b64 ? `data:${c.media_type};base64,${c.image_b64}` : preview,
               reviewed: false,
               ...("result" in c
                 ? { state: "ready" as const, form: formFrom(c.result.candidate), model: `${c.result.provider} · ${c.result.model}`, confidence: c.result.candidate.confidence }
                 : { state: "error" as const, form: blank, error: c.error }),
             }));
             setItems((cur) => cur.flatMap((i) => (i.id === id ? cards : [i])));
+            const ready = cards.filter((c) => c.state === "ready");
+            if (pendingFront && ready.length === pendingFront.length) {
+              // this scan is the backs: merge into the fronts, no new rows
+              const fronts = pendingFront;
+              setItems((cur) => cur.map((i) => {
+                const at = fronts.findIndex((f) => f.id === i.id);
+                if (at < 0 || at >= ready.length) return i;
+                const back = (ready[at] as { form: ReviewForm }).form;
+                return { ...i, form: fillEmptyFields(i.form, back) };
+              }));
+              setMsg(`Merged the backs into the ${fronts.length} fronts by position.`);
+              pendingFront = null;
+              continue;
+            }
+            pendingFront = ready.length === r.cards.length ? ready : null;
             setMsg(r.note ?? null);
             continue;
           } catch (e) {
@@ -220,8 +254,6 @@ export default function ScanPage() {
             setMsg(`${e.message} Scanning it as a single card.`);
           }
         }
-        const { b64, preview } = await shrink(file);
-        patch(id, { preview });
         const r = await scan(b64, hint);
         patch(id, { state: "ready", form: formFrom(r.candidate), model: `${r.provider} · ${r.model}`, confidence: r.candidate.confidence });
       } catch (e) {
@@ -291,7 +323,7 @@ export default function ScanPage() {
         <input type="file" accept="image/*" multiple onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }} />
         <label className="flex items-center gap-2 text-zinc-700">
           <input type="checkbox" checked={sheet} onChange={(e) => setSheet(e.target.checked)} />
-          Sheet (multiple cards): split one photo of a page into separate cards
+          Sheet (multiple cards): fronts photo, then backs photo - pairs merge by position
         </label>
         {sheet && (
           <div className="flex items-center gap-2 text-zinc-700">

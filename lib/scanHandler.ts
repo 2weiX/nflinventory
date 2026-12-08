@@ -27,6 +27,10 @@ export type HarnessScan = (
   opts?: { hint?: string; mode?: "photo" | "split"; rows?: number; cols?: number; scanScale?: number },
 ) => Promise<SheetScanResult>;
 
+/** The harness whole-photo read can take longer than a split; leave headroom for
+ * the function to still answer a clean 503 instead of being killed mid-flight. */
+const HARNESS_SCAN_TIMEOUT_MS = 55_000;
+
 /** Calls the harness nfl-mcp scan_sheet tool. Throws on any transport failure. */
 export function harnessScanFromEnv(env: Env, f: typeof fetch = fetch): HarnessScan {
   return async (image, mediaType, opts) => {
@@ -54,7 +58,8 @@ export function harnessScanFromEnv(env: Env, f: typeof fetch = fetch): HarnessSc
       },
       body: JSON.stringify(body),
       cache: "no-store",
-      signal: AbortSignal.timeout(240_000),
+      // a clean 503 beats a function killed mid-flight (Hobby caps at 60 s)
+      signal: AbortSignal.timeout(HARNESS_SCAN_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`harness answered ${res.status}`);
     const text = await res.text();
