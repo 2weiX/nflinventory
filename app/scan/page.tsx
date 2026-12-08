@@ -86,11 +86,11 @@ async function scan(b64: string, hint: string) {
 class Unavailable extends Error {}
 
 /** Sheet mode: the shrunk photo goes up (the original can exceed Vercel's body cap); the server splits or falls back to the harness whole-photo read. */
-async function scanSheet(shrunk: { b64: string }, hint: string, rows: number, cols: number): Promise<SheetScanResult> {
+async function scanSheet(shrunk: { b64: string }, hint: string): Promise<SheetScanResult> {
   const res = await fetch("/api/scan", {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${await token()}` },
-    body: JSON.stringify({ image_b64: shrunk.b64, media_type: "image/jpeg", sheet: true, hint, rows, cols }),
+    body: JSON.stringify({ image_b64: shrunk.b64, media_type: "image/jpeg", sheet: true, hint }),
   });
   const json = await res.json().catch(() => ({}));
   if (json.unavailable) throw new Unavailable(json.error);
@@ -197,8 +197,6 @@ export default function ScanPage() {
   const [items, setItems] = useState<Item[]>([]);
   const [hint, setHint] = useState("");
   const [sheet, setSheet] = useState(false);
-  const [rows, setRows] = useState(3);
-  const [cols, setCols] = useState(2);
   const [msg, setMsg] = useState<string | null>(null);
   const next = useRef(1);
   const resolutions = useRef<Record<number, Resolution | null>>({});
@@ -219,7 +217,7 @@ export default function ScanPage() {
         patch(id, { preview });
         if (sheet) {
           try {
-            const r = await scanSheet({ b64 }, hint, rows, cols);
+            const r = await scanSheet({ b64 }, hint);
             // the whole-photo mode has no per-card crop: the sheet's own preview stands in
             // One review item per detected card, in place of the sheet's placeholder.
             const cards: Item[] = r.cards.map((c) => ({
@@ -260,7 +258,7 @@ export default function ScanPage() {
         patch(id, { state: "error", error: e instanceof Error ? e.message : "Scan failed." });
       }
     }
-  }, [hint, sheet, rows, cols, patch]);
+  }, [hint, sheet, patch]);
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -325,19 +323,6 @@ export default function ScanPage() {
           <input type="checkbox" checked={sheet} onChange={(e) => setSheet(e.target.checked)} />
           Sheet (multiple cards): fronts photo, then backs photo - pairs merge by position
         </label>
-        {sheet && (
-          <div className="flex items-center gap-2 text-zinc-700">
-            <span>Layout:</span>
-            <select aria-label="Rows" value={rows} onChange={(e) => setRows(Number(e.target.value))} className="rounded border border-zinc-300 px-1 py-0.5">
-              {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
-            <span>rows ×</span>
-            <select aria-label="Columns" value={cols} onChange={(e) => setCols(Number(e.target.value))} className="rounded border border-zinc-300 px-1 py-0.5">
-              {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
-            <span>columns</span>
-          </div>
-        )}
         <input value={hint} onChange={(e) => setHint(e.target.value)} placeholder="Optional hint for the reader, e.g. 2026 Topps Chrome"
           className="w-full max-w-md rounded border border-zinc-300 px-2 py-1 text-zinc-900" />
       </div>
