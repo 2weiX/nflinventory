@@ -2,7 +2,7 @@
 // and returns the candidate. It has no database handle beyond auth.getUser and never writes: saving
 // happens only when the review UI posts a confirmed card to the add-card path.
 
-import { base64Bytes, MEDIA_TYPES, ScanError, scanCard, type Env, type ScanResult } from "./cardScan.ts";
+import { base64Bytes, MEDIA_TYPES, ScanError, scanCard, type Env, type ScanResult, type CardCandidate } from "./cardScan.ts";
 import { splitSheet, type SplitResult } from "./sheetSplit.ts";
 
 export type ScanDeps = {
@@ -70,7 +70,31 @@ export function harnessScanFromEnv(env: Env, f: typeof fetch = fetch): HarnessSc
     const content = rpc?.result?.content?.[0]?.text
       ?? (typeof rpc?.result === "string" ? rpc.result : null);
     if (!content) throw new Error("the harness gave an unreadable answer");
-    return JSON.parse(content) as SheetScanResult;
+    const inner = JSON.parse(content) as {
+      provider?: string; model?: string; mode?: string; skipped?: number; note?: string;
+      cards?: Array<{ index: number; candidate?: unknown; error?: string; image_b64?: string; bbox?: number[] }>;
+    };
+    // the harness speaks its own card shape ({ index, candidate }) - translate
+    // to the app's { result: { candidate, provider, model } } here, at the seam
+    const cards: SheetCard[] = (inner.cards ?? []).map((c) => {
+      const base = {
+        index: c.index,
+        ...(c.bbox ? { bbox: c.bbox as [number, number, number, number] } : {}),
+        ...(c.image_b64 ? { image_b64: c.image_b64 } : {}),
+        media_type: mediaType,
+      };
+      if (c.error || !c.candidate) {
+        return { ...base, error: c.error ?? "the model did not return a readable answer for that card" };
+      }
+      const provider = (inner.provider ?? "cli") as ScanResult["provider"];
+      return { ...base, result: { candidate: c.candidate as CardCandidate, provider, model: inner.model ?? "harness" } };
+    });
+    return {
+      sheet: true,
+      cards,
+      skipped: inner.skipped ?? 0,
+      ...(inner.note ? { note: inner.note } : {}),
+    };
   };
 }
 
