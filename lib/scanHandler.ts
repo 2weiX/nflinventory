@@ -2,7 +2,7 @@
 // and returns the candidate. It has no database handle beyond auth.getUser and never writes: saving
 // happens only when the review UI posts a confirmed card to the add-card path.
 
-import { base64Bytes, MEDIA_TYPES, ScanError, scanCard, type ScanResult } from "./cardScan.ts";
+import { base64Bytes, MEDIA_TYPES, ScanError, scanCard, type Env, type ScanResult } from "./cardScan.ts";
 import { splitSheet, type SplitResult } from "./sheetSplit.ts";
 
 export type ScanDeps = {
@@ -10,6 +10,8 @@ export type ScanDeps = {
   fetch?: typeof fetch;
   /** Resolves a Supabase access token to a user id, or null. */
   getUser: (token: string) => Promise<string | null>;
+  /** S15d: scan the sheet on the harness (the crop cascade + the free CLI live there). */
+  harnessScan?: HarnessScan;
   now?: () => number;
   /** Sheet mode: the crop service and the single-card scan, injectable for tests. */
   splitSheet?: (image: Buffer, mediaType: string, opts?: { scanScale?: number; rows?: number; cols?: number }) => Promise<SplitResult>;
@@ -17,6 +19,54 @@ export type ScanDeps = {
 };
 
 export type ScanBody = { image_b64?: unknown; media_type?: unknown; hint?: unknown; sheet?: unknown; scan_scale?: unknown; rows?: unknown; cols?: unknown } | null;
+
+/** S15d: the harness scan (nfl-mcp scan_sheet). Returns the reply JSON verbatim. */
+export type HarnessScan = (
+  image: Buffer,
+  mediaType: string,
+  opts?: { hint?: string; rows?: number; cols?: number; scanScale?: number },
+) => Promise<SheetScanResult>;
+
+/** Calls the harness nfl-mcp scan_sheet tool. Throws on any transport failure. */
+export function harnessScanFromEnv(env: Env, f: typeof fetch = fetch): HarnessScan {
+  return async (image, mediaType, opts) => {
+    const url = env.HARNESS_SCAN_URL;
+    const token = env.NFL_MCP_TOKEN;
+    if (!url || !token) throw new Error("HARNESS_SCAN_URL or NFL_MCP_TOKEN is not set");
+    const body = {
+      jsonrpc: "2.0", id: 1, method: "tools/call",
+      params: { name: "scan_sheet", arguments: {
+        image_b64: image.toString("base64"),
+        media_type: mediaType,
+        ...(opts?.hint ? { hint: opts.hint } : {}),
+        ...(opts?.rows ? { rows: opts.rows } : {}),
+        ...(opts?.cols ? { cols: opts.cols } : {}),
+        ...(opts?.scanScale ? { scan_scale: opts.scanScale } : {}),
+      } },
+    };
+    const res = await f(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(body),
+      cache: "no-store",
+      signal: AbortSignal.timeout(240_000),
+    });
+    if (!res.ok) throw new Error(`harness answered ${res.status}`);
+    const text = await res.text();
+    const payload = text.trimStart().startsWith("{")
+      ? text
+      : text.split("\n").find((l) => l.startsWith("data:"))?.slice(5) ?? "";
+    const rpc = JSON.parse(payload);
+    const content = rpc?.result?.content?.[0]?.text
+      ?? (typeof rpc?.result === "string" ? rpc.result : null);
+    if (!content) throw new Error("the harness gave an unreadable answer");
+    return JSON.parse(content) as SheetScanResult;
+  };
+}
 
 /** One detected card of a sheet: its crop (for the preview) and either a result or a plain-word error. */
 export type SheetCard = {
@@ -86,7 +136,7 @@ export async function handleScan(
 }
 
 /** Sheet mode: split, then scan each crop through the single-card path. Still no database writes. */
-async function handleSheet(body: NonNullable<ScanBody>, deps: ScanDeps): Promise<{ status: number; json: ScanReply }> {
+export async function handleSheet(body: NonNullable<ScanBody>, deps: ScanDeps): Promise<{ status: number; json: ScanReply }> {
   const mediaType = String(body.media_type);
   const b64 = String(body.image_b64);
   if (!(MEDIA_TYPES as readonly string[]).includes(mediaType)) return { status: 400, json: { error: "Use a JPEG, PNG, WebP or GIF photo." } };
@@ -101,9 +151,31 @@ async function handleSheet(body: NonNullable<ScanBody>, deps: ScanDeps): Promise
     ...(cols ? { cols } : {}),
   });
   if (!split.ok) {
-    // Only a missing crop service falls back to scanning the photo as one card; a timeout or crash must not
-    // silently spend a model call on a whole sheet.
-    if (split.reason === "unavailable") return { status: 503, json: { error: split.message, unavailable: true } };
+    // The crop service on this server is missing (Vercel: no Python/OpenCV) and the
+    // harness scan is configured: run the sheet there (S15d - the real crop cascade
+    // plus the free CLI provider). A failed or timed-out split stays a hard error:
+    // a wedged split must not silently spend a model call on a whole sheet.
+    if (split.reason === "unavailable") {
+      const harness = deps.harnessScan
+        ?? (deps.env?.HARNESS_SCAN_URL && deps.env?.NFL_MCP_TOKEN
+          ? harnessScanFromEnv(deps.env, deps.fetch ?? fetch)
+          : null);
+      if (harness) {
+        try {
+          const out = await harness(Buffer.from(b64, "base64"), mediaType, {
+            hint: typeof body.hint === "string" ? body.hint : undefined,
+            ...(rows ? { rows } : {}),
+            ...(cols ? { cols } : {}),
+            ...(scale > 0 && scale <= 4 ? { scanScale: scale } : {}),
+          });
+          return { status: 200, json: out };
+        } catch {
+          // harness unreachable: the plain-word unavailable answer stands
+          return { status: 503, json: { error: split.message, unavailable: true } };
+        }
+      }
+      return { status: 503, json: { error: split.message, unavailable: true } };
+    }
     return { status: 502, json: { error: "The splitter failed - try again or scan the cards one by one." } };
   }
 

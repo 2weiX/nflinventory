@@ -1,0 +1,81 @@
+
+
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { handleSheet, harnessScanFromEnv, type HarnessScan, type ScanDeps } from "./scanHandler.ts";
+type Deps = ScanDeps;
+describe("S15d: the harness fallback", () => {
+  const baseBody = {
+    image_b64: Buffer.from("fake-jpeg").toString("base64"),
+    media_type: "image/jpeg",
+    hint: "2026 Topps Chrome",
+    rows: 3,
+    cols: 2,
+  };
+
+  function depsWith(harnessScan?: HarnessScan, env?: Record<string, string | undefined>): Deps {
+    return {
+      getUser: async () => "user-1",
+      harnessScan,
+      env,
+      splitSheet: async () => ({ ok: false, reason: "unavailable", message: "The crop service is not set up on this server, so the photo is scanned as a single card." }),
+    } as Deps;
+  }
+
+  it("falls back to the harness when the local crop service is missing", async () => {
+    const seen: unknown[] = [];
+    const harnessScan: HarnessScan = async (image, mediaType, opts) => {
+      seen.push([image.toString(), mediaType, opts]);
+      return {
+        sheet: true,
+        skipped: 0,
+        cards: [{
+          index: 1,
+          bbox: [0, 0, 10, 10],
+          image_b64: "abcd",
+          media_type: "image/jpeg",
+          result: { candidate: { player_names: "Fernando Mendoza", card_number: "151", year: 2026 }, provider: "cli", model: "claude-haiku-5-5" },
+        }],
+      };
+    };
+    const { status, json } = await handleSheet(baseBody, depsWith(harnessScan, {}));
+    assert.equal(status, 200);
+    assert.equal(json.sheet, true);
+    assert.equal(json.cards[0].result?.candidate.player_names, "Fernando Mendoza");
+    const passed = seen[0] as [string, string, Record<string, unknown>];
+    assert.equal(passed[2].hint, "2026 Topps Chrome");   // the hint travels for the checklist
+    assert.equal(passed[2].rows, 3);
+  });
+
+  it("still answers unavailable when no harness is configured", async () => {
+    const { status, json } = await handleSheet(baseBody, depsWith(undefined, {}));
+    assert.equal(status, 503);
+    assert.equal(json.unavailable, true);
+  });
+
+  it("still answers unavailable when the harness call fails", async () => {
+    const harnessScan: HarnessScan = async () => {
+      throw new Error("connection refused");
+    };
+    const { status, json } = await handleSheet(baseBody, depsWith(harnessScan, {}));
+    assert.equal(status, 503);
+    assert.equal(json.unavailable, true);
+  });
+
+  it("does not fall back on a failed or timed-out split", async () => {
+    let called = 0;
+    const harnessScan: HarnessScan = async () => { called++; return { sheet: true, skipped: 0, cards: [] }; };
+    const deps = { ...depsWith(harnessScan, {}), splitSheet: async () => ({ ok: false, reason: "timeout" as const, message: "too slow" }) };
+    const { status, json } = await handleSheet(baseBody, deps);
+    assert.equal(status, 502);
+    assert.equal(called, 0);
+    assert.match(json.error, /splitter failed/);
+  });
+
+  it("env-built fallback: no vars -> a plain not-set error", async () => {
+    const fn = harnessScanFromEnv({}, fetch);
+    let threw = "";
+    try { await fn(Buffer.from("x"), "image/jpeg"); } catch (e) { threw = (e as Error).message; }
+    assert.match(threw, /not set/);
+  });
+});
