@@ -57,7 +57,7 @@ test("splitSheet: venv missing and system python has no opencv -> unavailable, n
   const r = await splitSheet(SHEET, "image/jpeg", { root: "/repo", exists: () => false, exec });
   assert.ok(!r.ok);
   assert.equal(r.reason, "unavailable");
-  assert.match(r.message, /single card/);
+  assert.match(r.message, /crop service/);
   assert.equal(calls.length, 1);
   assert.equal(calls[0][0], "-c");
 });

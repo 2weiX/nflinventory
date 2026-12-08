@@ -163,9 +163,11 @@ export async function handleSheet(body: NonNullable<ScanBody>, deps: ScanDeps): 
     // plus the free CLI provider). A failed or timed-out split stays a hard error:
     // a wedged split must not silently spend a model call on a whole sheet.
     if (split.reason === "unavailable") {
+      // production has no deps.env: the real variables live in process.env
+      const env = deps.env ?? process.env;
       const harness = deps.harnessScan
-        ?? (deps.env?.HARNESS_SCAN_URL && deps.env?.NFL_MCP_TOKEN
-          ? harnessScanFromEnv(deps.env, deps.fetch ?? fetch)
+        ?? (env.HARNESS_SCAN_URL && env.NFL_MCP_TOKEN
+          ? harnessScanFromEnv(env, deps.fetch ?? fetch)
           : null);
       if (harness) {
         try {

@@ -84,4 +84,22 @@ describe("S15d: the harness fallback", () => {
     try { await fn(Buffer.from("x"), "image/jpeg"); } catch (e) { threw = (e as Error).message; }
     assert.match(threw, /not set/);
   });
+
+  it("fires the harness fallback from process.env when no deps.env is passed", async () => {
+    // production shape: the route injects no deps.env - the real variables live in process.env
+    const calls: unknown[] = [];
+    const harnessScan: HarnessScan = async (_image, _mediaType, opts) => {
+      calls.push(opts);
+      return { sheet: true, skipped: 0, cards: [{ index: 1, image_b64: "abcd", media_type: "image/jpeg", result: { candidate: { player_names: "Fernando Mendoza" }, provider: "cli", model: "m" } }] };
+    };
+    const saved = process.env.HARNESS_SCAN_URL;
+    process.env.HARNESS_SCAN_URL = "https://harness.example/mcp";
+    try {
+      const { status } = await handleSheet(baseBody, depsWith(harnessScan, undefined));
+      assert.equal(status, 200);
+      assert.equal(calls.length, 1);
+    } finally {
+      if (saved === undefined) delete process.env.HARNESS_SCAN_URL; else process.env.HARNESS_SCAN_URL = saved;
+    }
+  });
 });

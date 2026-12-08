@@ -46,7 +46,7 @@ export const DEFAULT_ROWS = 3;
 export const DEFAULT_COLS = 2;
 
 const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
-const UNAVAILABLE = "The crop service is not set up on this server, so the photo is scanned as a single card.";
+const UNAVAILABLE = "The crop service is not set up on this server.";
 
 type Record_ = { bbox: [number, number, number, number]; long_px: number; refined?: boolean; size_ok?: boolean };
 
