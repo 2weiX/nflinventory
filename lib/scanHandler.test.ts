@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { handleSheet, harnessScanFromEnv, type HarnessScan, type ScanDeps } from "./scanHandler.ts";
+import { handleSheet, harnessScanFromEnv, type HarnessScan, type ScanDeps, type ScanReply, type SheetScanResult } from "./scanHandler.ts";
 type Deps = ScanDeps;
 describe("S15d: the harness fallback", () => {
   const baseBody = {
@@ -40,8 +40,10 @@ describe("S15d: the harness fallback", () => {
     };
     const { status, json } = await handleSheet(baseBody, depsWith(harnessScan, {}));
     assert.equal(status, 200);
-    assert.equal(json.sheet, true);
-    assert.equal(json.cards[0].result?.candidate.player_names, "Fernando Mendoza");
+    const sheet = json as SheetScanResult;
+    assert.equal(sheet.sheet, true);
+    const first = sheet.cards[0] as Extract<SheetScanResult["cards"][number], { result: unknown }>;
+    assert.equal(first.result?.candidate.player_names, "Fernando Mendoza");
     const passed = seen[0] as [string, string, Record<string, unknown>];
     assert.equal(passed[2].hint, "2026 Topps Chrome");   // the hint travels for the checklist
     assert.equal(passed[2].rows, 3);
@@ -50,7 +52,7 @@ describe("S15d: the harness fallback", () => {
   it("still answers unavailable when no harness is configured", async () => {
     const { status, json } = await handleSheet(baseBody, depsWith(undefined, {}));
     assert.equal(status, 503);
-    assert.equal(json.unavailable, true);
+    assert.equal((json as { unavailable?: true }).unavailable, true);
   });
 
   it("still answers unavailable when the harness call fails", async () => {
@@ -59,17 +61,20 @@ describe("S15d: the harness fallback", () => {
     };
     const { status, json } = await handleSheet(baseBody, depsWith(harnessScan, {}));
     assert.equal(status, 503);
-    assert.equal(json.unavailable, true);
+    assert.equal((json as { unavailable?: true }).unavailable, true);
   });
 
   it("does not fall back on a failed or timed-out split", async () => {
     let called = 0;
     const harnessScan: HarnessScan = async () => { called++; return { sheet: true, skipped: 0, cards: [] }; };
-    const deps = { ...depsWith(harnessScan, {}), splitSheet: async () => ({ ok: false, reason: "timeout" as const, message: "too slow" }) };
+    const deps: ScanDeps = {
+      ...depsWith(harnessScan, {}),
+      splitSheet: (async () => ({ ok: false, reason: "timeout", message: "too slow" })) as ScanDeps["splitSheet"],
+    };
     const { status, json } = await handleSheet(baseBody, deps);
     assert.equal(status, 502);
     assert.equal(called, 0);
-    assert.match(json.error, /splitter failed/);
+    assert.match((json as { error: string }).error, /splitter failed/);
   });
 
   it("env-built fallback: no vars -> a plain not-set error", async () => {

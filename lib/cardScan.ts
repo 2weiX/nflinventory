@@ -290,7 +290,7 @@ export async function scanWith(call: Call, input: ScanInput): Promise<CardCandid
   }
 }
 
-type Env = Record<string, string | undefined>;
+export type Env = Record<string, string | undefined>;
 
 export function resolveProvider(env: Env = process.env): { provider: Provider; model: string; apiKey: string } {
   const provider = (env.SCAN_PROVIDER?.trim() || "anthropic") as Provider;
