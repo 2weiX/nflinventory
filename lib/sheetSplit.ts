@@ -3,7 +3,6 @@
 // When that Python is missing the result is a plain "unavailable" state and the caller scans the photo as one card.
 
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { defaultExec, type ExecFn } from "./cardScan.ts";
@@ -28,10 +27,15 @@ export type SplitResult =
 export type SplitOptions = {
   exec?: ExecFn;
   root?: string;
-  exists?: (p: string) => boolean;
   timeoutMs?: number;
   /** Spawn environment override; tests inject CROPSHEET_PYTHON here. */
   env?: Record<string, string | undefined>;
+  /** Interpreter-existence probe; the tests inject it. The default trusts the
+   * env and never touches the filesystem: Turbopack's tracer treats a dynamic
+   * path into exists/stat as whole-project tracing and fails the build. A
+   * missing interpreter surfaces as an ENOENT from the spawn below, which maps
+   * to the same unavailable answer as a failed cv2 probe. */
+  exists?: (p: string) => boolean;
   scanScale?: number;
   /** Sheet grid, validated ints 1..4 by the caller; default 3 rows x 2 columns. */
   rows?: number;
@@ -49,7 +53,6 @@ type Record_ = { bbox: [number, number, number, number]; long_px: number; refine
 export async function splitSheet(image: Buffer, mediaType: string, opts: SplitOptions = {}): Promise<SplitResult> {
   const exec = opts.exec ?? defaultExec;
   const root = opts.root ?? process.cwd();
-  const exists = opts.exists ?? existsSync;
   const timeout = opts.timeoutMs ?? SPLIT_TIMEOUT_MS;
   const dir = path.join(root, "tools", "cropsheet");
   // Python resolution NEVER names the venv path in code: Turbopack's file tracer
@@ -61,6 +64,13 @@ export async function splitSheet(image: Buffer, mediaType: string, opts: SplitOp
 
   const run = (file: string, args: string[], t: number) => exec(file, args, { timeout: t, env: { ...process.env, ...opts.env }, cwd: dir, maxBuffer: 16 * 1024 * 1024 });
 
+  const exists = opts.exists ?? ((): boolean => {
+    // The default never touches the filesystem: Turbopack's tracer treats a
+    // dynamic path into exists/stat as whole-project tracing and fails the
+    // build. A missing interpreter surfaces as an ENOENT from the spawn below,
+    // which maps to the same unavailable answer as a failed cv2 probe.
+    return true;
+  });
   let python = (opts.env ?? process.env).CROPSHEET_PYTHON ?? "";
   if (!python || !exists(python)) {
     // No env-configured interpreter: system python3 only counts if it has opencv.
@@ -87,6 +97,10 @@ export async function splitSheet(image: Buffer, mediaType: string, opts: SplitOp
       const err = e as { killed?: boolean; code?: unknown };
       if (err.killed || err.code === "ETIMEDOUT") {
         return { ok: false, reason: "timeout", message: "Splitting the sheet took too long. Try a smaller photo or scan the cards one by one." };
+      }
+      if (err.code === "ENOENT") {
+        // the configured interpreter does not exist: same as no crop service
+        return { ok: false, reason: "unavailable", message: UNAVAILABLE };
       }
       return { ok: false, reason: "failed", message: "Could not split that sheet. Scan the cards one by one." };
     }
