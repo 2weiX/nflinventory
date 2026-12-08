@@ -200,9 +200,14 @@ export default function ScanPage() {
         if (sheet) {
           try {
             const r = await scanSheet(file, hint, rows, cols);
+            // the whole-photo mode has no per-card crop: the sheet's own preview stands in
+            const sheetPreview = await shrink(file).then((p) => p.preview);
             // One review item per detected card, in place of the sheet's placeholder.
             const cards: Item[] = r.cards.map((c) => ({
-              id: next.current++, name: `Card ${c.index} · ${name}`, preview: `data:${c.media_type};base64,${c.image_b64}`, reviewed: false,
+              id: next.current++,
+              name: `Card ${c.index} · ${name}`,
+              preview: c.image_b64 ? `data:${c.media_type};base64,${c.image_b64}` : sheetPreview,
+              reviewed: false,
               ...("result" in c
                 ? { state: "ready" as const, form: formFrom(c.result.candidate), model: `${c.result.provider} · ${c.result.model}`, confidence: c.result.candidate.confidence }
                 : { state: "error" as const, form: blank, error: c.error }),

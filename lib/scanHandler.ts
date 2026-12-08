@@ -24,7 +24,7 @@ export type ScanBody = { image_b64?: unknown; media_type?: unknown; hint?: unkno
 export type HarnessScan = (
   image: Buffer,
   mediaType: string,
-  opts?: { hint?: string; rows?: number; cols?: number; scanScale?: number },
+  opts?: { hint?: string; mode?: "photo" | "split"; rows?: number; cols?: number; scanScale?: number },
 ) => Promise<SheetScanResult>;
 
 /** Calls the harness nfl-mcp scan_sheet tool. Throws on any transport failure. */
@@ -39,6 +39,7 @@ export function harnessScanFromEnv(env: Env, f: typeof fetch = fetch): HarnessSc
         image_b64: image.toString("base64"),
         media_type: mediaType,
         ...(opts?.hint ? { hint: opts.hint } : {}),
+        ...(opts?.mode ? { mode: opts.mode } : {}),
         ...(opts?.rows ? { rows: opts.rows } : {}),
         ...(opts?.cols ? { cols: opts.cols } : {}),
         ...(opts?.scanScale ? { scan_scale: opts.scanScale } : {}),
@@ -71,9 +72,10 @@ export function harnessScanFromEnv(env: Env, f: typeof fetch = fetch): HarnessSc
 /** One detected card of a sheet: its crop (for the preview) and either a result or a plain-word error. */
 export type SheetCard = {
   index: number;
-  bbox: [number, number, number, number];
-  image_b64: string;
-  media_type: "image/jpeg";
+  bbox?: [number, number, number, number];
+  /** The band's crop; the whole-photo mode has none. */
+  image_b64?: string;
+  media_type: string;
 } & ({ result: ScanResult } | { error: string; no_card?: true });
 export type SheetScanResult = { sheet: true; cards: SheetCard[]; skipped: number; note?: string };
 export type ScanReply = ScanResult | SheetScanResult | { error: string; unavailable?: true };
@@ -162,11 +164,11 @@ export async function handleSheet(body: NonNullable<ScanBody>, deps: ScanDeps): 
           : null);
       if (harness) {
         try {
+          // mode photo: the whole image in one model call, every card reported -
+          // no grid input (the owner ruling: auto-recognize, not ask)
           const out = await harness(Buffer.from(b64, "base64"), mediaType, {
             hint: typeof body.hint === "string" ? body.hint : undefined,
-            ...(rows ? { rows } : {}),
-            ...(cols ? { cols } : {}),
-            ...(scale > 0 && scale <= 4 ? { scanScale: scale } : {}),
+            mode: "photo",
           });
           return { status: 200, json: out };
         } catch {
@@ -202,7 +204,8 @@ export async function handleSheet(body: NonNullable<ScanBody>, deps: ScanDeps): 
       const slot = todo[i];
       const base = cards[slot];
       try {
-        cards[slot] = { ...base, result: await scan({ imageB64: base.image_b64, mediaType: base.media_type, hint: typeof body.hint === "string" ? body.hint : undefined }, deps.env ?? process.env, deps.fetch ?? fetch) };
+        // the worker only runs the split path's bands, which always carry a crop
+        cards[slot] = { ...base, result: await scan({ imageB64: base.image_b64!, mediaType: base.media_type, hint: typeof body.hint === "string" ? body.hint : undefined }, deps.env ?? process.env, deps.fetch ?? fetch) };
       } catch (e) {
         cards[slot] = { ...base, error: e instanceof ScanError ? e.message : "Scan failed. Try again." };
       }
