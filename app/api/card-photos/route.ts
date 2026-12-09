@@ -44,7 +44,7 @@ export async function POST(req: Request) {
     return Response.json({ error: "Send cardId, side and image_b64." }, { status: 400 });
   }
   try {
-    await store(process.env)(data.user.id, cardId, side, body.image_b64);
+    await store(process.env)({ user: data.user.id, card_id: cardId, side, image_b64: body.image_b64 });
     return Response.json({ ok: true });
   } catch (e) {
     // the card is already saved - a photo-store failure must not fail the request chain
