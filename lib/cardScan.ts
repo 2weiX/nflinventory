@@ -25,6 +25,8 @@ export type CardCandidate = {
   parallel?: string | null;
   serial_to?: number | null;    // the /N of a numbered parallel, e.g. 225 for /225
   serial_number?: number | null; // this copy's number, e.g. 5 for 05/25
+  color?: string | null;        // the plain colour of the parallel: teal, red, orange
+  insert_name?: string | null;  // the insert family: Ball of Duty, Destiny, Class Icons
   is_rookie?: boolean | null;
   is_auto?: boolean | null;
   is_patch?: boolean | null;
@@ -106,6 +108,8 @@ export function parseCandidate(text: string): CardCandidate {
     })(),
     serial_to: serialTo,
     serial_number: serialNumber,
+    color: str(o.color),
+    insert_name: str(o.insert_name),
     is_rookie: bool(o.is_rookie),
     is_auto: bool(o.is_auto),
     is_patch: bool(o.is_patch),

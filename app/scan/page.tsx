@@ -7,10 +7,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import type { CacheRow, Resolution } from "@/lib/entry";
+import { setKey, type CacheRow, type Resolution } from "@/lib/entry";
 import type { CardCandidate } from "@/lib/cardScan";
 import type { SheetScanResult } from "@/lib/scanHandler";
-import { canConfirm, lookupKeys, resolveForm, unverifiedCard, type ReviewForm } from "@/lib/scanReview";
+import { canConfirm, lookupKeys, resolveForm, setVariants, unverifiedCard, type ReviewForm } from "@/lib/scanReview";
 
 const MAX_EDGE = 1600;
 const MAX_B64 = 4 * 1024 * 1024; // stay under the 5 MB provider cap and Vercel's body limit
@@ -30,10 +30,11 @@ type Item = {
   pick?: string; // cache id chosen among several variants
 };
 
-const blank: ReviewForm = { year: "", brand: "", set_name: "", subset: "", player_names: "", card_number: "", parallel: "", serial_to: "", serial_number: "", is_rookie: false, is_auto: false, is_patch: false };
+const blank: ReviewForm = { year: "", brand: "", set_name: "", subset: "", player_names: "", card_number: "", parallel: "", serial_to: "", serial_number: "", color: "", insert_name: "", is_rookie: false, is_auto: false, is_patch: false };
 const formFrom = (c: CardCandidate): ReviewForm => ({
   year: c.year ? String(c.year) : "", brand: c.brand ?? "", set_name: c.set_name ?? "", subset: c.subset ?? "", player_names: c.player_names ?? "",
   card_number: c.card_number ?? "", parallel: c.parallel ?? "",
+  color: c.color ?? "", insert_name: c.insert_name ?? "",
   serial_to: c.serial_to != null ? String(c.serial_to) : "", serial_number: c.serial_number != null ? String(c.serial_number) : "",
   is_rookie: !!c.is_rookie, is_auto: !!c.is_auto, is_patch: !!c.is_patch,
 });
@@ -48,6 +49,8 @@ function fillEmptyFields(front: ReviewForm, back: ReviewForm): ReviewForm {
     player_names: front.player_names || back.player_names,
     card_number: front.card_number || back.card_number,
     parallel: front.parallel || back.parallel,
+    color: front.color || back.color,
+    insert_name: front.insert_name || back.insert_name,
     serial_to: front.serial_to || back.serial_to,
     serial_number: front.serial_number || back.serial_number,
     is_rookie: front.is_rookie || back.is_rookie,
@@ -104,6 +107,18 @@ async function scanSheet(shrunk: { b64: string }, hint: string): Promise<SheetSc
   return json as SheetScanResult;
 }
 
+/** The number lives on the back and phone fronts rarely show it: when the set and
+ * the player point at exactly one checklist card, the number is a lookup, not a guess. */
+async function guessNumber(f: ReviewForm): Promise<string | null> {
+  if (f.card_number.trim() || !f.player_names.trim()) return null;
+  const setKeys = setVariants(f).map(setKey).filter(Boolean);
+  if (!setKeys.length) return null;
+  const name = f.player_names.split(" / ")[0].trim();
+  const { data } = await supabase.from("checklist_cache").select("card_no")
+    .in("set_key", setKeys).ilike("player_names", `%${name}%`).limit(2);
+  return data?.length === 1 ? (data[0] as { card_no: string }).card_no : null;
+}
+
 async function loadCache(f: ReviewForm): Promise<CacheRow[]> {
   const { setKeys, cardKeys } = lookupKeys(f);
   if (!setKeys.length || !cardKeys.length) return [];
@@ -114,7 +129,7 @@ async function loadCache(f: ReviewForm): Promise<CacheRow[]> {
 const FIELDS: { key: keyof ReviewForm; label: string }[] = [
   { key: "year", label: "Year" }, { key: "brand", label: "Brand" }, { key: "set_name", label: "Set" }, { key: "subset", label: "Subset" },
   { key: "player_names", label: "Player" }, { key: "card_number", label: "Card #" }, { key: "parallel", label: "Parallel" },
-  { key: "serial_number", label: "Copy #" }, { key: "serial_to", label: "Numbered /N" },
+  { key: "color", label: "Color" }, { key: "serial_number", label: "Copy #" }, { key: "serial_to", label: "Numbered /N" },
 ];
 const FLAGS: { key: "is_rookie" | "is_auto" | "is_patch"; label: string }[] = [
   { key: "is_rookie", label: "Rookie" }, { key: "is_auto", label: "Auto" }, { key: "is_patch", label: "Patch" },
@@ -130,7 +145,13 @@ function Row({ item, onChange, onConfirm, onResolve }: { item: Item; onChange: (
     if (item.state !== "ready") return;
     let live = true;
     const t = setTimeout(async () => {
-      const r = resolveForm(f, await loadCache(f));
+      let form = f;
+      const guessed = await guessNumber(f);
+      if (guessed) {
+        form = { ...f, card_number: guessed };
+        onChange({ form });
+      }
+      const r = resolveForm(form, await loadCache(form));
       if (live) { setRes(r); onResolve(r); }
     }, 400);
     return () => { live = false; clearTimeout(t); };
@@ -305,6 +326,8 @@ export default function ScanPage() {
         is_rookie: f.is_rookie, is_auto: f.is_auto, is_patch: f.is_patch,
         ...(f.serial_to.trim() ? { serial_to: Number(f.serial_to) } : {}),
         ...(f.serial_number.trim() ? { serial_number: Number(f.serial_number) } : {}),
+        ...(f.color.trim() ? { color: f.color.trim() } : {}),
+        ...(f.insert_name.trim() ? { insert_name: f.insert_name.trim() } : {}),
       } }] }),
     });
     const json = await r.json().catch(() => ({}));

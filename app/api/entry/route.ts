@@ -28,8 +28,10 @@ function scanFlags(v: unknown): ScanFlags {
     const n = o[k];
     return (typeof n === "number" && Number.isInteger(n) && n >= 0) || (typeof n === "string" && /^\d+$/.test(n)) ? Number(n) : undefined;
   };
+  const txt = (k: string) => (typeof o[k] === "string" && o[k].trim() ? o[k].trim() : undefined);
   return { is_rookie: pick("is_rookie"), is_auto: pick("is_auto"), is_patch: pick("is_patch"),
-           serial_to: int("serial_to"), serial_number: int("serial_number") };
+           serial_to: int("serial_to"), serial_number: int("serial_number"),
+           color: txt("color"), insert_name: txt("insert_name") };
 }
 
 const isRow = (r: unknown): r is EntryRow =>
