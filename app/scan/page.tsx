@@ -26,6 +26,8 @@ type Item = {
   model?: string;
   confidence?: number | null;
   form: ReviewForm;
+  /** the reader's original candidate, kept so a confirmed save can report the correction */
+  candidate?: CardCandidate;
   reviewed: boolean;
   pick?: string; // cache id chosen among several variants
 };
@@ -262,7 +264,7 @@ export default function ScanPage() {
               preview: c.image_b64 ? `data:${c.media_type};base64,${c.image_b64}` : preview,
               reviewed: false,
               ...("result" in c
-                ? { state: "ready" as const, form: formFrom(c.result.candidate), model: `${c.result.provider} · ${c.result.model}`, confidence: c.result.candidate.confidence }
+                ? { state: "ready" as const, form: formFrom(c.result.candidate), candidate: c.result.candidate, model: `${c.result.provider} · ${c.result.model}`, confidence: c.result.candidate.confidence }
                 : { state: "error" as const, form: blank, error: c.error }),
             }));
             setItems((cur) => cur.flatMap((i) => (i.id === id ? cards : [i])));
@@ -293,12 +295,33 @@ export default function ScanPage() {
           }
         }
         const r = await scan(b64, hint);
-        patch(id, { state: "ready", form: formFrom(r.candidate), model: `${r.provider} · ${r.model}`, confidence: r.candidate.confidence });
+        patch(id, { state: "ready", form: formFrom(r.candidate), candidate: r.candidate, model: `${r.provider} · ${r.model}`, confidence: r.candidate.confidence });
       } catch (e) {
         patch(id, { state: "error", error: e instanceof Error ? e.message : "Scan failed." });
       }
     }
   }, [hint, sheet, patch]);
+
+  // The owner's edit is the training signal: what the reader said vs what he kept.
+  // Best effort - a failed report never blocks the save.
+  async function reportCorrection(item: Item) {
+    const original = item.candidate;
+    if (!original) return;
+    const f = item.form;
+    const corrected = {
+      year: f.year || null, brand: f.brand || null, set_name: f.set_name || null, subset: f.subset || null,
+      player_names: f.player_names || null, card_number: f.card_number || null, parallel: f.parallel || null,
+      color: f.color || null, insert_name: f.insert_name || null,
+      serial_to: f.serial_to || null, serial_number: f.serial_number || null,
+      is_rookie: f.is_rookie, is_auto: f.is_auto, is_patch: f.is_patch,
+    };
+    try {
+      await fetch("/api/scan-feedback", {
+        method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${await token()}` },
+        body: JSON.stringify({ original, corrected, hint }),
+      });
+    } catch { /* best effort */ }
+  }
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -312,6 +335,7 @@ export default function ScanPage() {
   // Saves one confirmed card. Verified cards go through the S17 add-card endpoint; free-text ones are inserted as unverified.
   async function save(item: Item, res: Resolution | null) {
     const f = item.form;
+    void reportCorrection(item);
     if (res?.kind === "unverified" || res === null) {
       const { error } = await supabase.from("cards").insert(unverifiedCard(f));
       if (error) throw new Error(error.message);

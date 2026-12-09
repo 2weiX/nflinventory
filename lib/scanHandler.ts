@@ -12,6 +12,8 @@ export type ScanDeps = {
   getUser: (token: string) => Promise<string | null>;
   /** S15d: scan the sheet on the harness (the crop cascade + the free CLI live there). */
   harnessScan?: HarnessScan;
+  /** S15d: report the owner's correction back to the harness after a save. */
+  harnessFeedback?: HarnessFeedback;
   now?: () => number;
   /** Sheet mode: the crop service and the single-card scan, injectable for tests. */
   splitSheet?: (image: Buffer, mediaType: string, opts?: { scanScale?: number; rows?: number; cols?: number }) => Promise<SplitResult>;
@@ -21,6 +23,34 @@ export type ScanDeps = {
 export type ScanBody = { image_b64?: unknown; media_type?: unknown; hint?: unknown; sheet?: unknown; scan_scale?: unknown; rows?: unknown; cols?: unknown } | null;
 
 /** S15d: the harness scan (nfl-mcp scan_sheet). Returns the reply JSON verbatim. */
+export type HarnessFeedback = (
+  original: unknown,
+  corrected: unknown,
+  hint?: string,
+) => Promise<void>;
+
+/** Fire-and-forget the owner's correction to the harness scan_feedback tool. Best effort:
+ * a failure is logged, never thrown - saving the card must not depend on training data. */
+export function harnessFeedbackFromEnv(env: Env, f: typeof fetch = fetch): HarnessFeedback {
+  return async (original, corrected, hint) => {
+    const url = env.HARNESS_SCAN_URL;
+    const token = env.NFL_MCP_TOKEN;
+    if (!url || !token) throw new Error("HARNESS_SCAN_URL or NFL_MCP_TOKEN is not set");
+    const body = {
+      jsonrpc: "2.0", id: 1, method: "tools/call",
+      params: { name: "scan_feedback", arguments: { original, corrected, ...(hint ? { hint } : {}) } },
+    };
+    const res = await f(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) throw new Error(`harness answered ${res.status}`);
+  };
+}
+
 export type HarnessScan = (
   image: Buffer,
   mediaType: string,
@@ -96,6 +126,23 @@ export function harnessScanFromEnv(env: Env, f: typeof fetch = fetch): HarnessSc
       ...(inner.note ? { note: inner.note } : {}),
     };
   };
+}
+
+/** The correction report: never throws - training data must not fail the save. */
+export async function handleFeedback(body: unknown, deps: Omit<ScanDeps, "getUser"> = {}): Promise<Response> {
+  try {
+    const o = (body && typeof body === "object" ? body : {}) as { original?: unknown; corrected?: unknown; hint?: unknown };
+    if (!o.corrected || typeof o.corrected !== "object") return Response.json({ error: "Send corrected." }, { status: 400 });
+    const env = deps.env ?? process.env;
+    const fb = deps.harnessFeedback
+      ?? (env.HARNESS_SCAN_URL && env.NFL_MCP_TOKEN ? harnessFeedbackFromEnv(env, deps.fetch ?? fetch) : null);
+    if (!fb) return Response.json({ error: "Feedback is not configured." }, { status: 503 });
+    await fb(o.original ?? {}, o.corrected, typeof o.hint === "string" ? o.hint : undefined);
+    return Response.json({ ok: true });
+  } catch (e) {
+    console.error("scan feedback failed:", e);
+    return Response.json({ ok: false }, { status: 202 }); // the save already succeeded
+  }
 }
 
 /** One detected card of a sheet: its crop (for the preview) and either a result or a plain-word error. */
