@@ -78,6 +78,21 @@ function fillEmptyFields(front: ReviewForm, back: ReviewForm): ReviewForm {
   };
 }
 
+/** Cuts card i (1-based, reading order = row-major) out of an n-card sheet photo.
+ * The model reads row by row, so a simple grid matches the indices. */
+async function cropCard(file: File, i: number, n: number): Promise<string> {
+  const bmp = await createImageBitmap(file).catch(() => null);
+  if (!bmp) return "";
+  const cols = n > 1 ? 2 : 1;
+  const rows = Math.ceil(n / cols);
+  const row = Math.floor((i - 1) / cols), col = (i - 1) % cols;
+  const w = Math.floor(bmp.width / cols), h = Math.floor(bmp.height / rows);
+  const canvas = document.createElement("canvas");
+  canvas.width = w; canvas.height = h;
+  canvas.getContext("2d")!.drawImage(bmp, col * w, row * h, w, h, 0, 0, w, h);
+  return canvas.toDataURL("image/jpeg", 0.8);
+}
+
 async function token() {
   const { data } = await supabase.auth.getSession();
   return data.session?.access_token ?? "";
@@ -281,18 +296,19 @@ export default function ScanPage() {
         if (sheet) {
           try {
             const r = await scanSheet({ b64 }, hint);
-            // the whole-photo mode has no per-card crop: the sheet's own preview stands in
+            // the whole-photo mode has no server-side crop: cut this card out of
+            // the sheet by its reading-order index, front and back alike
             // One review item per detected card, in place of the sheet's placeholder.
-            const cards: Item[] = r.cards.map((c) => ({
+            const cards: Item[] = await Promise.all(r.cards.map(async (c) => ({
               id: next.current++,
               index: c.index,
               name: `Card ${c.index} · ${name}`,
-              preview: c.image_b64 ? `data:${c.media_type};base64,${c.image_b64}` : preview,
+              preview: c.image_b64 ? `data:${c.media_type};base64,${c.image_b64}` : await cropCard(file, c.index, r.cards.length),
               reviewed: false,
               ...("result" in c
                 ? { state: "ready" as const, form: formFrom(c.result.candidate), candidate: c.result.candidate, model: `${c.result.provider} · ${c.result.model}`, confidence: c.result.candidate.confidence }
                 : { state: "error" as const, form: blank, error: c.error }),
-            }));
+            })));
             setItems((cur) => cur.flatMap((i) => (i.id === id ? cards : [i])));
             const ready = cards.filter((c) => c.state === "ready");
             const fronts = pendingFronts.current;
