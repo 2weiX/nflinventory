@@ -82,6 +82,8 @@ export function parseCandidate(text: string): CardCandidate {
   const year = typeof o.year === "number" ? o.year : typeof o.year === "string" && /^\d{4}$/.test(o.year.trim()) ? Number(o.year) : null;
   const cn = typeof o.card_number === "number" ? String(o.card_number) : str(o.card_number);
   const conf = typeof o.confidence === "number" && o.confidence >= 0 && o.confidence <= 1 ? o.confidence : null;
+  let serialTo: number | null = typeof o.serial_to === "number" && o.serial_to > 0 ? Math.trunc(o.serial_to) : null;
+  const serialNumber = typeof o.serial_number === "number" && o.serial_number >= 0 ? Math.trunc(o.serial_number) : null;
   return {
     year: year && year >= 1900 && year <= 2100 ? Math.trunc(year) : null,
     brand: str(o.brand),
@@ -89,9 +91,18 @@ export function parseCandidate(text: string): CardCandidate {
     subset: str(o.subset),
     player_names: Array.isArray(o.player_names) ? str(o.player_names.filter((p: unknown) => typeof p === "string").join(" / ")) : str(o.player_names),
     card_number: cn,
-    parallel: str(o.parallel),
-    serial_to: typeof o.serial_to === "number" && o.serial_to > 0 ? Math.trunc(o.serial_to) : null,
-    serial_number: typeof o.serial_number === "number" && o.serial_number >= 0 ? Math.trunc(o.serial_number) : null,
+    parallel: (() => {
+      // a fraction in parallel is a misfiled serial: lift it into serial_to
+      let p = str(o.parallel);
+      if (p) {
+        const m = p.match(/\s*\/\s*(\d+)\s*$/);
+        if (m && serialTo === null) serialTo = Number(m[1]);
+        p = p.replace(/\s*\/\s*\d+\s*$/, "").trim() || null;
+      }
+      return p;
+    })(),
+    serial_to: serialTo,
+    serial_number: serialNumber,
     is_rookie: bool(o.is_rookie),
     is_auto: bool(o.is_auto),
     is_patch: bool(o.is_patch),
