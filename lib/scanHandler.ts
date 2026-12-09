@@ -97,9 +97,13 @@ export function harnessScanFromEnv(env: Env, f: typeof fetch = fetch): HarnessSc
       ? text
       : text.split("\n").find((l) => l.startsWith("data:"))?.slice(5) ?? "";
     const rpc = JSON.parse(payload);
+    // an MCP error envelope carries the cause: read it, never parse it as JSON
+    if (rpc?.error) throw new Error(String(rpc.error?.message ?? "the harness reported an error"));
+    const isError = rpc?.result?.isError === true;
     const content = rpc?.result?.content?.[0]?.text
       ?? (typeof rpc?.result === "string" ? rpc.result : null);
     if (!content) throw new Error("the harness gave an unreadable answer");
+    if (isError) throw new Error(content.trim());
     const inner = JSON.parse(content) as {
       provider?: string; model?: string; mode?: string; skipped?: number; note?: string;
       cards?: Array<{ index: number; candidate?: unknown; error?: string; image_b64?: string; bbox?: number[] }>;
@@ -250,10 +254,11 @@ export async function handleSheet(body: NonNullable<ScanBody>, deps: ScanDeps): 
           });
           return { status: 200, json: out };
         } catch (e) {
-          // harness unreachable: the plain-word unavailable answer stands, with
-          // the cause named - a silent swallow cost an hour of guessing
+          // harness unreachable: the cause is named, WITHOUT the unavailable flag -
+          // the client must not answer a harness outage by scanning the whole
+          // sheet as one card; only the not-configured case keeps that fallback
           console.error("harness scan failed:", e);
-          return { status: 503, json: { error: `The harness reader failed: ${e instanceof Error ? e.message : String(e)}`, unavailable: true } };
+          return { status: 502, json: { error: `The harness reader failed: ${e instanceof Error ? e.message : String(e)}` } };
         }
       }
       return { status: 503, json: { error: split.message, unavailable: true } };

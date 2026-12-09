@@ -149,6 +149,7 @@ function Row({ item, onChange, onConfirm, onResolve }: { item: Item; onChange: (
   // Re-check the checklist whenever an identifying field changes (debounced).
   useEffect(() => {
     if (item.state !== "ready") return;
+    setRes(null); // the previous lookup answers the OLD fields - it is void now
     let live = true;
     const t = setTimeout(async () => {
       let form = f;
@@ -284,14 +285,21 @@ export default function ScanPage() {
                   const at = fronts.findIndex((f) => f.id === i.id);
                   if (at < 0 || at >= ready.length) return i;
                   const back = ready[at] as Item;
-                  return { ...i, form: fillEmptyFields(i.form, back.form), preview2: back.preview };
+                  // the fields changed: the old tick and the old checklist pick are void
+                  resolutions.current[i.id] = null;
+                  return { ...i, form: fillEmptyFields(i.form, back.form), preview2: back.preview, reviewed: false };
                 }));
               setMsg(`Merged the backs into the ${fronts.length} fronts by position.`);
               pendingFronts.current = [];
               continue;
             }
+            if (fronts.length > 0) {
+              // a mismatch is not a merge: keep the fronts pending and say so
+              setMsg(`Not merged: ${fronts.length} fronts pending, this photo read ${ready.length} usable of ${r.cards.length} cards. Fix the fronts or drop the backs again.`);
+              continue;
+            }
             pendingFronts.current = ready.length === r.cards.length ? ready : [];
-            setMsg(r.note ?? null);
+            setMsg(r.note ?? `Read ${ready.length} card(s). Drop the backs photo to merge.`);
             continue;
           } catch (e) {
             if (!(e instanceof Unavailable)) throw e;

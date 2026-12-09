@@ -56,13 +56,14 @@ describe("S15d: the harness fallback", () => {
     assert.equal((json as { unavailable?: true }).unavailable, true);
   });
 
-  it("still answers unavailable when the harness call fails", async () => {
+  it("answers a harness failure as a plain 502 - no single-card fallback", async () => {
     const harnessScan: HarnessScan = async () => {
       throw new Error("connection refused");
     };
     const { status, json } = await handleSheet(baseBody, depsWith(harnessScan, {}));
-    assert.equal(status, 503);
-    assert.equal((json as { unavailable?: true }).unavailable, true);
+    assert.equal(status, 502);
+    assert.equal((json as { unavailable?: true }).unavailable, undefined);
+    assert.match((json as { error: string }).error, /harness reader failed/);
   });
 
   it("does not fall back on a failed or timed-out split", async () => {
@@ -100,6 +101,31 @@ describe("S15d: the harness fallback", () => {
       assert.equal(calls.length, 1);
     } finally {
       if (saved === undefined) delete process.env.HARNESS_SCAN_URL; else process.env.HARNESS_SCAN_URL = saved;
+    }
+  });
+
+  it("env-built fallback: SSE envelope, isError carries the plain cause", async () => {
+    const saved = { url: process.env.HARNESS_SCAN_URL, tok: process.env.NFL_MCP_TOKEN };
+    process.env.HARNESS_SCAN_URL = "https://harness.example/mcp";
+    process.env.NFL_MCP_TOKEN = "tok";
+    try {
+      const fetches: { url: string; init?: RequestInit }[] = [];
+      const fakeFetch = (async (url: string | URL, init?: RequestInit) => {
+        fetches.push({ url: String(url), init });
+        const body = JSON.parse(String(init?.body));
+        assert.equal(body.params.name, "scan_sheet");
+        assert.equal(body.params.arguments.mode, "photo");
+        return new Response(
+          'data: {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"the Claude CLI could not read that photo"}],"isError":true}}\n\n',
+          { status: 200, headers: { "content-type": "text/event-stream" } });
+      }) as typeof fetch;
+      const fn = harnessScanFromEnv({ HARNESS_SCAN_URL: "https://harness.example/mcp", NFL_MCP_TOKEN: "tok" }, fakeFetch);
+      await assert.rejects(fn(Buffer.from("x"), "image/jpeg", { mode: "photo" }), /could not read that photo/);
+      const auth = (fetches[0].init?.headers as Record<string, string>).authorization;
+      assert.equal(auth, "Bearer tok");
+    } finally {
+      if (saved.url === undefined) delete process.env.HARNESS_SCAN_URL; else process.env.HARNESS_SCAN_URL = saved.url;
+      if (saved.tok === undefined) delete process.env.NFL_MCP_TOKEN; else process.env.NFL_MCP_TOKEN = saved.tok;
     }
   });
 });
