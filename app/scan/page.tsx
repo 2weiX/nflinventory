@@ -19,6 +19,8 @@ type Item = {
   id: number;
   name: string;
   preview: string;
+  /** the paired back photo, set when a backs scan merged into this row */
+  preview2?: string;
   state: "scanning" | "ready" | "error" | "saved";
   error?: string;
   model?: string;
@@ -137,8 +139,14 @@ function Row({ item, onChange, onConfirm, onResolve }: { item: Item; onChange: (
   return (
     <div className={`card p-3 ${item.state === "saved" ? "opacity-60" : ""}`}>
       <div className="flex gap-3">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={item.preview} alt={item.name} className="h-40 w-28 rounded object-contain bg-zinc-100" />
+        <div className="flex gap-1">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={item.preview} alt={`${item.name} front`} className="h-40 w-28 rounded object-contain bg-zinc-100" />
+          {item.preview2 && (
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img src={item.preview2} alt={`${item.name} back`} className="h-40 w-28 rounded object-contain bg-zinc-100" />
+          )}
+        </div>
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex items-center justify-between text-xs text-zinc-500">
             <span className="truncate">{item.name}</span>
@@ -235,13 +243,17 @@ export default function ScanPage() {
             const ready = cards.filter((c) => c.state === "ready");
             const fronts = pendingFronts.current;
             if (fronts.length > 0 && ready.length === fronts.length) {
-              // this scan is the backs: merge into the fronts, no new rows
-              setItems((cur) => cur.map((i) => {
-                const at = fronts.findIndex((f) => f.id === i.id);
-                if (at < 0 || at >= ready.length) return i;
-                const back = (ready[at] as { form: ReviewForm }).form;
-                return { ...i, form: fillEmptyFields(i.form, back) };
-              }));
+              // this scan is the backs: merge into the fronts, remove the backs'
+              // own rows, and carry the back photo so the row shows both sides
+              const backIds = new Set(cards.map((c) => c.id));
+              setItems((cur) => cur
+                .filter((i) => !backIds.has(i.id))
+                .map((i) => {
+                  const at = fronts.findIndex((f) => f.id === i.id);
+                  if (at < 0 || at >= ready.length) return i;
+                  const back = ready[at] as Item;
+                  return { ...i, form: fillEmptyFields(i.form, back.form), preview2: back.preview };
+                }));
               setMsg(`Merged the backs into the ${fronts.length} fronts by position.`);
               pendingFronts.current = [];
               continue;
