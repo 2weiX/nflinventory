@@ -18,6 +18,8 @@ const MAX_B64 = 4 * 1024 * 1024; // stay under the 5 MB provider cap and Vercel'
 type Item = {
   id: number;
   name: string;
+  /** the card's index within its sheet photo (1-based); pairs fronts with backs */
+  index?: number;
   preview: string;
   /** the paired back photo, set when a backs scan merged into this row */
   preview2?: string;
@@ -43,6 +45,18 @@ const formFrom = (c: CardCandidate): ReviewForm => ({
 });
 
 /** The backs fill the fronts' EMPTY fields only - never overwrite what the front read. */
+/** True when the owner's final form says something the reader's candidate did not. */
+function correctionDiffers(o: CardCandidate, c: Record<string, unknown>): boolean {
+  const s = (v: unknown) => (v == null ? "" : String(v));
+  return s(o.year) !== s(c.year) || (o.brand ?? "") !== c.brand || (o.set_name ?? "") !== c.set_name
+    || (o.subset ?? "") !== c.subset || (o.player_names ?? "") !== c.player_names
+    || (o.card_number ?? "") !== c.card_number || (o.parallel ?? "") !== c.parallel
+    || (o.color ?? "") !== c.color || (o.insert_name ?? "") !== c.insert_name
+    || (o.team ?? "") !== c.team || (o.jersey_number ?? "") !== c.jersey_number
+    || s(o.serial_to) !== s(c.serial_to) || s(o.serial_number) !== s(c.serial_number)
+    || !!o.is_rookie !== !!c.is_rookie || !!o.is_auto !== !!c.is_auto || !!o.is_patch !== !!c.is_patch;
+}
+
 function fillEmptyFields(front: ReviewForm, back: ReviewForm): ReviewForm {
   return {
     year: front.year || back.year,
@@ -120,8 +134,11 @@ async function guessNumber(f: ReviewForm): Promise<string | null> {
   if (!setKeys.length) return null;
   const name = f.player_names.split(" / ")[0].trim();
   const { data } = await supabase.from("checklist_cache").select("card_no")
-    .in("set_key", setKeys).ilike("player_names", `%${name}%`).limit(2);
-  return data?.length === 1 ? (data[0] as { card_no: string }).card_no : null;
+    .in("set_key", setKeys).ilike("player_names", `%${name}%`).limit(20);
+  // one DISTINCT number across all his parallels: a lookup, not a guess.
+  // two or more numbers (base + parallel rows) stay untouched.
+  const nos = [...new Set((data ?? []).map((r) => (r as { card_no: string }).card_no))];
+  return nos.length === 1 ? nos[0] : null;
 }
 
 async function loadCache(f: ReviewForm): Promise<CacheRow[]> {
@@ -144,7 +161,10 @@ const FLAGS: { key: "is_rookie" | "is_auto" | "is_patch"; label: string }[] = [
 function Row({ item, onChange, onConfirm, onResolve }: { item: Item; onChange: (p: Partial<Item>) => void; onConfirm: (res: Resolution | null) => void; onResolve: (res: Resolution) => void }) {
   const [res, setRes] = useState<Resolution | null>(null);
   const f = item.form;
-  const sig = [f.year, f.brand, f.set_name, f.card_number, f.parallel].join("|");
+  // every field: a merge that touches only team/color must still re-resolve,
+  // or the row keeps a stale checklist match the bulk confirm cannot see
+  const sig = [f.year, f.brand, f.set_name, f.subset, f.player_names, f.card_number, f.parallel,
+               f.color, f.insert_name, f.team, f.jersey_number, f.serial_to, f.serial_number].join("|");
 
   // Re-check the checklist whenever an identifying field changes (debounced).
   useEffect(() => {
@@ -265,6 +285,7 @@ export default function ScanPage() {
             // One review item per detected card, in place of the sheet's placeholder.
             const cards: Item[] = r.cards.map((c) => ({
               id: next.current++,
+              index: c.index,
               name: `Card ${c.index} · ${name}`,
               preview: c.image_b64 ? `data:${c.media_type};base64,${c.image_b64}` : preview,
               reviewed: false,
@@ -275,6 +296,9 @@ export default function ScanPage() {
             setItems((cur) => cur.flatMap((i) => (i.id === id ? cards : [i])));
             const ready = cards.filter((c) => c.state === "ready");
             const fronts = pendingFronts.current;
+            // pair by the reader's own card index: a filtered ready list would
+            // shift every back after an unreadable one onto the wrong front
+            const readyByIndex = new Map(ready.map((c) => [c.index, c]));
             if (fronts.length > 0 && ready.length === fronts.length) {
               // this scan is the backs: merge into the fronts, remove the backs'
               // own rows, and carry the back photo so the row shows both sides
@@ -283,11 +307,12 @@ export default function ScanPage() {
                 .filter((i) => !backIds.has(i.id))
                 .map((i) => {
                   const at = fronts.findIndex((f) => f.id === i.id);
-                  if (at < 0 || at >= ready.length) return i;
-                  const back = ready[at] as Item;
+                  if (at < 0) return i;
+                  const back = readyByIndex.get(at + 1) as Item | undefined;
+                  if (!back) return i;
                   // the fields changed: the old tick and the old checklist pick are void
                   resolutions.current[i.id] = null;
-                  return { ...i, form: fillEmptyFields(i.form, back.form), preview2: back.preview, reviewed: false };
+                  return { ...i, form: fillEmptyFields(i.form, back.form), preview2: back.preview, reviewed: false, pick: undefined };
                 }));
               setMsg(`Merged the backs into the ${fronts.length} fronts by position.`);
               pendingFronts.current = [];
@@ -295,11 +320,14 @@ export default function ScanPage() {
             }
             if (fronts.length > 0) {
               // a mismatch is not a merge: keep the fronts pending and say so
-              setMsg(`Not merged: ${fronts.length} fronts pending, this photo read ${ready.length} usable of ${r.cards.length} cards. Fix the fronts or drop the backs again.`);
+              setMsg(`Not merged: ${fronts.length} fronts pending, this photo read ${ready.length} usable of ${r.cards.length} cards. The new rows below are separate - fix or remove them, then drop the backs again.`);
               continue;
             }
-            pendingFronts.current = ready.length === r.cards.length ? ready : [];
-            setMsg(r.note ?? `Read ${ready.length} card(s). Drop the backs photo to merge.`);
+            const clean = ready.length === r.cards.length;
+            pendingFronts.current = clean ? ready : [];
+            setMsg(r.note ?? (clean
+              ? `Read ${ready.length} card(s). Drop the backs photo to merge.`
+              : `Read ${ready.length} of ${r.cards.length} card(s). Fix the error row(s) - until then the backs will not auto-merge.`));
             continue;
           } catch (e) {
             if (!(e instanceof Unavailable)) throw e;
@@ -315,6 +343,8 @@ export default function ScanPage() {
   }, [hint, sheet, patch]);
 
   // The owner's edit is the training signal: what the reader said vs what he kept.
+  // Only real diffs are worth teaching - a back-filled number is context, not a
+  // correction. Types are normalised so the example does not read as a type change.
   // Best effort - a failed report never blocks the save.
   async function reportCorrection(item: Item) {
     const original = item.candidate;
@@ -328,10 +358,11 @@ export default function ScanPage() {
       serial_to: f.serial_to || null, serial_number: f.serial_number || null,
       is_rookie: f.is_rookie, is_auto: f.is_auto, is_patch: f.is_patch,
     };
+    if (!correctionDiffers(original, corrected)) return; // noise trains nothing
     try {
       await fetch("/api/scan-feedback", {
         method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${await token()}` },
-        body: JSON.stringify({ original, corrected, hint }),
+        body: JSON.stringify({ original, corrected, hint, context: item.name }),
       });
     } catch { /* best effort */ }
   }
@@ -348,7 +379,10 @@ export default function ScanPage() {
   // Saves one confirmed card. Verified cards go through the S17 add-card endpoint; free-text ones are inserted as unverified.
   async function save(item: Item, res: Resolution | null) {
     const f = item.form;
-    void reportCorrection(item);
+    const original = item.candidate;
+    if (original) {
+      void confirm(item, res).then(() => reportCorrection(item)).catch(() => {});
+    }
     if (res?.kind === "unverified" || res === null) {
       const { error } = await supabase.from("cards").insert(unverifiedCard(f));
       if (error) throw new Error(error.message);
@@ -384,10 +418,20 @@ export default function ScanPage() {
   }
 
   const reviewed = items.filter((i) => i.state === "ready" && i.reviewed);
+  const savingRef = useRef(false);
   async function confirmAll() {
-    for (const i of reviewed) {
-      const res = resolutions.current[i.id];
-      if (res) await confirm(i, res); // a card whose checklist check has not finished is left for its own button
+    if (savingRef.current) return; // a second click must not double-insert
+    savingRef.current = true;
+    try {
+      let skipped = 0;
+      for (const i of reviewed) {
+        const res = resolutions.current[i.id];
+        if (res) await confirm(i, res); // a card whose checklist check has not finished is left for its own button
+        else skipped++;
+      }
+      if (skipped) setMsg(`${skipped} reviewed card(s) were still being checked against the checklist - confirm them separately.`);
+    } finally {
+      savingRef.current = false;
     }
   }
 
@@ -418,7 +462,7 @@ export default function ScanPage() {
         ))}
       </div>
       {items.length > 0 && (
-        <button disabled={reviewed.length === 0} onClick={confirmAll} className="btn-primary disabled:opacity-40">
+        <button disabled={reviewed.length === 0 || savingRef.current} onClick={confirmAll} className="btn-primary disabled:opacity-40">
           Confirm {reviewed.length} reviewed card{reviewed.length === 1 ? "" : "s"}
         </button>
       )}
