@@ -13,6 +13,8 @@ export type ReviewForm = {
   player_names: string;
   card_number: string;
   parallel: string;
+  serial_to: string;
+  serial_number: string;
   is_rookie: boolean;
   is_auto: boolean;
   is_patch: boolean;
@@ -68,6 +70,8 @@ export function unverifiedCard(f: ReviewForm) {
     card_number: f.card_number.trim(),
     player_names: f.player_names.trim(),
     parallel: n(f.parallel),
+    serial_to: /^\d+$/.test(f.serial_to.trim()) ? Number(f.serial_to) : null,
+    serial_number: /^\d+$/.test(f.serial_number.trim()) ? Number(f.serial_number) : null,
     is_rookie: f.is_rookie,
     is_auto: f.is_auto,
     is_patch: f.is_patch,

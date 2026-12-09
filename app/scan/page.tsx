@@ -30,10 +30,12 @@ type Item = {
   pick?: string; // cache id chosen among several variants
 };
 
-const blank: ReviewForm = { year: "", brand: "", set_name: "", subset: "", player_names: "", card_number: "", parallel: "", is_rookie: false, is_auto: false, is_patch: false };
+const blank: ReviewForm = { year: "", brand: "", set_name: "", subset: "", player_names: "", card_number: "", parallel: "", serial_to: "", serial_number: "", is_rookie: false, is_auto: false, is_patch: false };
 const formFrom = (c: CardCandidate): ReviewForm => ({
   year: c.year ? String(c.year) : "", brand: c.brand ?? "", set_name: c.set_name ?? "", subset: c.subset ?? "", player_names: c.player_names ?? "",
-  card_number: c.card_number ?? "", parallel: c.parallel ?? "", is_rookie: !!c.is_rookie, is_auto: !!c.is_auto, is_patch: !!c.is_patch,
+  card_number: c.card_number ?? "", parallel: c.parallel ?? "",
+  serial_to: c.serial_to != null ? String(c.serial_to) : "", serial_number: c.serial_number != null ? String(c.serial_number) : "",
+  is_rookie: !!c.is_rookie, is_auto: !!c.is_auto, is_patch: !!c.is_patch,
 });
 
 /** The backs fill the fronts' EMPTY fields only - never overwrite what the front read. */
@@ -46,6 +48,8 @@ function fillEmptyFields(front: ReviewForm, back: ReviewForm): ReviewForm {
     player_names: front.player_names || back.player_names,
     card_number: front.card_number || back.card_number,
     parallel: front.parallel || back.parallel,
+    serial_to: front.serial_to || back.serial_to,
+    serial_number: front.serial_number || back.serial_number,
     is_rookie: front.is_rookie || back.is_rookie,
     is_auto: front.is_auto || back.is_auto,
     is_patch: front.is_patch || back.is_patch,
@@ -110,6 +114,7 @@ async function loadCache(f: ReviewForm): Promise<CacheRow[]> {
 const FIELDS: { key: keyof ReviewForm; label: string }[] = [
   { key: "year", label: "Year" }, { key: "brand", label: "Brand" }, { key: "set_name", label: "Set" }, { key: "subset", label: "Subset" },
   { key: "player_names", label: "Player" }, { key: "card_number", label: "Card #" }, { key: "parallel", label: "Parallel" },
+  { key: "serial_number", label: "Copy #" }, { key: "serial_to", label: "Numbered /N" },
 ];
 const FLAGS: { key: "is_rookie" | "is_auto" | "is_patch"; label: string }[] = [
   { key: "is_rookie", label: "Rookie" }, { key: "is_auto", label: "Auto" }, { key: "is_patch", label: "Patch" },
@@ -296,7 +301,11 @@ export default function ScanPage() {
         const r = await fetch("/api/entry", {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${await token()}` },
-      body: JSON.stringify({ choices: [{ row: res.row, cacheId, flags: { is_rookie: f.is_rookie, is_auto: f.is_auto, is_patch: f.is_patch } }] }),
+      body: JSON.stringify({ choices: [{ row: res.row, cacheId, flags: {
+        is_rookie: f.is_rookie, is_auto: f.is_auto, is_patch: f.is_patch,
+        ...(f.serial_to.trim() ? { serial_to: Number(f.serial_to) } : {}),
+        ...(f.serial_number.trim() ? { serial_number: Number(f.serial_number) } : {}),
+      } }] }),
     });
     const json = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(json.error ?? "Could not save.");

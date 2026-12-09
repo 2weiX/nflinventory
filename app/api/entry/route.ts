@@ -20,11 +20,16 @@ async function loadCache(db: SupabaseClient, rows: EntryRow[]): Promise<CacheRow
   }
 }
 
-/** The photo scan's rookie/auto/patch flags; anything that isn't a boolean is ignored. */
+/** The photo scan's rookie/auto/patch flags and the serial it read off the copy. */
 function scanFlags(v: unknown): ScanFlags {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
   const pick = (k: string) => (typeof o[k] === "boolean" ? (o[k] as boolean) : undefined);
-  return { is_rookie: pick("is_rookie"), is_auto: pick("is_auto"), is_patch: pick("is_patch") };
+  const int = (k: string) => {
+    const n = o[k];
+    return (typeof n === "number" && Number.isInteger(n) && n >= 0) || (typeof n === "string" && /^\d+$/.test(n)) ? Number(n) : undefined;
+  };
+  return { is_rookie: pick("is_rookie"), is_auto: pick("is_auto"), is_patch: pick("is_patch"),
+           serial_to: int("serial_to"), serial_number: int("serial_number") };
 }
 
 const isRow = (r: unknown): r is EntryRow =>

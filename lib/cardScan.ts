@@ -23,6 +23,8 @@ export type CardCandidate = {
   player_names?: string | null;
   card_number?: string | null;
   parallel?: string | null;
+  serial_to?: number | null;    // the /N of a numbered parallel, e.g. 225 for /225
+  serial_number?: number | null; // this copy's number, e.g. 5 for 05/25
   is_rookie?: boolean | null;
   is_auto?: boolean | null;
   is_patch?: boolean | null;
@@ -53,7 +55,8 @@ export const SYSTEM_PROMPT = `You read photos of sports trading cards (American 
 Reply with ONE JSON object and nothing else: no prose, no markdown, no code fence.
 Keys: year (integer), brand (string), set_name (string), subset (string), player_names (string, several joined with " / "),
 card_number (string, exactly as printed), parallel (string, colour or finish if visible), is_rookie (boolean), is_auto (boolean),
-is_patch (boolean), confidence (number 0 to 1, how sure you are of the whole reading).
+is_patch (boolean), serial_to (integer: the denominator of a printed serial, e.g. 225 for /225 or 25 for 05/25),
+serial_number (integer: the numerator, e.g. 5 for 05/25), confidence (number 0 to 1, how sure you are of the whole reading).
 Rules: use null for any field you cannot read or are not sure of. NEVER invent or guess digits: a card number, year or
 serial you cannot read clearly is null. Do not infer the set from the player alone.`;
 
@@ -87,6 +90,8 @@ export function parseCandidate(text: string): CardCandidate {
     player_names: Array.isArray(o.player_names) ? str(o.player_names.filter((p: unknown) => typeof p === "string").join(" / ")) : str(o.player_names),
     card_number: cn,
     parallel: str(o.parallel),
+    serial_to: typeof o.serial_to === "number" && o.serial_to > 0 ? Math.trunc(o.serial_to) : null,
+    serial_number: typeof o.serial_number === "number" && o.serial_number >= 0 ? Math.trunc(o.serial_number) : null,
     is_rookie: bool(o.is_rookie),
     is_auto: bool(o.is_auto),
     is_patch: bool(o.is_patch),

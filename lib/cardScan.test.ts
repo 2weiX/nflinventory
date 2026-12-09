@@ -174,7 +174,7 @@ test("scanRequest: 21st scan in a minute is 429, per user, and the window slides
 import { canConfirm, lookupKeys, resolveForm, setVariants, unverifiedCard, type ReviewForm } from "./scanReview.ts";
 import type { CacheRow } from "./entry.ts";
 
-const form: ReviewForm = { year: "2026", brand: "Topps", set_name: "Chrome", subset: "", player_names: "Caleb Williams", card_number: "101", parallel: "", is_rookie: true, is_auto: false, is_patch: false };
+const form: ReviewForm = { year: "2026", brand: "Topps", set_name: "Chrome", subset: "", player_names: "Caleb Williams", card_number: "101", parallel: "", serial_to: "", serial_number: "", is_rookie: true, is_auto: false, is_patch: false };
 const cacheRow = (o: Partial<CacheRow>): CacheRow => ({
   id: "c1", set_key: "2026toppschrome", set_label: "2026 Topps Chrome", card_no: "101", player_names: "Caleb Williams", team: "Bears", subset: null,
   parallel: null, serial_to: null, is_rookie: true, is_auto: false, is_patch: false, checklist_date: null, ...o,

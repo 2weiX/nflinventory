@@ -96,7 +96,7 @@ export function summarize(res: Resolution[]): Summary {
 }
 
 /** Card insert payload. Unverified rows keep what Dennis typed. */
-export type ScanFlags = { is_rookie?: boolean; is_auto?: boolean; is_patch?: boolean };
+export type ScanFlags = { is_rookie?: boolean; is_auto?: boolean; is_patch?: boolean; serial_to?: number | null; serial_number?: number | null };
 
 /** `flags` are what the photo scan saw: a checklist row only says "no" by default, so a scan's "yes" is kept. */
 export function cardFromResolution(r: Resolution, chosen?: CacheRow, flags: ScanFlags = {}) {
@@ -112,7 +112,9 @@ export function cardFromResolution(r: Resolution, chosen?: CacheRow, flags: Scan
       player_names: m.player_names,
       team: m.team,
       parallel: m.parallel?.trim() || null,
-      serial_to: m.serial_to,
+      // the scan read the copy in hand: its serial is the observed truth and wins
+      serial_to: flags.serial_to ?? m.serial_to,
+      serial_number: flags.serial_number ?? null,
       is_rookie: m.is_rookie || flags.is_rookie === true,
       is_auto: m.is_auto || flags.is_auto === true,
       is_patch: m.is_patch || flags.is_patch === true,
