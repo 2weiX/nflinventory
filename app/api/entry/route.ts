@@ -31,7 +31,8 @@ function scanFlags(v: unknown): ScanFlags {
   const txt = (k: string) => (typeof o[k] === "string" && o[k].trim() ? o[k].trim() : undefined);
   return { is_rookie: pick("is_rookie"), is_auto: pick("is_auto"), is_patch: pick("is_patch"),
            serial_to: int("serial_to"), serial_number: int("serial_number"),
-           color: txt("color"), insert_name: txt("insert_name") };
+           color: txt("color"), insert_name: txt("insert_name"),
+           team: txt("team"), jersey_number: txt("jersey_number") };
 }
 
 const isRow = (r: unknown): r is EntryRow =>

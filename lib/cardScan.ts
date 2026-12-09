@@ -27,6 +27,8 @@ export type CardCandidate = {
   serial_number?: number | null; // this copy's number, e.g. 5 for 05/25
   color?: string | null;        // the plain colour of the parallel: teal, red, orange
   insert_name?: string | null;  // the insert family: Ball of Duty, Destiny, Class Icons
+  team?: string | null;         // the team as printed on the card or its back
+  jersey_number?: string | null; // the number on the jersey, if visible
   is_rookie?: boolean | null;
   is_auto?: boolean | null;
   is_patch?: boolean | null;
@@ -110,6 +112,8 @@ export function parseCandidate(text: string): CardCandidate {
     serial_number: serialNumber,
     color: str(o.color),
     insert_name: str(o.insert_name),
+    team: str(o.team),
+    jersey_number: str(o.jersey_number),
     is_rookie: bool(o.is_rookie),
     is_auto: bool(o.is_auto),
     is_patch: bool(o.is_patch),

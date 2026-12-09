@@ -17,6 +17,8 @@ export type ReviewForm = {
   serial_number: string;
   color: string;
   insert_name: string;
+  team: string;
+  jersey_number: string;
   is_rookie: boolean;
   is_auto: boolean;
   is_patch: boolean;
@@ -76,6 +78,8 @@ export function unverifiedCard(f: ReviewForm) {
     serial_number: /^\d+$/.test(f.serial_number.trim()) ? Number(f.serial_number) : null,
     color: n(f.color),
     insert_name: n(f.insert_name),
+    team: n(f.team),
+    jersey_number: n(f.jersey_number),
     is_rookie: f.is_rookie,
     is_auto: f.is_auto,
     is_patch: f.is_patch,

@@ -100,6 +100,7 @@ export type ScanFlags = {
   is_rookie?: boolean; is_auto?: boolean; is_patch?: boolean;
   serial_to?: number | null; serial_number?: number | null;
   color?: string | null; insert_name?: string | null;
+  team?: string | null; jersey_number?: string | null;
 };
 
 /** `flags` are what the photo scan saw: a checklist row only says "no" by default, so a scan's "yes" is kept. */
@@ -114,13 +115,15 @@ export function cardFromResolution(r: Resolution, chosen?: CacheRow, flags: Scan
       subset: m.subset,
       card_number: m.card_no,
       player_names: m.player_names,
-      team: m.team,
       parallel: m.parallel?.trim() || null,
       // the scan read the copy in hand: its serial is the observed truth and wins
       serial_to: flags.serial_to ?? m.serial_to,
       serial_number: flags.serial_number ?? null,
       color: flags.color ?? null,
       insert_name: flags.insert_name ?? null,
+      // the scan's reading wins only when the checklist row carries none
+      team: m.team ?? flags.team ?? null,
+      jersey_number: flags.jersey_number ?? null,
       is_rookie: m.is_rookie || flags.is_rookie === true,
       is_auto: m.is_auto || flags.is_auto === true,
       is_patch: m.is_patch || flags.is_patch === true,

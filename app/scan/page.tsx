@@ -32,11 +32,12 @@ type Item = {
   pick?: string; // cache id chosen among several variants
 };
 
-const blank: ReviewForm = { year: "", brand: "", set_name: "", subset: "", player_names: "", card_number: "", parallel: "", serial_to: "", serial_number: "", color: "", insert_name: "", is_rookie: false, is_auto: false, is_patch: false };
+const blank: ReviewForm = { year: "", brand: "", set_name: "", subset: "", player_names: "", card_number: "", parallel: "", serial_to: "", serial_number: "", color: "", insert_name: "", team: "", jersey_number: "", is_rookie: false, is_auto: false, is_patch: false };
 const formFrom = (c: CardCandidate): ReviewForm => ({
   year: c.year ? String(c.year) : "", brand: c.brand ?? "", set_name: c.set_name ?? "", subset: c.subset ?? "", player_names: c.player_names ?? "",
   card_number: c.card_number ?? "", parallel: c.parallel ?? "",
   color: c.color ?? "", insert_name: c.insert_name ?? "",
+  team: c.team ?? "", jersey_number: c.jersey_number ?? "",
   serial_to: c.serial_to != null ? String(c.serial_to) : "", serial_number: c.serial_number != null ? String(c.serial_number) : "",
   is_rookie: !!c.is_rookie, is_auto: !!c.is_auto, is_patch: !!c.is_patch,
 });
@@ -53,6 +54,8 @@ function fillEmptyFields(front: ReviewForm, back: ReviewForm): ReviewForm {
     parallel: front.parallel || back.parallel,
     color: front.color || back.color,
     insert_name: front.insert_name || back.insert_name,
+    team: front.team || back.team,
+    jersey_number: front.jersey_number || back.jersey_number,
     serial_to: front.serial_to || back.serial_to,
     serial_number: front.serial_number || back.serial_number,
     is_rookie: front.is_rookie || back.is_rookie,
@@ -132,6 +135,7 @@ const FIELDS: { key: keyof ReviewForm; label: string }[] = [
   { key: "year", label: "Year" }, { key: "brand", label: "Brand" }, { key: "set_name", label: "Set" }, { key: "subset", label: "Subset" },
   { key: "player_names", label: "Player" }, { key: "card_number", label: "Card #" }, { key: "parallel", label: "Parallel" },
   { key: "color", label: "Color" }, { key: "serial_number", label: "Copy #" }, { key: "serial_to", label: "Numbered /N" },
+  { key: "team", label: "Team" }, { key: "jersey_number", label: "Jersey #" },
 ];
 const FLAGS: { key: "is_rookie" | "is_auto" | "is_patch"; label: string }[] = [
   { key: "is_rookie", label: "Rookie" }, { key: "is_auto", label: "Auto" }, { key: "is_patch", label: "Patch" },
@@ -312,6 +316,7 @@ export default function ScanPage() {
       year: f.year || null, brand: f.brand || null, set_name: f.set_name || null, subset: f.subset || null,
       player_names: f.player_names || null, card_number: f.card_number || null, parallel: f.parallel || null,
       color: f.color || null, insert_name: f.insert_name || null,
+      team: f.team || null, jersey_number: f.jersey_number || null,
       serial_to: f.serial_to || null, serial_number: f.serial_number || null,
       is_rookie: f.is_rookie, is_auto: f.is_auto, is_patch: f.is_patch,
     };
@@ -352,6 +357,8 @@ export default function ScanPage() {
         ...(f.serial_number.trim() ? { serial_number: Number(f.serial_number) } : {}),
         ...(f.color.trim() ? { color: f.color.trim() } : {}),
         ...(f.insert_name.trim() ? { insert_name: f.insert_name.trim() } : {}),
+        ...(f.team.trim() ? { team: f.team.trim() } : {}),
+        ...(f.jersey_number.trim() ? { jersey_number: f.jersey_number.trim() } : {}),
       } }] }),
     });
     const json = await r.json().catch(() => ({}));
