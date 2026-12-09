@@ -58,7 +58,10 @@ card_number (string, exactly as printed), parallel (string, colour or finish if 
 is_patch (boolean), serial_to (integer: the denominator of a printed serial, e.g. 225 for /225 or 25 for 05/25),
 serial_number (integer: the numerator, e.g. 5 for 05/25), confidence (number 0 to 1, how sure you are of the whole reading).
 Rules: use null for any field you cannot read or are not sure of. NEVER invent or guess digits: a card number, year or
-serial you cannot read clearly is null. Do not infer the set from the player alone.`;
+serial you cannot read clearly is null. Do not infer the set from the player alone.
+is_patch is true ONLY when a fabric or logo patch is clearly visible in a window; a photo, a plain paper panel or
+stat lines are NOT a patch. is_auto is true ONLY when a handwritten autograph is visible; a printed signature
+graphic is NOT an auto. When unsure about either, answer false.`;
 
 export const RETRY_REMINDER =
   "Your last reply was not valid JSON. Emit raw JSON only: a single object, starting with { and ending with }, no markdown, no commentary. Use null for anything you cannot read.";
