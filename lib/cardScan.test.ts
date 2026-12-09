@@ -319,6 +319,9 @@ test("scanHandler: a splitter timeout is an error, not the unavailable fallback"
   const run = (reason: "unavailable" | "timeout" | "failed") =>
     handleScan("Bearer t", async () => ({ image_b64: "AAAA", media_type: "image/jpeg", sheet: true }), {
       getUser: async () => `user-${reason}`,
+      // pin an empty env: a shell with HARNESS_SCAN_URL set must not turn these
+      // stub cases into live harness calls
+      env: {},
       splitSheet: async () => ({ ok: false, reason, message: "m" }),
     });
   const u = await run("unavailable");

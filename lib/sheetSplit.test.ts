@@ -95,6 +95,9 @@ function setup(split: SplitResult, scan?: ScanDeps["scan"]) {
   const scanned: string[] = [];
   const deps: ScanDeps = {
     getUser: async (t) => { authCalls.push(t); return t === "good" ? `sheet-user-${++user}` : null; },
+    // pin an empty env: a shell with HARNESS_SCAN_URL set must not turn these
+    // stub cases into live harness calls
+    env: {},
     splitSheet: async () => split,
     scan: scan ?? (async (input) => { scanned.push(Buffer.from(input.imageB64, "base64").toString()); return result(String(scanned.length)); }),
   };
