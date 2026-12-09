@@ -61,10 +61,11 @@ export async function POST(req: Request) {
         return m ? [cardFromResolution({ kind: "matched", row: c.row as EntryRow, match: m }, undefined, scanFlags(c.flags))] : [];
       });
       if (inserts.length) {
-        const { error: e } = await db.from("cards").insert(inserts);
+        const { error: e, data: createdIds } = await db.from("cards").insert(inserts).select("id");
         if (e) throw new Error(e.message);
+        return Response.json({ created: inserts.length, ids: (createdIds ?? []).map((r: { id: string }) => r.id) });
       }
-      return Response.json({ created: inserts.length });
+      return Response.json({ created: 0, ids: [] });
     }
 
     if (!Array.isArray(body.rows) || !body.rows.every(isRow)) return Response.json({ error: "Bad request." }, { status: 400 });

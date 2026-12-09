@@ -358,6 +358,22 @@ export default function ScanPage() {
     }
   }, [hint, sheet, patch]);
 
+  // The saved card's photos live on the harness (card-photos/<user>/<card>/) so
+  // the eBay draft can reuse them. Best effort - a failed store never blocks the save.
+  async function storePhotos(item: Item, cardId: string) {
+    const sides: [string, string | undefined][] = [["front", item.preview], ["back", item.preview2]];
+    for (const [side, dataUrl] of sides) {
+      const b64 = dataUrl?.split(",")[1];
+      if (!b64) continue;
+      try {
+        await fetch("/api/card-photos", {
+          method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${await token()}` },
+          body: JSON.stringify({ cardId, side, image_b64: b64 }),
+        });
+      } catch { /* best effort */ }
+    }
+  }
+
   // The owner's edit is the training signal: what the reader said vs what he kept.
   // Only real diffs are worth teaching - a back-filled number is context, not a
   // correction. Types are normalised so the example does not read as a type change.
@@ -393,16 +409,12 @@ export default function ScanPage() {
   }, [add]);
 
   // Saves one confirmed card. Verified cards go through the S17 add-card endpoint; free-text ones are inserted as unverified.
-  async function save(item: Item, res: Resolution | null) {
+  async function save(item: Item, res: Resolution | null): Promise<string | null> {
     const f = item.form;
-    const original = item.candidate;
-    if (original) {
-      void confirm(item, res).then(() => reportCorrection(item)).catch(() => {});
-    }
     if (res?.kind === "unverified" || res === null) {
-      const { error } = await supabase.from("cards").insert(unverifiedCard(f));
+      const { data, error } = await supabase.from("cards").insert(unverifiedCard(f)).select("id").single();
       if (error) throw new Error(error.message);
-      return;
+      return (data as { id: string }).id;
     }
     const cacheId = res.kind === "matched" ? res.match.id : item.pick;
     if (!cacheId) throw new Error("Pick a variant first.");
@@ -421,16 +433,25 @@ export default function ScanPage() {
     });
     const json = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(json.error ?? "Could not save.");
+    return (json.ids as string[] | undefined)?.[0] ?? null;
   }
 
-  async function confirm(item: Item, res: Resolution | null) {
+  async function confirm(item: Item, res: Resolution | null): Promise<string | null> {
+    let cardId: string | null = null;
     try {
-      await save(item, res);
+      cardId = await save(item, res);
       patch(item.id, { state: "saved" });
       setMsg(null);
+      if (cardId) {
+        // the saved card owns its photos now: report the correction and file the crops
+        void reportCorrection(item);
+        void storePhotos(item, cardId);
+      }
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "Could not save.");
+      return null;
     }
+    return cardId;
   }
 
   const reviewed = items.filter((i) => i.state === "ready" && i.reviewed);
