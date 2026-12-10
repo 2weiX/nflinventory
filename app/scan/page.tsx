@@ -342,24 +342,24 @@ export default function ScanPage() {
     // The pile workflow, stage 2: classify each sheet scan by its cards' side
     // field, pair fronts-groups with backs-groups by player-name overlap, and
     // merge the best pairs with orientation voting. Leftovers stay as rows.
-    const nameOf = (f: ReviewForm) => f.player_names.toLowerCase().replace(/[^a-z ]/g, "").split(" / ")[0].trim();
+    // Stage 2: build the rows (with the per-card crops), insert them, classify
+    // each sheet by its cards' side field, pair fronts-groups with backs-groups
+    // by player-name overlap, and merge with orientation voting.
     const fileOf = (res: { name: string }): File | undefined => fileRef.current.get(res.name);
-    // rows are built once per sheet scan: the crops are cut here too
+    const nameOf = (f: ReviewForm) => f.player_names.toLowerCase().replace(/[^a-z ]/g, "").split(" / ")[0].trim();
     const built = new Map<number, Item[]>();
     for (const res of sheetResults) {
-      const placeholder = await new Promise<Item | undefined>((resolve) => {
-        setItems((cur) => { resolve(cur.find((i) => i.id === res.id)); return cur; });
-      });
-      const base = placeholder ?? { id: res.id, name: res.name, preview: res.preview, state: "ready" as const, form: blank, reviewed: false };
       const cards: Item[] = await Promise.all(res.r.cards.map(async (c) => {
-        const row = rowsFromCard(c, base.name, base.preview);
+        const row = rowsFromCard(c, res.name, res.preview);
         if (!c.image_b64 && row.state === "ready") {
           const f = fileOf(res);
-          row.preview = (f ? await cropCard(f, c.index ?? 1, res.r.cards.length) : "") || base.preview;
+          row.preview = (f ? await cropCard(f, c.index ?? 1, res.r.cards.length) : "") || res.preview;
         }
         return row;
       }));
       built.set(res.id, cards);
+      // the rows enter the list now - merged or not, they are reviewable
+      promoteRows(res);
     }
     const rowNameSets = new Map<number, string[]>();
     for (const res of sheetResults) rowNameSets.set(res.id, (built.get(res.id) ?? []).filter((c) => c.state === "ready").map((c) => nameOf(c.form)));
@@ -372,14 +372,14 @@ export default function ScanPage() {
     const usedBack = new Set<number>();
     for (const fi of frontIdx) {
       const fres = sheetResults[fi];
+      const fcards = built.get(fres.id) ?? [];
       let best = -1, bestOverlap = 0, bestMap: ((i: number) => number) | null = null;
       for (const bi of backIdx) {
         if (usedBack.has(bi)) continue;
         const bres = sheetResults[bi];
         const bcards = built.get(bres.id) ?? [];
-        const fcards = built.get(fres.id) ?? [];
         const readyByIndex = new Map(bcards.filter((c) => c.state === "ready").map((c) => [c.index ?? 0, c]));
-        const fnames = (fcards.filter((c) => c.state === "ready")).map((c) => nameOf(c.form));
+        const fnames = fcards.filter((c) => c.state === "ready").map((c) => nameOf(c.form));
         const bn = (i: number) => { const b = readyByIndex.get(i + 1); return b ? nameOf(b.form) : ""; };
         const rows = Math.ceil(fnames.length / 2);
         const mappings: ((i: number) => number)[] = [
@@ -393,12 +393,11 @@ export default function ScanPage() {
           if (overlap > bestOverlap) { bestOverlap = overlap; best = bi; bestMap = m; }
         }
       }
-      if (best >= 0 && bestMap && bestOverlap >= Math.ceil((built.get(fres.id) ?? []).filter((c) => c.state === "ready").length / 2)) {
+      if (best >= 0 && bestMap && bestOverlap >= Math.ceil(fcards.filter((c) => c.state === "ready").length / 2)) {
         usedBack.add(best);
         const bres = sheetResults[best];
         const backIds = new Set((built.get(bres.id) ?? []).map((c) => c.id));
         const readyByIndex = new Map((built.get(bres.id) ?? []).filter((c) => c.state === "ready").map((c) => [c.index ?? 0, c]));
-        const fcards = built.get(fres.id) ?? [];
         const rotate = bestMap !== ((i: number) => i);
         setItems((cur) => cur
           .filter((i) => !backIds.has(i.id))
@@ -414,13 +413,11 @@ export default function ScanPage() {
           ? `Merged the backs into ${fcards.filter((c) => c.state === "ready").length} fronts - the photo was rotated, the order was corrected by the player names.`
           : `Merged the backs into ${fcards.filter((c) => c.state === "ready").length} fronts.`);
       } else {
-        promoteRows(fres);
-        setMsg(sheetResults[fi].r.note ?? `Read ${(built.get(fres.id) ?? []).filter((c) => c.state === "ready").length} card(s). The matching backs photo has not been dropped yet.`);
+        setMsg(sheetResults[fi].r.note ?? `Read ${fcards.filter((c) => c.state === "ready").length} card(s). The matching backs photo has not been dropped yet.`);
       }
     }
     for (const bi of backIdx) {
       if (!usedBack.has(bi)) {
-        promoteRows(sheetResults[bi]);
         setMsg(`A backs photo with no matching fronts photo - its ${(built.get(sheetResults[bi].id) ?? []).filter((c) => c.state === "ready").length} card(s) are below as separate rows.`);
       }
     }
