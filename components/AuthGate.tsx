@@ -38,7 +38,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     <div className="min-h-screen">
       <header className="sticky top-0 z-10 border-b border-zinc-200 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-          <Link href="/" className="font-semibold tracking-tight">🏈 NFL Inventory</Link>
+          <Link href="/" className="font-semibold tracking-tight">🏈 NFL Inventory <span className="text-xs font-normal text-zinc-400">v0.2.0</span></Link>
           <nav className="flex flex-wrap gap-1 text-sm">
             {NAV.map((n) => {
               const active = n.href === "/" ? pathname === "/" : pathname.startsWith(n.href);
