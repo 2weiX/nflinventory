@@ -29,6 +29,7 @@ export type CardCandidate = {
   insert_name?: string | null;  // the insert family: Ball of Duty, Destiny, Class Icons
   team?: string | null;         // the team as printed on the card or its back
   jersey_number?: string | null; // the number on the jersey, if visible
+  side?: "front" | "back" | null; // which face of the card the photo shows
   is_rookie?: boolean | null;
   is_auto?: boolean | null;
   is_patch?: boolean | null;
@@ -114,6 +115,7 @@ export function parseCandidate(text: string): CardCandidate {
     insert_name: str(o.insert_name),
     team: str(o.team),
     jersey_number: str(o.jersey_number),
+    side: o.side === "front" || o.side === "back" ? o.side : null,
     is_rookie: bool(o.is_rookie),
     is_auto: bool(o.is_auto),
     is_patch: bool(o.is_patch),

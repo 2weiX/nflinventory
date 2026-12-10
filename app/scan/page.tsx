@@ -276,113 +276,138 @@ export default function ScanPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const next = useRef(1);
   const resolutions = useRef<Record<number, Resolution | null>>({});
-  // the fronts of the last sheet scan, waiting for their backs photo (the backs fill their empty fields)
-  const pendingFronts = useRef<Item[]>([]);
+  // the dropped files by name: the per-card crops are cut after the whole drop is scanned
+  const fileRef = useRef<Map<string, File>>(new Map());
 
   const patch = useCallback((id: number, p: Partial<Item>) => setItems((cur) => cur.map((i) => (i.id === id ? { ...i, ...p } : i))), []);
 
   const add = useCallback(async (files: File[]) => {
-    // front/back pairing (owner flow): the fronts photo, then the backs photo,
-    // same card order - the backs scan fills the fronts' empty fields (card
-    // number, set, year) and does not create its own rows. The pairing lives at
-    // page level, so separate drops still pair.
+    // The pile workflow (owner flow): he drops a bunch of photos and the engine
+    // figures out what's what. Every sheet photo is scanned, classified by the
+    // cards' own side field, then fronts-groups are paired with backs-groups by
+    // player-name overlap and merged with orientation voting. Leftovers become
+    // normal review rows.
+    const sheetResults: { id: number; name: string; preview: string; r: SheetScanResult }[] = [];
+    const rowsFromCard = (c: SheetScanResult["cards"][number], name: string, preview: string, file?: File, n?: number): Item => ({
+      id: next.current++,
+      index: c.index,
+      name: `Card ${c.index} · ${name}`,
+      preview: c.image_b64 ? `data:${c.media_type};base64,${c.image_b64}` : preview,
+      reviewed: false,
+      ...("result" in c
+        ? { state: "ready" as const, form: formFrom(c.result.candidate), candidate: c.result.candidate, model: `${c.result.provider} · ${c.result.model}`, confidence: c.result.candidate.confidence }
+        : { state: "error" as const, form: blank, error: c.error }),
+    });
+    const promoteRows = (res: { id: number; r: SheetScanResult }) => {
+      setItems((cur) => cur.map((i) => {
+        if (i.id !== res.id || !("cards" in res.r)) return i;
+        return res.r.cards.map((c) => rowsFromCard(c, i.name, i.preview));
+      }).flat());
+    };
     for (const file of files.filter((f) => f.type.startsWith("image/"))) {
       const id = next.current++;
       const name = file.name || "pasted photo";
+      fileRef.current.set(name, file);
       setItems((cur) => [...cur, { id, name, preview: "", state: "scanning", form: blank, reviewed: false }]);
       try {
         const { b64, preview } = await shrink(file);
         patch(id, { preview });
         if (sheet) {
-          try {
-            const r = await scanSheet({ b64 }, hint);
-            // the whole-photo mode has no server-side crop: cut this card out of
-            // the sheet by its reading-order index, front and back alike
-            // One review item per detected card, in place of the sheet's placeholder.
-            const cards: Item[] = await Promise.all(r.cards.map(async (c) => ({
-              id: next.current++,
-              index: c.index,
-              name: `Card ${c.index} · ${name}`,
-              preview: c.image_b64 ? `data:${c.media_type};base64,${c.image_b64}` : await cropCard(file, c.index, r.cards.length),
-              reviewed: false,
-              ...("result" in c
-                ? { state: "ready" as const, form: formFrom(c.result.candidate), candidate: c.result.candidate, model: `${c.result.provider} · ${c.result.model}`, confidence: c.result.candidate.confidence }
-                : { state: "error" as const, form: blank, error: c.error }),
-            })));
-            setItems((cur) => cur.flatMap((i) => (i.id === id ? cards : [i])));
-            const ready = cards.filter((c) => c.state === "ready");
-            const fronts = pendingFronts.current;
-            // pair by the reader's own card index: a filtered ready list would
-            // shift every back after an unreadable one onto the wrong front
-            const readyByIndex = new Map(ready.map((c) => [c.index, c]));
-            if (fronts.length > 0 && ready.length === fronts.length) {
-              // the owner shoots the same positions; a rotated shot changes the
-              // reading order. The backs carry the player names: try the four
-              // orientation mappings and let the names vote.
-              const norm = (v: string) => v.toLowerCase().replace(/[^a-z ]/g, "").split(" / ")[0].trim();
-              const mappings = [
-                (i: number) => i,
-                (i: number) => fronts.length - 1 - i,          // the shot rotated 180°
-                (i: number) => { const rows = Math.ceil(fronts.length / 2); const r = i % rows, c2 = Math.floor(i / rows); return r * 2 + (c2 ? 1 : 0); }, // column-major
-                (i: number) => { const rows = Math.ceil(fronts.length / 2); const r = i % rows, c2 = Math.floor(i / rows); return (rows - 1 - r) * 2 + (c2 ? 1 : 0); },
-              ];
-              let bestMap = mappings[0], bestVotes = -1;
-              for (const m of mappings) {
-                let votes = 0;
-                for (let i = 0; i < fronts.length; i++) {
-                  const back = readyByIndex.get(m(i) + 1);
-                  if (!back) continue;
-                  const fn = norm(fronts[i].form.player_names), bn = norm(back.form.player_names);
-                  if (fn && bn && (bn.includes(fn) || fn.includes(bn) || fn.split(" ").some((w) => w.length > 3 && bn.includes(w)))) votes++;
-                }
-                if (votes > bestVotes) { bestVotes = votes; bestMap = m; }
-              }
-              if (bestVotes < Math.ceil(fronts.length / 2)) {
-                // the names disagree: this backs photo is a different batch
-                setMsg(`Not merged: the backs photo shows different cards than the pending ${fronts.length} fronts (the player names do not match). The rows below are separate.`);
-                continue;
-              }
-              const mapIndex = bestMap;
-              // this scan is the backs: merge into the fronts, remove the backs'
-              // own rows, and carry the back photo so the row shows both sides
-              const backIds = new Set(cards.map((c) => c.id));
-              setItems((cur) => cur
-                .filter((i) => !backIds.has(i.id))
-                .map((i) => {
-                  const at = fronts.findIndex((f) => f.id === i.id);
-                  if (at < 0) return i;
-                  const back = readyByIndex.get(mapIndex(at) + 1) as Item | undefined;
-                  if (!back) return i;
-                  // the fields changed: the old tick and the old checklist pick are void
-                  resolutions.current[i.id] = null;
-                  return { ...i, form: fillEmptyFields(i.form, back.form), preview2: back.preview, reviewed: false, pick: undefined };
-                }));
-              setMsg(bestVotes > 0 && bestMap !== mappings[0]
-                ? `Merged the backs into the ${fronts.length} fronts - the photo was rotated, the order was corrected by the player names.`
-                : `Merged the backs into the ${fronts.length} fronts by position.`);
-              pendingFronts.current = [];
-              continue;
-            }
-            if (fronts.length > 0) {
-              // a mismatch is not a merge: keep the fronts pending and say so
-              setMsg(`Not merged: ${fronts.length} fronts pending, this photo read ${ready.length} usable of ${r.cards.length} cards. The new rows below are separate - fix or remove them, then drop the backs again.`);
-              continue;
-            }
-            const clean = ready.length === r.cards.length;
-            pendingFronts.current = clean ? ready : [];
-            setMsg(r.note ?? (clean
-              ? `Read ${ready.length} card(s). Drop the backs photo to merge.`
-              : `Read ${ready.length} of ${r.cards.length} card(s). Fix the error row(s) - until then the backs will not auto-merge.`));
-            continue;
-          } catch (e) {
-            if (!(e instanceof Unavailable)) throw e;
-            setMsg(`${e.message} Scanning it as a single card.`);
-          }
+          const r = await scanSheet({ b64 }, hint);
+          // the pile workflow: every sheet photo is scanned, classified by the
+          // cards' own side field, and grouped after the whole drop is read
+          sheetResults.push({ id, name, preview, r });
+          continue;
         }
         const r = await scan(b64, hint);
         patch(id, { state: "ready", form: formFrom(r.candidate), candidate: r.candidate, model: `${r.provider} · ${r.model}`, confidence: r.candidate.confidence });
       } catch (e) {
         patch(id, { state: "error", error: e instanceof Error ? e.message : "Scan failed." });
+      }
+    }
+    // The pile workflow, stage 2: classify each sheet scan by its cards' side
+    // field, pair fronts-groups with backs-groups by player-name overlap, and
+    // merge the best pairs with orientation voting. Leftovers stay as rows.
+    const nameOf = (f: ReviewForm) => f.player_names.toLowerCase().replace(/[^a-z ]/g, "").split(" / ")[0].trim();
+    // rows are built once per sheet scan: the crops are cut here too
+    const built = new Map<number, Item[]>();
+    for (const res of sheetResults) {
+      const placeholder = await new Promise<Item | undefined>((resolve) => {
+        setItems((cur) => { resolve(cur.find((i) => i.id === res.id)); return cur; });
+      });
+      const base = placeholder ?? { id: res.id, name: res.name, preview: res.preview, state: "ready" as const, form: blank, reviewed: false };
+      const cards: Item[] = await Promise.all(res.r.cards.map(async (c) => {
+        const row = rowsFromCard(c, base.name, base.preview);
+        if (!c.image_b64 && row.state === "ready") {
+          const f = fileOf(res);
+          row.preview = (f ? await cropCard(f, c.index ?? 1, res.r.cards.length) : "") || base.preview;
+        }
+        return row;
+      }));
+      built.set(res.id, cards);
+    }
+    const fileOf = (res: { name: string }): File | undefined => fileRef.current.get(res.name);
+    const rowNameSets = new Map<number, string[]>();
+    for (const res of sheetResults) rowNameSets.set(res.id, (built.get(res.id) ?? []).filter((c) => c.state === "ready").map((c) => nameOf(c.form)));
+    const isBacks = sheetResults.map((res) => {
+      const sides = res.r.cards.filter((c) => "result" in c).map((c) => c.result.candidate.side ?? "front");
+      return sides.filter((x) => x === "back").length > sides.length / 2;
+    });
+    const frontIdx = sheetResults.map((_, i) => i).filter((i) => !isBacks[i]);
+    const backIdx = sheetResults.map((_, i) => i).filter((i) => isBacks[i]);
+    const usedBack = new Set<number>();
+    for (const fi of frontIdx) {
+      const fres = sheetResults[fi];
+      let best = -1, bestOverlap = 0, bestMap: ((i: number) => number) | null = null;
+      for (const bi of backIdx) {
+        if (usedBack.has(bi)) continue;
+        const bres = sheetResults[bi];
+        const bcards = built.get(bres.id) ?? [];
+        const fcards = built.get(fres.id) ?? [];
+        const readyByIndex = new Map(bcards.filter((c) => c.state === "ready").map((c) => [c.index ?? 0, c]));
+        const fnames = (fcards.filter((c) => c.state === "ready")).map((c) => nameOf(c.form));
+        const bn = (i: number) => { const b = readyByIndex.get(i + 1); return b ? nameOf(b.form) : ""; };
+        const rows = Math.ceil(fnames.length / 2);
+        const mappings: ((i: number) => number)[] = [
+          (i) => i,
+          (i) => fnames.length - 1 - i,
+          (i) => { const r = i % rows, c2 = Math.floor(i / rows); return r * 2 + (c2 ? 1 : 0); },
+          (i) => { const r = i % rows, c2 = Math.floor(i / rows); return (rows - 1 - r) * 2 + (c2 ? 1 : 0); },
+        ];
+        for (const m of mappings) {
+          const overlap = fnames.filter((n, i) => { const b = bn(m(i)); return n && b && (b.includes(n) || n.includes(b) || n.split(" ").some((w) => w.length > 3 && b.includes(w))); }).length;
+          if (overlap > bestOverlap) { bestOverlap = overlap; best = bi; bestMap = m; }
+        }
+      }
+      if (best >= 0 && bestMap && bestOverlap >= Math.ceil((built.get(fres.id) ?? []).filter((c) => c.state === "ready").length / 2)) {
+        usedBack.add(best);
+        const bres = sheetResults[best];
+        const backIds = new Set((built.get(bres.id) ?? []).map((c) => c.id));
+        const readyByIndex = new Map((built.get(bres.id) ?? []).filter((c) => c.state === "ready").map((c) => [c.index ?? 0, c]));
+        const fcards = built.get(fres.id) ?? [];
+        const rotate = bestMap !== ((i: number) => i);
+        setItems((cur) => cur
+          .filter((i) => !backIds.has(i.id))
+          .map((i) => {
+            const at = fcards.findIndex((f) => f.id === i.id);
+            if (at < 0) return i;
+            const back = readyByIndex.get(bestMap!(at) + 1) as Item | undefined;
+            if (!back) return i;
+            resolutions.current[i.id] = null;
+            return { ...i, form: fillEmptyFields(i.form, back.form), preview2: back.preview, reviewed: false, pick: undefined };
+          }));
+        setMsg(rotate
+          ? `Merged the backs into ${fcards.filter((c) => c.state === "ready").length} fronts - the photo was rotated, the order was corrected by the player names.`
+          : `Merged the backs into ${fcards.filter((c) => c.state === "ready").length} fronts.`);
+      } else {
+        promoteRows(fres);
+        setMsg(sheetResults[fi].r.note ?? `Read ${(built.get(fres.id) ?? []).filter((c) => c.state === "ready").length} card(s). The matching backs photo has not been dropped yet.`);
+      }
+    }
+    for (const bi of backIdx) {
+      if (!usedBack.has(bi)) {
+        promoteRows(sheetResults[bi]);
+        setMsg(`A backs photo with no matching fronts photo - its ${(built.get(sheetResults[bi].id) ?? []).filter((c) => c.state === "ready").length} card(s) are below as separate rows.`);
       }
     }
   }, [hint, sheet, patch]);
