@@ -272,7 +272,6 @@ function Row({ item, onChange, onConfirm, onResolve }: { item: Item; onChange: (
 export default function ScanPage() {
   const [items, setItems] = useState<Item[]>([]);
   const [hint, setHint] = useState("");
-  const [sheet, setSheet] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const next = useRef(1);
   const resolutions = useRef<Record<number, Resolution | null>>({});
@@ -313,7 +312,7 @@ export default function ScanPage() {
       try {
         const { b64, preview } = await shrink(file);
         patch(id, { preview });
-        if (sheet) {
+        {
           const r = await scanSheet({ b64 }, hint);
           // the pile workflow: every sheet photo is scanned, classified by the
           // cards' own side field, and grouped after the whole drop is read
@@ -414,7 +413,7 @@ export default function ScanPage() {
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "Could not process the drop.");
     }
-  }, [hint, sheet, patch]);
+  }, [hint, patch]);
 
   // The saved card's photos live on the harness (card-photos/<user>/<card>/) so
   // the eBay draft can reuse them. Best effort - a failed store never blocks the save.
@@ -543,10 +542,6 @@ export default function ScanPage() {
       >
         <span>Drop photos here, or paste (Ctrl+V)</span>
         <input type="file" accept="image/*" multiple onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }} />
-        <label className="flex items-center gap-2 text-zinc-700">
-          <input type="checkbox" checked={sheet} onChange={(e) => setSheet(e.target.checked)} />
-          Sheet (multiple cards): fronts photo, then backs photo - pairs merge by position
-        </label>
         <input value={hint} onChange={(e) => setHint(e.target.value)} placeholder="Optional hint for the reader, e.g. 2026 Topps Chrome"
           className="w-full max-w-md rounded border border-zinc-300 px-2 py-1 text-zinc-900" />
       </div>
