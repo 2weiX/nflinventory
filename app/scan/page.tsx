@@ -282,6 +282,7 @@ export default function ScanPage() {
   const patch = useCallback((id: number, p: Partial<Item>) => setItems((cur) => cur.map((i) => (i.id === id ? { ...i, ...p } : i))), []);
 
   const add = useCallback(async (files: File[]) => {
+    try {
     // The pile workflow (owner flow): he drops a bunch of photos and the engine
     // figures out what's what. Every sheet photo is scanned, classified by the
     // cards' own side field, then fronts-groups are paired with backs-groups by
@@ -329,6 +330,7 @@ export default function ScanPage() {
     // field, pair fronts-groups with backs-groups by player-name overlap, and
     // merge the best pairs with orientation voting. Leftovers stay as rows.
     const nameOf = (f: ReviewForm) => f.player_names.toLowerCase().replace(/[^a-z ]/g, "").split(" / ")[0].trim();
+    const fileOf = (res: { name: string }): File | undefined => fileRef.current.get(res.name);
     // rows are built once per sheet scan: the crops are cut here too
     const built = new Map<number, Item[]>();
     for (const res of sheetResults) {
@@ -346,7 +348,6 @@ export default function ScanPage() {
       }));
       built.set(res.id, cards);
     }
-    const fileOf = (res: { name: string }): File | undefined => fileRef.current.get(res.name);
     const rowNameSets = new Map<number, string[]>();
     for (const res of sheetResults) rowNameSets.set(res.id, (built.get(res.id) ?? []).filter((c) => c.state === "ready").map((c) => nameOf(c.form)));
     const isBacks = sheetResults.map((res) => {
@@ -409,6 +410,9 @@ export default function ScanPage() {
         promoteRows(sheetResults[bi]);
         setMsg(`A backs photo with no matching fronts photo - its ${(built.get(sheetResults[bi].id) ?? []).filter((c) => c.state === "ready").length} card(s) are below as separate rows.`);
       }
+    }
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Could not process the drop.");
     }
   }, [hint, sheet, patch]);
 
