@@ -316,6 +316,33 @@ export default function ScanPage() {
             // shift every back after an unreadable one onto the wrong front
             const readyByIndex = new Map(ready.map((c) => [c.index, c]));
             if (fronts.length > 0 && ready.length === fronts.length) {
+              // the owner shoots the same positions; a rotated shot changes the
+              // reading order. The backs carry the player names: try the four
+              // orientation mappings and let the names vote.
+              const norm = (v: string) => v.toLowerCase().replace(/[^a-z ]/g, "").split(" / ")[0].trim();
+              const mappings = [
+                (i: number) => i,
+                (i: number) => fronts.length - 1 - i,          // the shot rotated 180°
+                (i: number) => { const rows = Math.ceil(fronts.length / 2); const r = i % rows, c2 = Math.floor(i / rows); return r * 2 + (c2 ? 1 : 0); }, // column-major
+                (i: number) => { const rows = Math.ceil(fronts.length / 2); const r = i % rows, c2 = Math.floor(i / rows); return (rows - 1 - r) * 2 + (c2 ? 1 : 0); },
+              ];
+              let bestMap = mappings[0], bestVotes = -1;
+              for (const m of mappings) {
+                let votes = 0;
+                for (let i = 0; i < fronts.length; i++) {
+                  const back = readyByIndex.get(m(i) + 1);
+                  if (!back) continue;
+                  const fn = norm(fronts[i].form.player_names), bn = norm(back.form.player_names);
+                  if (fn && bn && (bn.includes(fn) || fn.includes(bn) || fn.split(" ").some((w) => w.length > 3 && bn.includes(w)))) votes++;
+                }
+                if (votes > bestVotes) { bestVotes = votes; bestMap = m; }
+              }
+              if (bestVotes < Math.ceil(fronts.length / 2)) {
+                // the names disagree: this backs photo is a different batch
+                setMsg(`Not merged: the backs photo shows different cards than the pending ${fronts.length} fronts (the player names do not match). The rows below are separate.`);
+                continue;
+              }
+              const mapIndex = bestMap;
               // this scan is the backs: merge into the fronts, remove the backs'
               // own rows, and carry the back photo so the row shows both sides
               const backIds = new Set(cards.map((c) => c.id));
@@ -324,13 +351,15 @@ export default function ScanPage() {
                 .map((i) => {
                   const at = fronts.findIndex((f) => f.id === i.id);
                   if (at < 0) return i;
-                  const back = readyByIndex.get(at + 1) as Item | undefined;
+                  const back = readyByIndex.get(mapIndex(at) + 1) as Item | undefined;
                   if (!back) return i;
                   // the fields changed: the old tick and the old checklist pick are void
                   resolutions.current[i.id] = null;
                   return { ...i, form: fillEmptyFields(i.form, back.form), preview2: back.preview, reviewed: false, pick: undefined };
                 }));
-              setMsg(`Merged the backs into the ${fronts.length} fronts by position.`);
+              setMsg(bestVotes > 0 && bestMap !== mappings[0]
+                ? `Merged the backs into the ${fronts.length} fronts - the photo was rotated, the order was corrected by the player names.`
+                : `Merged the backs into the ${fronts.length} fronts by position.`);
               pendingFronts.current = [];
               continue;
             }
