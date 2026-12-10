@@ -304,7 +304,10 @@ export default function ScanPage() {
         return res.r.cards.map((c) => rowsFromCard(c, i.name, i.preview));
       }).flat());
     };
-    for (const file of files.filter((f) => f.type.startsWith("image/"))) {
+    const images = files.filter((f) => f.type.startsWith("image/"));
+    let done = 0;
+    setMsg(`Scanning ${images.length} photo(s)...`);
+    const scanOne = async (file: File) => {
       const id = next.current++;
       const name = file.name || "pasted photo";
       fileRef.current.set(name, file);
@@ -317,14 +320,25 @@ export default function ScanPage() {
           // the pile workflow: every sheet photo is scanned, classified by the
           // cards' own side field, and grouped after the whole drop is read
           sheetResults.push({ id, name, preview, r });
-          continue;
         }
-        const r = await scan(b64, hint);
-        patch(id, { state: "ready", form: formFrom(r.candidate), candidate: r.candidate, model: `${r.provider} · ${r.model}`, confidence: r.candidate.confidence });
       } catch (e) {
         patch(id, { state: "error", error: e instanceof Error ? e.message : "Scan failed." });
+      } finally {
+        done++;
+        if (done % 5 === 0 || done === images.length) setMsg(`Scanning... ${done}/${images.length} photos done.`);
       }
-    }
+    };
+    // three photos at a time: the harness reads each sheet's cards in parallel,
+    // so this keeps every seat busy without stampeding it
+    const queue = [...images];
+    const workers = Array.from({ length: Math.min(3, queue.length) }, async () => {
+      for (;;) {
+        const file = queue.shift();
+        if (!file) return;
+        await scanOne(file);
+      }
+    });
+    await Promise.all(workers);
     // The pile workflow, stage 2: classify each sheet scan by its cards' side
     // field, pair fronts-groups with backs-groups by player-name overlap, and
     // merge the best pairs with orientation voting. Leftovers stay as rows.
