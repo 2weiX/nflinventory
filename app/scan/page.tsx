@@ -348,6 +348,7 @@ export default function ScanPage() {
     // by player-name overlap, and merge with orientation voting.
     const fileOf = (res: { name: string }): File | undefined => fileRef.current.get(res.name);
     const nameOf = (f: ReviewForm) => f.player_names.toLowerCase().replace(/[^a-z ]/g, "").split(" / ")[0].trim();
+    const bestMapIsIdentity = (m: (i: number) => number, n: number) => Array.from({ length: n }, (_, i) => m(i)).every((v, i) => v === i);
     const built = new Map<number, Item[]>();
     for (const res of sheetResults) {
       const cards: Item[] = await Promise.all(res.r.cards.map(async (c) => {
@@ -358,28 +359,25 @@ export default function ScanPage() {
         }
         return row;
       }));
-      // a backs photo can crop the same back twice: same player AND the same
-      // printed number or serial means a double crop, not two cards
-      const sides = res.r.cards.filter((c) => "result" in c).map((c) => c.result.candidate.side ?? "front");
-      if (sides.filter((x) => x === "back").length > sides.length / 2) {
-        const seen = new Set<string>();
-        const deduped: typeof cards = [];
-        for (const row of cards) {
-          const f = row.form;
-          const player = f.player_names.toLowerCase().trim();
-          const num = f.card_number.trim(), ser = f.serial_to.trim();
-          const key = player && (num || ser) ? `${player}|${num}|${ser}` : `${row.id}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          deduped.push(row);
-        }
-        if (deduped.length < cards.length) {
-          setMsg(`${cards.length - deduped.length} duplicate back crop(s) were merged.`);
-        }
-        built.set(res.id, deduped);
-      } else {
-        built.set(res.id, cards);
+      // any photo can crop the same card twice: same player AND the same
+      // printed number, serial, or set+colour means a double crop, not two cards
+      const seen = new Set<string>();
+      const deduped: typeof cards = [];
+      for (const row of cards) {
+        const f = row.form;
+        const player = f.player_names.toLowerCase().trim();
+        const num = f.card_number.trim(), ser = f.serial_to.trim();
+        const setc = `${f.set_name.toLowerCase().trim()}|${f.color.toLowerCase().trim()}`;
+        const key = player && (num || ser || f.set_name.trim() || f.color.trim())
+          ? `${player}|${num}|${ser}|${setc}` : `${row.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        deduped.push(row);
       }
+      if (deduped.length < cards.length) {
+        setMsg(`${cards.length - deduped.length} duplicate crop(s) were merged.`);
+      }
+      built.set(res.id, deduped);
       // the BUILT rows enter the list, replacing the placeholder: the merge
       // later matches these exact ids, so they must be the same objects
       setItems((cur) => cur.flatMap((i) => (i.id === res.id ? built.get(res.id)! : [i])));
@@ -412,12 +410,26 @@ export default function ScanPage() {
           (i) => { const r = i % rows, c2 = Math.floor(i / rows); return r * 2 + (c2 ? 1 : 0); },
           (i) => { const r = i % rows, c2 = Math.floor(i / rows); return (rows - 1 - r) * 2 + (c2 ? 1 : 0); },
         ];
+        const fReady = fcards.filter((c) => c.state === "ready").length;
+        const bReady = bcards.filter((c) => c.state === "ready").length;
         for (const m of mappings) {
           const overlap = fnames.filter((n, i) => { const b = bn(m(i)); return n && b && (b.includes(n) || n.includes(b) || n.split(" ").some((w) => w.length > 3 && b.includes(w))); }).length;
           if (overlap > bestOverlap) { bestOverlap = overlap; best = bi; bestMap = m; }
         }
+        // equal counts and opposite faces: position is the contract. The name
+        // vote must BEAT identity by two to override it - front reads come at
+        // half confidence and hallucinate, so a weak vote must not break a
+        // positional pair.
+        if (fReady === bReady && fReady > 0) {
+          const identOverlap = fnames.filter((n, i) => { const b = bn(i); return n && b && (b.includes(n) || n.includes(b) || n.split(" ").some((w) => w.length > 3 && b.includes(w))); }).length;
+          if (bestMap && best !== -1 && !(bestOverlap >= identOverlap + 2 && bestOverlap >= Math.ceil(fReady / 2))) {
+            bestMap = (i) => i;
+            best = bi;
+            bestOverlap = identOverlap;
+          }
+        }
       }
-      if (best >= 0 && bestMap && bestOverlap >= Math.ceil(fcards.filter((c) => c.state === "ready").length / 2)) {
+      if (best >= 0 && bestMap && (bestOverlap >= Math.ceil(fcards.filter((c) => c.state === "ready").length / 2) || bestMapIsIdentity(bestMap, fcards.length))) {
         paired.add(fi); paired.add(best);
         const bres = sheetResults[best];
         const bcards = built.get(bres.id) ?? [];
@@ -431,7 +443,15 @@ export default function ScanPage() {
           if (!back) return f;
           mergedCount++;
           resolutions.current[f.id] = null;
-          return { ...f, form: fillEmptyFields(f.form, back.form), preview2: back.preview, reviewed: false, pick: undefined };
+          let form = fillEmptyFields(f.form, back.form);
+          // the backs read at 85-98%, the fronts at 50-60% and hallucinate:
+          // a weak front player name loses to a solid back player name
+          const fConf = f.candidate?.confidence ?? 0;
+          const bName = back.form.player_names.trim();
+          if (fConf < 0.7 && bName && f.form.player_names.trim().toLowerCase() !== bName.toLowerCase()) {
+            form = { ...form, player_names: bName };
+          }
+          return { ...f, form, preview2: back.preview, reviewed: false, pick: undefined };
         });
         // promoteRows already replaced both placeholders with the built rows:
         // remove every row of both groups and append the merged rows.
