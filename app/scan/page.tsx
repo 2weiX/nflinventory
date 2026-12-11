@@ -380,11 +380,12 @@ export default function ScanPage() {
       } else {
         built.set(res.id, cards);
       }
-      // the rows enter the list now - merged or not, they are reviewable
-      promoteRows(res);
+      // the BUILT rows enter the list, replacing the placeholder: the merge
+      // later matches these exact ids, so they must be the same objects
+      setItems((cur) => cur.flatMap((i) => (i.id === res.id ? built.get(res.id)! : [i])));
     }
     const rowNameSets = new Map<number, string[]>();
-    for (const res of sheetResults) rowNameSets.set(res.id, (built.get(res.id) ?? []).filter((c) => c.state === "ready").map((c) => nameOf(c.form)));
+    for (const res of sheetResults) rowNameSets.set(res.id, (built.get(res.id) ?? []).map((c) => (c.state === "ready" ? nameOf(c.form) : "")));
     // The model's side field is one vote, not the rule: what makes two sheets a
     // pair is that their player names overlap. Pair every unpaired group with
     // its best-overlap partner; the merge fills only empty fields, so pairing
@@ -400,7 +401,9 @@ export default function ScanPage() {
         if (bi === fi || paired.has(bi)) continue;
         const bcards = built.get(sheetResults[bi].id) ?? [];
         const readyByIndex = new Map(bcards.filter((c) => c.state === "ready").map((c) => [c.index ?? 0, c]));
-        const fnames = fcards.filter((c) => c.state === "ready").map((c) => nameOf(c.form));
+        // positions must align with the cards' own indexes: blanks stay in for
+        // errored fronts, so position i is card index i+1 for the vote and the merge
+        const fnames = fcards.map((c) => (c.state === "ready" ? nameOf(c.form) : ""));
         const bn = (i: number) => { const b = readyByIndex.get(i + 1); return b ? nameOf(b.form) : ""; };
         const rows = Math.ceil(fnames.length / 2);
         const mappings: ((i: number) => number)[] = [
