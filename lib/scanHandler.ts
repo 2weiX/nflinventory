@@ -246,11 +246,11 @@ export async function handleSheet(body: NonNullable<ScanBody>, deps: ScanDeps): 
           : null);
       if (harness) {
         try {
-          // mode photo: the whole image in one model call, every card reported -
-          // no grid input (the owner ruling: auto-recognize, not ask)
+          // mode auto (the harness default): Jev counts and locates the cards,
+          // OpenCV crops each one upright, the band readers read the crops -
+          // per-card images come back for the review rows
           const out = await harness(Buffer.from(b64, "base64"), mediaType, {
             hint: typeof body.hint === "string" ? body.hint : undefined,
-            mode: "photo",
           });
           return { status: 200, json: out };
         } catch (e) {

@@ -46,8 +46,8 @@ describe("S15d: the harness fallback", () => {
     assert.equal(first.result?.candidate.player_names, "Fernando Mendoza");
     const passed = seen[0] as [string, string, Record<string, unknown>];
     assert.equal(passed[2].hint, "2026 Topps Chrome");   // the hint travels for the checklist
-    // phone photos carry no grid: the whole-photo mode reads every card itself
-    assert.equal(passed[2].mode, "photo");
+    // no mode is pinned: the harness default (auto) locates and crops the cards
+    assert.equal(passed[2].mode, undefined);
   });
 
   it("still answers unavailable when no harness is configured", async () => {
