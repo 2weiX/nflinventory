@@ -396,22 +396,32 @@ export default function ScanPage() {
       if (best >= 0 && bestMap && bestOverlap >= Math.ceil(fcards.filter((c) => c.state === "ready").length / 2)) {
         usedBack.add(best);
         const bres = sheetResults[best];
-        const backIds = new Set((built.get(bres.id) ?? []).map((c) => c.id));
-        const readyByIndex = new Map((built.get(bres.id) ?? []).filter((c) => c.state === "ready").map((c) => [c.index ?? 0, c]));
+        const bcards = built.get(bres.id) ?? [];
+        const backIds = new Set(bcards.map((c) => c.id));
+        const readyByIndex = new Map(bcards.filter((c) => c.state === "ready").map((c) => [c.index ?? 0, c]));
         const rotate = bestMap !== ((i: number) => i);
-        setItems((cur) => cur
-          .filter((i) => !backIds.has(i.id))
-          .map((i) => {
-            const at = fcards.findIndex((f) => f.id === i.id);
-            if (at < 0) return i;
-            const back = readyByIndex.get(bestMap!(at) + 1) as Item | undefined;
-            if (!back) return i;
-            resolutions.current[i.id] = null;
-            return { ...i, form: fillEmptyFields(i.form, back.form), preview2: back.preview, reviewed: false, pick: undefined };
-          }));
-        setMsg(rotate
-          ? `Merged the backs into ${fcards.filter((c) => c.state === "ready").length} fronts - the photo was rotated, the order was corrected by the player names.`
-          : `Merged the backs into ${fcards.filter((c) => c.state === "ready").length} fronts.`);
+        // the merged rows are built from the data in hand - fronts, backs, the
+        // chosen orientation - and replace both placeholders in one pass. No
+        // lookup in component state: that lookup is what silently did nothing.
+        const fcardIds = new Set(fcards.map((c) => c.id));
+        let mergedCount = 0;
+        const mergedRows = fcards.map((f, at) => {
+          const back = readyByIndex.get(bestMap!(at) + 1) as Item | undefined;
+          if (!back) return f;
+          mergedCount++;
+          resolutions.current[f.id] = null;
+          return { ...f, form: fillEmptyFields(f.form, back.form), preview2: back.preview, reviewed: false, pick: undefined };
+        });
+        setItems((cur) => {
+          const out: Item[] = [];
+          for (const i of cur) {
+            if (i.id === fres.id) { out.push(...mergedRows); continue; }
+            if (backIds.has(i.id) || fcardIds.has(i.id)) continue;
+            out.push(i);
+          }
+          return out;
+        });
+        setMsg((rotate ? "Merged the backs into 6 fronts - the photo was rotated, the order was corrected by the player names." : `Merged the backs into ${mergedCount} fronts.`) + (mergedCount < fcards.length ? ` (${fcards.length - mergedCount} row(s) had no readable back.)` : ""));
       } else {
         setMsg(sheetResults[fi].r.note ?? `Read ${fcards.filter((c) => c.state === "ready").length} card(s). The matching backs photo has not been dropped yet.`);
       }
