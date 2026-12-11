@@ -299,12 +299,6 @@ export default function ScanPage() {
         ? { state: "ready" as const, form: formFrom(c.result.candidate), candidate: c.result.candidate, model: `${c.result.provider} · ${c.result.model}`, confidence: c.result.candidate.confidence }
         : { state: "error" as const, form: blank, error: c.error }),
     });
-    const promoteRows = (res: { id: number; r: SheetScanResult }) => {
-      setItems((cur) => cur.map((i) => {
-        if (i.id !== res.id || !("cards" in res.r)) return i;
-        return res.r.cards.map((c) => rowsFromCard(c, i.name, i.preview));
-      }).flat());
-    };
     const images = files.filter((f) => f.type.startsWith("image/"));
     let done = 0;
     setMsg(`Scanning ${images.length} photo(s)...`);
@@ -348,7 +342,6 @@ export default function ScanPage() {
     // by player-name overlap, and merge with orientation voting.
     const fileOf = (res: { name: string }): File | undefined => fileRef.current.get(res.name);
     const nameOf = (f: ReviewForm) => f.player_names.toLowerCase().replace(/[^a-z ]/g, "").split(" / ")[0].trim();
-    const bestMapIsIdentity = (m: (i: number) => number, n: number) => Array.from({ length: n }, (_, i) => m(i)).every((v, i) => v === i);
     const built = new Map<number, Item[]>();
     for (const res of sheetResults) {
       const cards: Item[] = await Promise.all(res.r.cards.map(async (c) => {
@@ -382,65 +375,32 @@ export default function ScanPage() {
       // later matches these exact ids, so they must be the same objects
       setItems((cur) => cur.flatMap((i) => (i.id === res.id ? built.get(res.id)! : [i])));
     }
-    const rowNameSets = new Map<number, string[]>();
-    for (const res of sheetResults) rowNameSets.set(res.id, (built.get(res.id) ?? []).map((c) => (c.state === "ready" ? nameOf(c.form) : "")));
-    // The model's side field is one vote, not the rule: what makes two sheets a
-    // pair is that their player names overlap. Pair every unpaired group with
-    // its best-overlap partner; the merge fills only empty fields, so pairing
-    // two genuine fronts sheets of the same cards would be a no-op anyway.
-    const paired = new Set<number>();
+    // Stage 2, final form: the owner photographs fronts and backs in the same
+    // position, so pairing is positional one-to-one - no votes, no thresholds,
+    // no luck. Names are only reported, never gatekeepers.
+    const majoritySide = (res: { id: number }): string => {
+      const rows = built.get(res.id) ?? [];
+      const sides = rows.filter((r) => r.state === "ready" && r.candidate).map((r) => (r.candidate as { side?: string }).side ?? "front");
+      return sides.filter((x) => x === "back").length > sides.length / 2 ? "back" : "front";
+    };
     const order = sheetResults.map((_, i) => i);
-    for (const fi of order) {
-      if (paired.has(fi)) continue;
-      const fres = sheetResults[fi];
-      const fcards = built.get(fres.id) ?? [];
-      let best = -1, bestOverlap = 0, bestMap: ((i: number) => number) | null = null;
-      for (const bi of order) {
-        if (bi === fi || paired.has(bi)) continue;
-        const bcards = built.get(sheetResults[bi].id) ?? [];
-        const readyByIndex = new Map(bcards.filter((c) => c.state === "ready").map((c) => [c.index ?? 0, c]));
-        // positions must align with the cards' own indexes: blanks stay in for
-        // errored fronts, so position i is card index i+1 for the vote and the merge
-        const fnames = fcards.map((c) => (c.state === "ready" ? nameOf(c.form) : ""));
-        const bn = (i: number) => { const b = readyByIndex.get(i + 1); return b ? nameOf(b.form) : ""; };
-        const rows = Math.ceil(fnames.length / 2);
-        const mappings: ((i: number) => number)[] = [
-          (i) => i,
-          (i) => fnames.length - 1 - i,
-          (i) => { const r = i % rows, c2 = Math.floor(i / rows); return r * 2 + (c2 ? 1 : 0); },
-          (i) => { const r = i % rows, c2 = Math.floor(i / rows); return (rows - 1 - r) * 2 + (c2 ? 1 : 0); },
-        ];
-        const fReady = fcards.filter((c) => c.state === "ready").length;
-        const bReady = bcards.filter((c) => c.state === "ready").length;
-        for (const m of mappings) {
-          const overlap = fnames.filter((n, i) => { const b = bn(m(i)); return n && b && (b.includes(n) || n.includes(b) || n.split(" ").some((w) => w.length > 3 && b.includes(w))); }).length;
-          if (overlap > bestOverlap) { bestOverlap = overlap; best = bi; bestMap = m; }
-        }
-        // equal counts and opposite faces: position is the contract. The name
-        // vote must BEAT identity by two to override it - front reads come at
-        // half confidence and hallucinate, so a weak vote must not break a
-        // positional pair.
-        if (fReady === bReady && fReady > 0) {
-          const identOverlap = fnames.filter((n, i) => { const b = bn(i); return n && b && (b.includes(n) || n.includes(b) || n.split(" ").some((w) => w.length > 3 && b.includes(w))); }).length;
-          if (bestMap && best !== -1 && !(bestOverlap >= identOverlap + 2 && bestOverlap >= Math.ceil(fReady / 2))) {
-            bestMap = (i) => i;
-            best = bi;
-            bestOverlap = identOverlap;
-          }
-        }
-      }
-      if (best >= 0 && bestMap && (bestOverlap >= Math.ceil(fcards.filter((c) => c.state === "ready").length / 2) || bestMapIsIdentity(bestMap, fcards.length))) {
-        paired.add(fi); paired.add(best);
-        const bres = sheetResults[best];
-        const bcards = built.get(bres.id) ?? [];
-        const backIds = new Set(bcards.map((c) => c.id));
-        const readyByIndex = new Map(bcards.filter((c) => c.state === "ready").map((c) => [c.index ?? 0, c]));
-        const rotate = bestMap !== ((i: number) => i);
-        const fcardIds = new Set(fcards.map((c) => c.id));
-        let mergedCount = 0;
-        const mergedRows = fcards.map((f, at) => {
-          const back = readyByIndex.get(bestMap!(at) + 1) as Item | undefined;
-          if (!back) return f;
+    let mergeNote = "";
+    for (let x = 0; x + 1 < order.length; x += 2) {
+      let first = sheetResults[order[x]];
+      let second = sheetResults[order[x + 1]];
+      // the front photo builds the row, the back photo fills it
+      if (majoritySide(first) === "back" && majoritySide(second) === "front") [first, second] = [second, first];
+      const frows = built.get(first.id) ?? [];
+      const brows = built.get(second.id) ?? [];
+      const fcardIds = new Set(frows.map((r) => r.id));
+      const backIds = new Set(brows.map((r) => r.id));
+      const n = Math.min(frows.length, brows.length);
+      let mergedCount = 0, nameAgree = 0, nameDiffer = 0;
+      const mergedRows: Item[] = [];
+      for (let k = 0; k < frows.length; k++) {
+        const f = frows[k];
+        const back = k < brows.length ? brows[k] : undefined;
+        if (back && f.state === "ready" && back.state === "ready") {
           mergedCount++;
           resolutions.current[f.id] = null;
           let form = fillEmptyFields(f.form, back.form);
@@ -451,18 +411,30 @@ export default function ScanPage() {
           if (fConf < 0.7 && bName && f.form.player_names.trim().toLowerCase() !== bName.toLowerCase()) {
             form = { ...form, player_names: bName };
           }
-          return { ...f, form, preview2: back.preview, reviewed: false, pick: undefined };
-        });
-        // promoteRows already replaced both placeholders with the built rows:
-        // remove every row of both groups and append the merged rows.
-        setItems((cur) => {
-          const kept = cur.filter((i) => !backIds.has(i.id) && !fcardIds.has(i.id));
-          return [...kept, ...mergedRows];
-        });
-        setMsg((rotate ? "Merged the backs into 6 fronts - the photo was rotated, the order was corrected by the player names." : `Merged the backs into ${mergedCount} fronts.`) + (mergedCount < fcards.length ? ` (${fcards.length - mergedCount} row(s) had no readable back.)` : ""));
-      } else {
-        setMsg(sheetResults[fi].r.note ?? `Read ${fcards.filter((c) => c.state === "ready").length} card(s). The matching backs photo has not been dropped yet.`);
+          const fn = nameOf(f.form), bn2 = nameOf(back.form);
+          if (fn && bn2) {
+            if (fn === bn2 || fn.split(" ").some((w) => w.length > 3 && bn2.includes(w)) || bn2.split(" ").some((w) => w.length > 3 && fn.includes(w))) nameAgree++;
+            else nameDiffer++;
+          }
+          mergedRows.push({ ...f, form, preview2: back.preview, reviewed: false, pick: undefined });
+        } else {
+          mergedRows.push({ ...f, preview2: back && back.state === "ready" ? back.preview : f.preview2 });
+        }
       }
+      // backs beyond the fronts count stay as their own rows
+      const extraBacks = brows.slice(frows.length);
+      setItems((cur) => {
+        const kept = cur.filter((i) => !backIds.has(i.id) && !fcardIds.has(i.id));
+        return [...kept, ...mergedRows, ...extraBacks];
+      });
+      mergeNote = `Paired ${mergedCount} card(s) front-to-back by position` +
+        (nameAgree + nameDiffer > 0 ? ` (the names agree on ${nameAgree}, differ on ${nameDiffer} - differing pairs are worth a look)` : "") +
+        (frows.length !== brows.length ? ` (${Math.abs(frows.length - brows.length)} row(s) had no partner.)` : "");
+    }
+    if (mergeNote) setMsg(mergeNote);
+    else if (order.length === 1) {
+      const only = built.get(sheetResults[0].id) ?? [];
+      setMsg(sheetResults[0].r.note ?? `Read ${only.filter((c) => c.state === "ready").length} card(s). The matching photo has not been dropped yet - drop the other side and they pair by position.`);
     }
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "Could not process the drop.");
