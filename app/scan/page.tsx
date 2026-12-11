@@ -352,25 +352,9 @@ export default function ScanPage() {
         }
         return row;
       }));
-      // any photo can crop the same card twice: same player AND the same
-      // printed number, serial, or set+colour means a double crop, not two cards
-      const seen = new Set<string>();
-      const deduped: typeof cards = [];
-      for (const row of cards) {
-        const f = row.form;
-        const player = f.player_names.toLowerCase().trim();
-        const num = f.card_number.trim(), ser = f.serial_to.trim();
-        const setc = `${f.set_name.toLowerCase().trim()}|${f.color.toLowerCase().trim()}`;
-        const key = player && (num || ser || f.set_name.trim() || f.color.trim())
-          ? `${player}|${num}|${ser}|${setc}` : `${row.id}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        deduped.push(row);
-      }
-      if (deduped.length < cards.length) {
-        setMsg(`${cards.length - deduped.length} duplicate crop(s) were merged.`);
-      }
-      built.set(res.id, deduped);
+      // double crops are dropped by the harness on image content (dHash) -
+      // read-text dedupe here ate honest cards when weak front reads collided
+      built.set(res.id, cards);
       // the BUILT rows enter the list, replacing the placeholder: the merge
       // later matches these exact ids, so they must be the same objects
       setItems((cur) => cur.flatMap((i) => (i.id === res.id ? built.get(res.id)! : [i])));
