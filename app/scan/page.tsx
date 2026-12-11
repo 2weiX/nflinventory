@@ -358,7 +358,28 @@ export default function ScanPage() {
         }
         return row;
       }));
-      built.set(res.id, cards);
+      // a backs photo can crop the same back twice: same player AND the same
+      // printed number or serial means a double crop, not two cards
+      const sides = res.r.cards.filter((c) => "result" in c).map((c) => c.result.candidate.side ?? "front");
+      if (sides.filter((x) => x === "back").length > sides.length / 2) {
+        const seen = new Set<string>();
+        const deduped: typeof cards = [];
+        for (const row of cards) {
+          const f = row.form;
+          const player = f.player_names.toLowerCase().trim();
+          const num = f.card_number.trim(), ser = f.serial_to.trim();
+          const key = player && (num || ser) ? `${player}|${num}|${ser}` : `${row.id}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          deduped.push(row);
+        }
+        if (deduped.length < cards.length) {
+          setMsg(`${cards.length - deduped.length} duplicate back crop(s) were merged.`);
+        }
+        built.set(res.id, deduped);
+      } else {
+        built.set(res.id, cards);
+      }
       // the rows enter the list now - merged or not, they are reviewable
       promoteRows(res);
     }
@@ -409,14 +430,11 @@ export default function ScanPage() {
           resolutions.current[f.id] = null;
           return { ...f, form: fillEmptyFields(f.form, back.form), preview2: back.preview, reviewed: false, pick: undefined };
         });
+        // promoteRows already replaced both placeholders with the built rows:
+        // remove every row of both groups and append the merged rows.
         setItems((cur) => {
-          const out: Item[] = [];
-          for (const i of cur) {
-            if (i.id === fres.id) { out.push(...mergedRows); continue; }
-            if (backIds.has(i.id) || fcardIds.has(i.id)) continue;
-            out.push(i);
-          }
-          return out;
+          const kept = cur.filter((i) => !backIds.has(i.id) && !fcardIds.has(i.id));
+          return [...kept, ...mergedRows];
         });
         setMsg((rotate ? "Merged the backs into 6 fronts - the photo was rotated, the order was corrected by the player names." : `Merged the backs into ${mergedCount} fronts.`) + (mergedCount < fcards.length ? ` (${fcards.length - mergedCount} row(s) had no readable back.)` : ""));
       } else {
