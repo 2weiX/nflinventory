@@ -287,6 +287,7 @@ export default function ScanPage() {
     // cards' own side field, then fronts-groups are paired with backs-groups by
     // player-name overlap and merged with orientation voting. Leftovers become
     // normal review rows.
+    setMsg(null); // a stale message from the last drop must not describe this one
     const sheetResults: { id: number; name: string; preview: string; r: SheetScanResult }[] = [];
     const rowsFromCard = (c: SheetScanResult["cards"][number], name: string, preview: string, file?: File, n?: number): Item => ({
       id: next.current++,
@@ -363,21 +364,20 @@ export default function ScanPage() {
     }
     const rowNameSets = new Map<number, string[]>();
     for (const res of sheetResults) rowNameSets.set(res.id, (built.get(res.id) ?? []).filter((c) => c.state === "ready").map((c) => nameOf(c.form)));
-    const isBacks = sheetResults.map((res) => {
-      const sides = res.r.cards.filter((c) => "result" in c).map((c) => c.result.candidate.side ?? "front");
-      return sides.filter((x) => x === "back").length > sides.length / 2;
-    });
-    const frontIdx = sheetResults.map((_, i) => i).filter((i) => !isBacks[i]);
-    const backIdx = sheetResults.map((_, i) => i).filter((i) => isBacks[i]);
-    const usedBack = new Set<number>();
-    for (const fi of frontIdx) {
+    // The model's side field is one vote, not the rule: what makes two sheets a
+    // pair is that their player names overlap. Pair every unpaired group with
+    // its best-overlap partner; the merge fills only empty fields, so pairing
+    // two genuine fronts sheets of the same cards would be a no-op anyway.
+    const paired = new Set<number>();
+    const order = sheetResults.map((_, i) => i);
+    for (const fi of order) {
+      if (paired.has(fi)) continue;
       const fres = sheetResults[fi];
       const fcards = built.get(fres.id) ?? [];
       let best = -1, bestOverlap = 0, bestMap: ((i: number) => number) | null = null;
-      for (const bi of backIdx) {
-        if (usedBack.has(bi)) continue;
-        const bres = sheetResults[bi];
-        const bcards = built.get(bres.id) ?? [];
+      for (const bi of order) {
+        if (bi === fi || paired.has(bi)) continue;
+        const bcards = built.get(sheetResults[bi].id) ?? [];
         const readyByIndex = new Map(bcards.filter((c) => c.state === "ready").map((c) => [c.index ?? 0, c]));
         const fnames = fcards.filter((c) => c.state === "ready").map((c) => nameOf(c.form));
         const bn = (i: number) => { const b = readyByIndex.get(i + 1); return b ? nameOf(b.form) : ""; };
@@ -394,15 +394,12 @@ export default function ScanPage() {
         }
       }
       if (best >= 0 && bestMap && bestOverlap >= Math.ceil(fcards.filter((c) => c.state === "ready").length / 2)) {
-        usedBack.add(best);
+        paired.add(fi); paired.add(best);
         const bres = sheetResults[best];
         const bcards = built.get(bres.id) ?? [];
         const backIds = new Set(bcards.map((c) => c.id));
         const readyByIndex = new Map(bcards.filter((c) => c.state === "ready").map((c) => [c.index ?? 0, c]));
         const rotate = bestMap !== ((i: number) => i);
-        // the merged rows are built from the data in hand - fronts, backs, the
-        // chosen orientation - and replace both placeholders in one pass. No
-        // lookup in component state: that lookup is what silently did nothing.
         const fcardIds = new Set(fcards.map((c) => c.id));
         let mergedCount = 0;
         const mergedRows = fcards.map((f, at) => {
@@ -424,11 +421,6 @@ export default function ScanPage() {
         setMsg((rotate ? "Merged the backs into 6 fronts - the photo was rotated, the order was corrected by the player names." : `Merged the backs into ${mergedCount} fronts.`) + (mergedCount < fcards.length ? ` (${fcards.length - mergedCount} row(s) had no readable back.)` : ""));
       } else {
         setMsg(sheetResults[fi].r.note ?? `Read ${fcards.filter((c) => c.state === "ready").length} card(s). The matching backs photo has not been dropped yet.`);
-      }
-    }
-    for (const bi of backIdx) {
-      if (!usedBack.has(bi)) {
-        setMsg(`A backs photo with no matching fronts photo - its ${(built.get(sheetResults[bi].id) ?? []).filter((c) => c.state === "ready").length} card(s) are below as separate rows.`);
       }
     }
     } catch (e) {
