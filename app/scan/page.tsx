@@ -98,19 +98,33 @@ async function token() {
   return data.session?.access_token ?? "";
 }
 
-/** Downscales to MAX_EDGE and re-encodes as JPEG, lowering quality until the base64 fits. */
-async function shrink(file: File): Promise<{ b64: string; preview: string }> {
+/** WP3: the work copy. Flatbed scans keep FULL resolution (the geometry needs
+ * it: 3000 px failed, full-res q75 passed at max 3 MB). Quality steps down
+ * first, then the long edge in 200 px steps, and work_dpi follows the scale. */
+async function shrink(file: File, scanDpi: number): Promise<{ b64: string; preview: string; workDpi: number }> {
   const bmp = await createImageBitmap(file).catch(() => null);
   if (!bmp) throw new Error("That file is not an image the browser can read.");
-  const k = Math.min(1, MAX_EDGE / Math.max(bmp.width, bmp.height));
   const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bmp.width * k);
-  canvas.height = Math.round(bmp.height * k);
-  canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-  for (const q of [0.85, 0.7, 0.55, 0.4]) {
+  const draw = (k: number) => {
+    canvas.width = Math.round(bmp.width * k);
+    canvas.height = Math.round(bmp.height * k);
+    canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  };
+  let k = 1;
+  for (const q of [0.85, 0.8, 0.75, 0.7]) {
+    draw(k);
     const url = canvas.toDataURL("image/jpeg", q);
     const b64 = url.split(",")[1];
-    if (b64.length <= MAX_B64) return { b64, preview: url };
+    if (b64.length <= MAX_B64) return { b64, preview: url, workDpi: Math.round(scanDpi * k) };
+  }
+  while (k > 0.2) {
+    k = Math.max(0.2, k - 200 / Math.max(bmp.width, bmp.height));
+    draw(k);
+    for (const q of [0.7, 0.55]) {
+      const url = canvas.toDataURL("image/jpeg", q);
+      const b64 = url.split(",")[1];
+      if (b64.length <= MAX_B64) return { b64, preview: url, workDpi: Math.round(scanDpi * k) };
+    }
   }
   throw new Error("Could not shrink that photo under 5 MB.");
 }
@@ -129,11 +143,11 @@ async function scan(b64: string, hint: string) {
 class Unavailable extends Error {}
 
 /** Sheet mode: the shrunk photo goes up (the original can exceed Vercel's body cap); the server splits or falls back to the harness whole-photo read. */
-async function scanSheet(shrunk: { b64: string }, hint: string): Promise<SheetScanResult> {
+async function scanSheet(shrunk: { b64: string }, hint: string, workDpi?: number): Promise<SheetScanResult> {
   const res = await fetch("/api/scan", {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${await token()}` },
-    body: JSON.stringify({ image_b64: shrunk.b64, media_type: "image/jpeg", sheet: true, hint }),
+    body: JSON.stringify({ image_b64: shrunk.b64, media_type: "image/jpeg", sheet: true, hint, work_dpi: workDpi }),
   });
   const json = await res.json().catch(() => ({}));
   if (json.unavailable) throw new Unavailable(json.error);
@@ -277,6 +291,10 @@ export default function ScanPage() {
   const resolutions = useRef<Record<number, Resolution | null>>({});
   // the dropped files by name: the per-card crops are cut after the whole drop is scanned
   const fileRef = useRef<Map<string, File>>(new Map());
+  // WP3: the scanner's true DPI, a setting on this page (the browser cannot read it)
+  const [scanDpi, setScanDpi] = useState(600);
+  const scanDpiRef = useRef(600);
+  useEffect(() => { scanDpiRef.current = scanDpi; }, [scanDpi]);
 
   const patch = useCallback((id: number, p: Partial<Item>) => setItems((cur) => cur.map((i) => (i.id === id ? { ...i, ...p } : i))), []);
 
@@ -308,10 +326,10 @@ export default function ScanPage() {
       fileRef.current.set(name, file);
       setItems((cur) => [...cur, { id, name, preview: "", state: "scanning", form: blank, reviewed: false }]);
       try {
-        const { b64, preview } = await shrink(file);
+        const { b64, preview, workDpi } = await shrink(file, scanDpiRef.current);
         patch(id, { preview });
         {
-          const r = await scanSheet({ b64 }, hint);
+          const r = await scanSheet({ b64 }, hint, workDpi);
           // the pile workflow: every sheet photo is scanned, classified by the
           // cards' own side field, and grouped after the whole drop is read
           sheetResults.push({ id, name, preview, r });
@@ -554,6 +572,10 @@ export default function ScanPage() {
         <input type="file" accept="image/*" multiple onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }} />
         <input value={hint} onChange={(e) => setHint(e.target.value)} placeholder="Optional hint for the reader, e.g. 2026 Topps Chrome"
           className="w-full max-w-md rounded border border-zinc-300 px-2 py-1 text-zinc-900" />
+        <label className="text-xs text-zinc-500">Scanner DPI
+          <input type="number" min={150} max={2400} value={scanDpi} onChange={(e) => setScanDpi(Number(e.target.value) || 600)}
+            className="ml-2 w-24 rounded border border-zinc-300 px-2 py-1 text-zinc-900" />
+        </label>
       </div>
       {msg && <div className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{msg}</div>}
       <div className="space-y-3">

@@ -20,7 +20,7 @@ export type ScanDeps = {
   scan?: typeof scanCard;
 };
 
-export type ScanBody = { image_b64?: unknown; media_type?: unknown; hint?: unknown; sheet?: unknown; scan_scale?: unknown; rows?: unknown; cols?: unknown } | null;
+export type ScanBody = { image_b64?: unknown; media_type?: unknown; hint?: unknown; sheet?: unknown; scan_scale?: unknown; rows?: unknown; cols?: unknown; work_dpi?: unknown } | null;
 
 /** S15d: the harness scan (nfl-mcp scan_sheet). Returns the reply JSON verbatim. */
 export type HarnessFeedback = (
@@ -54,7 +54,7 @@ export function harnessFeedbackFromEnv(env: Env, f: typeof fetch = fetch): Harne
 export type HarnessScan = (
   image: Buffer,
   mediaType: string,
-  opts?: { hint?: string; mode?: "photo" | "split"; rows?: number; cols?: number; scanScale?: number },
+  opts?: { hint?: string; mode?: "photo" | "split"; rows?: number; cols?: number; scanScale?: number; workDpi?: number },
 ) => Promise<SheetScanResult>;
 
 /** The harness whole-photo read can take longer than a split; leave headroom for
@@ -77,6 +77,7 @@ export function harnessScanFromEnv(env: Env, f: typeof fetch = fetch): HarnessSc
         ...(opts?.rows ? { rows: opts.rows } : {}),
         ...(opts?.cols ? { cols: opts.cols } : {}),
         ...(opts?.scanScale ? { scan_scale: opts.scanScale } : {}),
+        ...(opts?.workDpi ? { work_dpi: opts.workDpi } : {}),
       } },
     };
     const res = await f(url, {
@@ -249,8 +250,10 @@ export async function handleSheet(body: NonNullable<ScanBody>, deps: ScanDeps): 
           // mode auto (the harness default): Jev counts and locates the cards,
           // OpenCV crops each one upright, the band readers read the crops -
           // per-card images come back for the review rows
+          const wdpi = Number(body.work_dpi);
           const out = await harness(Buffer.from(b64, "base64"), mediaType, {
             hint: typeof body.hint === "string" ? body.hint : undefined,
+            ...(wdpi >= 150 && wdpi <= 2400 ? { workDpi: wdpi } : {}),
           });
           return { status: 200, json: out };
         } catch (e) {
