@@ -16,13 +16,15 @@ export type ScanDeps = {
   harnessFeedback?: HarnessFeedback;
   /** WP4: deterministic pairing of two locate_sheet replies. */
   harnessPair?: ReturnType<typeof harnessPairFromEnv>;
+  /** WP6: one read per card pair. */
+  harnessReadPair?: ReturnType<typeof harnessReadPairFromEnv>;
   now?: () => number;
   /** Sheet mode: the crop service and the single-card scan, injectable for tests. */
   splitSheet?: (image: Buffer, mediaType: string, opts?: { scanScale?: number; rows?: number; cols?: number }) => Promise<SplitResult>;
   scan?: typeof scanCard;
 };
 
-export type ScanBody = { image_b64?: unknown; media_type?: unknown; hint?: unknown; sheet?: unknown; scan_scale?: unknown; rows?: unknown; cols?: unknown; work_dpi?: unknown; pair?: { sheet_a: unknown; sheet_b: unknown } } | null;
+export type ScanBody = { image_b64?: unknown; media_type?: unknown; hint?: unknown; sheet?: unknown; scan_scale?: unknown; rows?: unknown; cols?: unknown; work_dpi?: unknown; pair?: { sheet_a: unknown; sheet_b: unknown }; read_pair?: { front_b64: unknown; back_b64: unknown } } | null;
 
 /** S15d: the harness scan (nfl-mcp scan_sheet). Returns the reply JSON verbatim. */
 export type HarnessFeedback = (
@@ -94,6 +96,32 @@ export function harnessPairFromEnv(env: Env, f: typeof fetch = fetch) {
     const r = parsed as Record<string, unknown>;
     if (r && typeof r === "object" && "error" in r) throw new Error(String((r as { error: { message?: string } }).error?.message ?? "pair_sheets failed"));
     return parsed as PairReply;
+  };
+}
+
+
+/** WP6: read one card pair on the harness (back first, front with context). */
+export function harnessReadPairFromEnv(env: Env, f: typeof fetch = fetch) {
+  return async (frontB64: string, backB64: string) => {
+    const url = env.HARNESS_SCAN_URL;
+    const token = env.NFL_MCP_TOKEN;
+    if (!url || !token) throw new Error("HARNESS_SCAN_URL or NFL_MCP_TOKEN is not set");
+    const res = await f(`${url.replace(/\/$/, "")}/mcp`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: { name: "read_pair", arguments: { front_b64: frontB64, back_b64: backB64 } } }),
+      signal: AbortSignal.timeout(HARNESS_SCAN_TIMEOUT_MS),
+    });
+    const j = await res.json().catch(() => null) as { result?: { content?: { text?: string }[] }; error?: unknown } | null;
+    const isError = Boolean((j as { error?: unknown } | null)?.error);
+    const text = j?.result?.content?.[0]?.text;
+    if (!res.ok || isError || !text) throw new Error(isError ? String(j?.error) : `read_pair failed: HTTP ${res.status}`);
+    let parsed: unknown;
+    try { parsed = JSON.parse(text); } catch { throw new Error("read_pair returned unreadable JSON"); }
+    const r = parsed as Record<string, unknown>;
+    if (r && typeof r === "object" && "error" in r && r.error) throw new Error(String((r as { error: { message?: string } }).error?.message ?? "read_pair failed"));
+    return parsed as { candidate: Record<string, unknown>; flags?: string[]; front_read?: Record<string, unknown> };
   };
 }
 
@@ -236,6 +264,21 @@ export async function handleScan(
     return { status: 429, json: { error: `Too many scans: the limit is ${SCAN_LIMIT} per minute. Wait a moment and try again.` } };
   }
   const body = await readBody();
+  if (body && body.read_pair && typeof body.read_pair === "object") {
+    const env = deps.env ?? process.env;
+    const rp = deps.harnessReadPair
+      ?? (env.HARNESS_SCAN_URL && env.NFL_MCP_TOKEN ? harnessReadPairFromEnv(env, deps.fetch ?? fetch) : null);
+    if (!rp) return { status: 503, json: { error: "Reading needs the harness, which is not configured.", unavailable: true } };
+    const fb = typeof body.read_pair.front_b64 === "string" ? body.read_pair.front_b64 : "";
+    const bb = typeof body.read_pair.back_b64 === "string" ? body.read_pair.back_b64 : "";
+    if (!fb || !bb) return { status: 400, json: { error: "read_pair needs front_b64 and back_b64." } };
+    try {
+      const out = await rp(fb, bb);
+      return { status: 200, json: out as unknown as ScanReply };
+    } catch (e) {
+      return { status: 502, json: { error: `The pair read failed: ${e instanceof Error ? e.message : String(e)}` } };
+    }
+  }
   if (body && body.pair && typeof body.pair === "object") {
     const env = deps.env ?? process.env;
     const pair = deps.harnessPair

@@ -24,6 +24,8 @@ type Item = {
   /** the paired back photo, set when a backs scan merged into this row */
   preview2?: string;
   state: "scanning" | "ready" | "error" | "saved";
+  /** the measured flags from locate_sheet/pair_sheets/read_pair, shown as text */
+  flags?: string[];
   error?: string;
   model?: string;
   confidence?: number | null;
@@ -127,6 +129,24 @@ async function shrink(file: File, scanDpi: number): Promise<{ b64: string; previ
     }
   }
   throw new Error("Could not shrink that photo under 5 MB.");
+}
+
+/** WP5: turn a crop by turns_ccw quarter-turns (the geometry's measured answer). */
+async function rotateDataUrl(dataUrl: string, turnsCcw: number): Promise<string> {
+  const t = ((turnsCcw % 4) + 4) % 4;
+  if (!t) return dataUrl;
+  const img = new Image();
+  img.src = dataUrl;
+  await img.decode().catch(() => Promise.reject(new Error("a crop could not be decoded")));
+  const canvas = document.createElement("canvas");
+  const swap = t % 2 === 1;
+  canvas.width = swap ? img.naturalHeight : img.naturalWidth;
+  canvas.height = swap ? img.naturalWidth : img.naturalHeight;
+  const ctx = canvas.getContext("2d")!;
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.rotate(-t * Math.PI / 2);
+  ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+  return canvas.toDataURL("image/jpeg", 0.9);
 }
 
 async function scan(b64: string, hint: string) {
@@ -274,6 +294,7 @@ function Row({ item, onChange, onConfirm, onResolve }: { item: Item; onChange: (
                 <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={item.reviewed} disabled={!ok} onChange={(e) => onChange({ reviewed: e.target.checked })} />Looks right</label>
                 <button disabled={!ok} onClick={() => onConfirm(res)} className="btn-primary disabled:opacity-40">Confirm and save</button>
                 {!canConfirm(f) && <span className="text-xs text-amber-700">Needs a player and a card number.</span>}
+                {item.flags && item.flags.length > 0 && <span className="text-xs text-amber-700">Flags: {item.flags.join(", ")}</span>}
               </div>
             </>
           )}
@@ -311,11 +332,13 @@ export default function ScanPage() {
       id: next.current++,
       index: c.index,
       name: `Card ${c.index} · ${name}`,
-      preview: c.image_b64 ? `data:${c.media_type};base64,${c.image_b64}` : preview,
+      preview: c.image_b64 ? `data:${c.media_type ?? "image/jpeg"};base64,${c.image_b64}` : preview,
       reviewed: false,
       ...("result" in c
         ? { state: "ready" as const, form: formFrom(c.result.candidate), candidate: c.result.candidate, model: `${c.result.provider} · ${c.result.model}`, confidence: c.result.candidate.confidence }
-        : { state: "error" as const, form: blank, error: c.error }),
+        : "box" in (c as object)
+          ? { state: "ready" as const, form: blank, model: "geometry", confidence: (c as { box?: { score?: number } }).box?.score }
+          : { state: "error" as const, form: blank, error: c.error }),
     });
     const images = files.filter((f) => f.type.startsWith("image/"));
     let done = 0;
@@ -406,12 +429,43 @@ export default function ScanPage() {
           const frontOf = (i: number) => frontRows[i - 1];
           const backOf = (i: number) => backRows[i - 1];
           const mergedRows: Item[] = [];
-          for (const p of pr.pairs) {
-            const f = frontOf(p.front_index), b = backOf(p.back_index);
-            if (!f || !b) continue;
-            resolutions.current[f.id] = null;
-            mergedRows.push({ ...f, preview2: b.preview, reviewed: false, pick: undefined,
-              name: `${f.name} + back` });
+          const pairList = pr.pairs.slice();
+          const readers = Array.from({ length: Math.min(3, pairList.length) }, async () => {
+            for (;;) {
+              const p = pairList.shift();
+              if (!p) return;
+              const f = frontOf(p.front_index), b = backOf(p.back_index);
+              if (!f || !b) continue;
+              try {
+                // WP5: stand both crops upright per the measured turns
+                const frontUp = await rotateDataUrl(f.preview, p.front_turns_ccw);
+                const backUp = await rotateDataUrl(b.preview, p.back_turns_ccw);
+                // WP6: the back is read first, the front with its fields as context
+                const res = await fetch("/api/scan", {
+                  method: "POST",
+                  headers: { "content-type": "application/json", authorization: `Bearer ${await token()}` },
+                  body: JSON.stringify({ read_pair: { front_b64: frontUp.split(",")[1], back_b64: backUp.split(",")[1] } }),
+                });
+                const jr = await res.json().catch(() => ({}));
+                if (!res.ok || !jr.candidate) throw new Error(jr.error ?? "the pair read failed");
+                const form = formFrom(jr.candidate);
+                resolutions.current[f.id] = null;
+                mergedRows.push({ ...f, form, candidate: jr.candidate, model: `read_pair · ${jr.model ?? ""}`.trim(),
+                  confidence: jr.candidate.confidence, preview: frontUp, preview2: backUp,
+                  flags: p.flags.concat(jr.flags ?? []), reviewed: false, pick: undefined });
+              } catch (err) {
+                mergedRows.push({ ...f, preview2: b.preview, reviewed: false, pick: undefined,
+                  error: err instanceof Error ? err.message : "the pair read failed",
+                  state: "error" as const, flags: p.flags });
+              }
+            }
+          });
+          await Promise.all(readers);
+          {
+            const missingFront = pr.unpaired_front.map((i) => frontOf(i)).filter(Boolean) as Item[];
+            const missingBack = pr.unpaired_back.map((i) => backOf(i)).filter(Boolean) as Item[];
+            for (const row of missingFront) mergedRows.push(row);
+            for (const row of missingBack) mergedRows.push({ ...row, name: `${row.name} (back only)` });
           }
           const backIds = new Set(backRows.map((r) => r.id));
           const frontIds = new Set(frontRows.map((r) => r.id));
