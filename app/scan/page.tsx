@@ -377,66 +377,58 @@ export default function ScanPage() {
       // later matches these exact ids, so they must be the same objects
       setItems((cur) => cur.flatMap((i) => (i.id === res.id ? built.get(res.id)! : [i])));
     }
-    // Stage 2, final form: the owner photographs fronts and backs in the same
-    // position, so pairing is positional one-to-one - no votes, no thresholds,
-    // no luck. Names are only reported, never gatekeepers.
-    const majoritySide = (res: { id: number }): string => {
-      const rows = built.get(res.id) ?? [];
-      const sides = rows.filter((r) => r.state === "ready" && r.candidate).map((r) => (r.candidate as { side?: string }).side ?? "front");
-      return sides.filter((x) => x === "back").length > sides.length / 2 ? "back" : "front";
-    };
-    const order = sheetResults.map((_, i) => i);
-    let mergeNote = "";
-    for (let x = 0; x + 1 < order.length; x += 2) {
-      let first = sheetResults[order[x]];
-      let second = sheetResults[order[x + 1]];
-      // the front photo builds the row, the back photo fills it
-      if (majoritySide(first) === "back" && majoritySide(second) === "front") [first, second] = [second, first];
-      const frows = built.get(first.id) ?? [];
-      const brows = built.get(second.id) ?? [];
-      const fcardIds = new Set(frows.map((r) => r.id));
-      const backIds = new Set(brows.map((r) => r.id));
-      const n = Math.min(frows.length, brows.length);
-      let mergedCount = 0, nameAgree = 0, nameDiffer = 0;
-      const mergedRows: Item[] = [];
-      for (let k = 0; k < frows.length; k++) {
-        const f = frows[k];
-        const back = k < brows.length ? brows[k] : undefined;
-        if (back && f.state === "ready" && back.state === "ready") {
-          mergedCount++;
-          resolutions.current[f.id] = null;
-          let form = fillEmptyFields(f.form, back.form);
-          // the backs read at 85-98%, the fronts at 50-60% and hallucinate:
-          // a weak front player name loses to a solid back player name
-          const fConf = f.candidate?.confidence ?? 0;
-          const bName = back.form.player_names.trim();
-          if (fConf < 0.7 && bName && f.form.player_names.trim().toLowerCase() !== bName.toLowerCase()) {
-            form = { ...form, player_names: bName };
+    // Stage 2 (WP4): geometry replies pair through the harness pair_sheets -
+    // positions, turns and flags come from measured code, not from reads.
+    const geometryReply = (r: SheetScanResult): boolean =>
+      Array.isArray(r.cards) && r.cards.length > 0 && "box" in (r.cards[0] as object);
+    if (sheetResults.length >= 2 && sheetResults.every((sr) => geometryReply(sr.r))) {
+      const pairBody = async (sa: { r: SheetScanResult }, sb: { r: SheetScanResult }) => {
+        const res = await fetch("/api/scan", {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${await token()}` },
+          body: JSON.stringify({ pair: { sheet_a: sa.r, sheet_b: sb.r } }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error ?? "Pairing failed.");
+        return json as { front: "a" | "b" | null; pairs: { front_index: number; back_index: number;
+          front_turns_ccw: number; back_turns_ccw: number; front_orientation_source: string; flags: string[] }[];
+          unpaired_front: number[]; unpaired_back: number[]; note?: string };
+      };
+      let note = "";
+      for (let x = 0; x + 1 < sheetResults.length; x += 2) {
+        const A = sheetResults[x], B = sheetResults[x + 1];
+        try {
+          const pr = await pairBody(A, B);
+          const frontSheet = pr.front === "b" ? B : A;
+          const backSheet = pr.front === "b" ? A : B;
+          const frontRows = built.get(frontSheet.id) ?? [];
+          const backRows = built.get(backSheet.id) ?? [];
+          const frontOf = (i: number) => frontRows[i - 1];
+          const backOf = (i: number) => backRows[i - 1];
+          const mergedRows: Item[] = [];
+          for (const p of pr.pairs) {
+            const f = frontOf(p.front_index), b = backOf(p.back_index);
+            if (!f || !b) continue;
+            resolutions.current[f.id] = null;
+            mergedRows.push({ ...f, preview2: b.preview, reviewed: false, pick: undefined,
+              name: `${f.name} + back` });
           }
-          const fn = nameOf(f.form), bn2 = nameOf(back.form);
-          if (fn && bn2) {
-            if (fn === bn2 || fn.split(" ").some((w) => w.length > 3 && bn2.includes(w)) || bn2.split(" ").some((w) => w.length > 3 && fn.includes(w))) nameAgree++;
-            else nameDiffer++;
-          }
-          mergedRows.push({ ...f, form, preview2: back.preview, reviewed: false, pick: undefined });
-        } else {
-          mergedRows.push({ ...f, preview2: back && back.state === "ready" ? back.preview : f.preview2 });
+          const backIds = new Set(backRows.map((r) => r.id));
+          const frontIds = new Set(frontRows.map((r) => r.id));
+          setItems((cur) => {
+            const kept = cur.filter((i) => !backIds.has(i.id) && !frontIds.has(i.id));
+            return [...kept, ...mergedRows];
+          });
+          const flagText = pr.pairs.flatMap((p) => p.flags).filter((f) => f && !f.startsWith("front_orientation"));
+          note = `Paired ${pr.pairs.length} card(s) by measured geometry` +
+            (flagText.length ? ` - flags: ${[...new Set(flagText)].join(", ")}` : "") +
+            (pr.unpaired_front.length || pr.unpaired_back.length ? ` (${pr.unpaired_front.length + pr.unpaired_back.length} card(s) unpaired)` : "");
+        } catch (e) {
+          note = e instanceof Error ? e.message : "Pairing failed.";
         }
       }
-      // backs beyond the fronts count stay as their own rows
-      const extraBacks = brows.slice(frows.length);
-      setItems((cur) => {
-        const kept = cur.filter((i) => !backIds.has(i.id) && !fcardIds.has(i.id));
-        return [...kept, ...mergedRows, ...extraBacks];
-      });
-      mergeNote = `Paired ${mergedCount} card(s) front-to-back by position` +
-        (nameAgree + nameDiffer > 0 ? ` (the names agree on ${nameAgree}, differ on ${nameDiffer} - differing pairs are worth a look)` : "") +
-        (frows.length !== brows.length ? ` (${Math.abs(frows.length - brows.length)} row(s) had no partner.)` : "");
-    }
-    if (mergeNote) setMsg(mergeNote);
-    else if (order.length === 1) {
-      const only = built.get(sheetResults[0].id) ?? [];
-      setMsg(sheetResults[0].r.note ?? `Read ${only.filter((c) => c.state === "ready").length} card(s). The matching photo has not been dropped yet - drop the other side and they pair by position.`);
+      if (note) setMsg(note);
+      return;
     }
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "Could not process the drop.");

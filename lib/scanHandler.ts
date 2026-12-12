@@ -14,13 +14,15 @@ export type ScanDeps = {
   harnessScan?: HarnessScan;
   /** S15d: report the owner's correction back to the harness after a save. */
   harnessFeedback?: HarnessFeedback;
+  /** WP4: deterministic pairing of two locate_sheet replies. */
+  harnessPair?: ReturnType<typeof harnessPairFromEnv>;
   now?: () => number;
   /** Sheet mode: the crop service and the single-card scan, injectable for tests. */
   splitSheet?: (image: Buffer, mediaType: string, opts?: { scanScale?: number; rows?: number; cols?: number }) => Promise<SplitResult>;
   scan?: typeof scanCard;
 };
 
-export type ScanBody = { image_b64?: unknown; media_type?: unknown; hint?: unknown; sheet?: unknown; scan_scale?: unknown; rows?: unknown; cols?: unknown; work_dpi?: unknown } | null;
+export type ScanBody = { image_b64?: unknown; media_type?: unknown; hint?: unknown; sheet?: unknown; scan_scale?: unknown; rows?: unknown; cols?: unknown; work_dpi?: unknown; pair?: { sheet_a: unknown; sheet_b: unknown } } | null;
 
 /** S15d: the harness scan (nfl-mcp scan_sheet). Returns the reply JSON verbatim. */
 export type HarnessFeedback = (
@@ -62,6 +64,39 @@ export type HarnessScan = (
 const HARNESS_SCAN_TIMEOUT_MS = 55_000;
 
 /** Calls the harness nfl-mcp scan_sheet tool. Throws on any transport failure. */
+
+/** WP4: pair two locate_sheet replies deterministically (harness pair_sheets). */
+export type PairReply = {
+  front: "a" | "b" | null; layout_relation?: string; text_matches?: number;
+  pairs: { front_index: number; back_index: number; front_turns_ccw: number; back_turns_ccw: number;
+           front_orientation_source: string; flags: string[] }[];
+  unpaired_front: number[]; unpaired_back: number[]; note?: string;
+};
+
+export function harnessPairFromEnv(env: Env, f: typeof fetch = fetch) {
+  return async (sheetA: unknown, sheetB: unknown): Promise<PairReply> => {
+    const url = env.HARNESS_SCAN_URL;
+    const token = env.NFL_MCP_TOKEN;
+    if (!url || !token) throw new Error("HARNESS_SCAN_URL or NFL_MCP_TOKEN is not set");
+    const res = await f(`${url.replace(/\/$/, "")}/mcp`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: { name: "pair_sheets", arguments: { sheet_a: sheetA, sheet_b: sheetB } } }),
+      signal: AbortSignal.timeout(HARNESS_SCAN_TIMEOUT_MS),
+    });
+    const j = await res.json().catch(() => null) as { result?: { content?: { text?: string }[] }; error?: unknown } | null;
+    const isError = Boolean((j as { error?: unknown } | null)?.error);
+    const text = j?.result?.content?.[0]?.text;
+    if (!res.ok || isError || !text) throw new Error(isError ? String(j?.error) : `pair_sheets failed: HTTP ${res.status}`);
+    let parsed: unknown;
+    try { parsed = JSON.parse(text); } catch { throw new Error("pair_sheets returned unreadable JSON"); }
+    const r = parsed as Record<string, unknown>;
+    if (r && typeof r === "object" && "error" in r) throw new Error(String((r as { error: { message?: string } }).error?.message ?? "pair_sheets failed"));
+    return parsed as PairReply;
+  };
+}
+
 export function harnessScanFromEnv(env: Env, f: typeof fetch = fetch): HarnessScan {
   return async (image, mediaType, opts) => {
     const url = env.HARNESS_SCAN_URL;
@@ -201,6 +236,18 @@ export async function handleScan(
     return { status: 429, json: { error: `Too many scans: the limit is ${SCAN_LIMIT} per minute. Wait a moment and try again.` } };
   }
   const body = await readBody();
+  if (body && body.pair && typeof body.pair === "object") {
+    const env = deps.env ?? process.env;
+    const pair = deps.harnessPair
+      ?? (env.HARNESS_SCAN_URL && env.NFL_MCP_TOKEN ? harnessPairFromEnv(env, deps.fetch ?? fetch) : null);
+    if (!pair) return { status: 503, json: { error: "Pairing needs the harness, which is not configured." , unavailable: true } };
+    try {
+      const out = await pair(body.pair.sheet_a, body.pair.sheet_b);
+      return { status: 200, json: out as unknown as ScanReply };
+    } catch (e) {
+      return { status: 502, json: { error: `Pairing failed: ${e instanceof Error ? e.message : String(e)}` } };
+    }
+  }
   if (!body || typeof body.image_b64 !== "string" || typeof body.media_type !== "string") {
     return { status: 400, json: { error: "Send image_b64 and media_type." } };
   }
