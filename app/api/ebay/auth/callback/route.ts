@@ -48,7 +48,8 @@ export async function GET(req: Request) {
       ebay_username: who.username,
     });
     return back(state.ret, error ? "error" : "connected");
-  } catch {
-    return back(state.ret, "error");
+  } catch (e) {
+    console.error("ebay callback failed:", e instanceof Error ? e.message : e);
+    return back(state.ret, `error:${e instanceof Error ? e.message.slice(0, 120) : "unknown"}`);
   }
 }

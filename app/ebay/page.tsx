@@ -12,6 +12,13 @@ export default function EbayPage() {
   const [state, setState] = useState<"loading" | "idle" | "working" | "error">("loading");
   const [message, setMessage] = useState<string | null>(null);
 
+  useEffect(() => {
+    // the callback redirects back with ?ebay=<result>: show it instead of failing silently
+    const p = new URLSearchParams(window.location.search);
+    const result = p.get("ebay");
+    if (result && result !== "connected") setMessage(`The last connection attempt failed: ${result}`);
+  }, []);
+
   const load = useCallback(async () => {
     setState("loading");
     try {
