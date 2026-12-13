@@ -11,7 +11,17 @@ export async function GET(req: Request) {
   if (!user) return json({ error: "unauthorized", message: "Sign in first." }, 401);
   const cfg = ebayConfig(process.env);
   const secret = process.env.EBAY_TOKEN_ENCRYPTION_KEY;
-  if (!cfg || !secret) return json({ error: "not_configured", message: "eBay is not configured on the server (missing EBAY_* settings)." }, 503);
+  if (!cfg || !secret) {
+    // names only, never values: the page can say exactly what is missing
+    const missing = [
+      ...(process.env.EBAY_CLIENT_ID ? [] : ["EBAY_CLIENT_ID"]),
+      ...(process.env.EBAY_CLIENT_SECRET ? [] : ["EBAY_CLIENT_SECRET"]),
+      ...(process.env.EBAY_RUNAME ? [] : ["EBAY_RUNAME"]),
+      ...(secret ? [] : ["EBAY_TOKEN_ENCRYPTION_KEY"]),
+    ];
+    return json({ error: "not_configured",
+                  message: `eBay is not configured on the server. Missing: ${missing.join(", ")}.` }, 503);
+  }
 
   const ret = safeReturnPath(new URL(req.url).searchParams.get("return"));
   // The nonce rides in the encrypted state and in this cookie; the callback needs both to match, so a
