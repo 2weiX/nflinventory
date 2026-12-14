@@ -2,6 +2,29 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-12-14 · Hermes GLM-flash · currency ruling landed: bookkeeping is EUR, FX at the eBay edges (0.5.6)
+Status: Done (merged to main; gates 205/205 tests + typecheck + build; deployed via push)
+What changed (owner ruling in issue #49: "all in euro, fx rate daily if need be from bundesbank"):
+- HARNESS (~/harness/nfl-mcp, tests 64/64): `fx.py` fetches the daily EUR/USD reference rate
+  (Bundesbank BBEX3 first - it resets connections from this box - then the ECB eurofxref XML,
+  then the Frankfurter API, which is the same ECB data; cached daily to ~/.hermes/cache/
+  fx_eur_usd.json; a broken feed can never become the bookkeeping rate (0.5-3.0 sanity band);
+  total failure falls back to the last cached rate marked stale; nothing cached = loud error).
+  Edges wired: ebay_draft_from_card and ebay_draft_lot convert the EURO price to the USD
+  offer value and return `fx` ("euro 50.00 at 1.084 (2026-12-14, frankfurter-ecb)");
+  ebay_import_sales converts USD sold items to EUR cents in place (`fx.converted_items` in the
+  reply; EUR items pass untouched); tool descriptions now say euro. The lot's stored price and
+  every sale row stay EUR cents - mark-sold needs NO conversion (it books the euro lot price).
+- APP (0.5.6): money() displays EUR (de-DE); lib/fx.ts mirrors the rate chain (one fetch per
+  draft, never cached, never guessed - the draft refuses with a plain message when no source
+  answers); buildOffer takes the converted USD cents from createDraft; sales-sync review list
+  labels euro. The CSV export and all stored cents are unchanged - only the LABEL changed, so
+  no data migration (historical cents are read as euro per the owner's ruling).
+- NOT converted on purpose: comps/market-data display stays whatever the source returns; the
+  eBay marketplace stays EBAY_US/USD (a move to EBAY_DE would be a separate product decision).
+Open issues: #49 closed by this ruling; the rate's staleness is visible in every draft reply.
+Anything Dennis must do: nothing.
+
 ## 2026-12-14 · Hermes GLM-flash · full-repo audit (two independent checkers) + fix round merged as 0533f99, deployed 0.5.5
 Status: Done (merged to main as 0533f99; Vercel production READY on it, header verified live)
 What changed:
