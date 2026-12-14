@@ -1,7 +1,7 @@
 export const money = (cents: number | null | undefined) =>
   cents === null || cents === undefined
     ? "—"
-    : (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
+    : (cents / 100).toLocaleString("de-DE", { style: "currency", currency: "EUR" });
 
 /** Strict dollars-to-cents parser for the UI edge. Accepts "12", "12.5", "12.50", ".5", "$12.50" and a
  * single European decimal group "12,50" (comma + exactly 2 digits, no dot). Everything else is null:

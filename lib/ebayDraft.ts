@@ -5,6 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ebayTitle } from "./format.ts";
 import { apiBase, decrypt, ebayConfig, refreshAccessToken, type EbayEnv, type FetchLike } from "./ebayAuth.ts";
+import { eurToUsdCents, eurUsdRate } from "./fx.ts";
 import type { CardDraft } from "./importer.ts";
 
 export const CATEGORY_ID = "261328"; // Sports Trading Card Singles
@@ -103,9 +104,12 @@ export function buildInventoryItem(c: CardDraft) {
   };
 }
 
-export function buildOffer(c: CardDraft, sku: string, env: EbayEnv = {}) {
+export function buildOffer(c: CardDraft, sku: string, env: EbayEnv = {}, priceUsdCents?: number) {
   const cents = priceCents(c);
   if (cents === null) throw new DraftError("no_price", "Set an estimate or an eBay list price on the card first.");
+  // the stored cents are EURO (owner ruling 2026-12-14); the EBAY_US offer carries USD
+  // converted at the daily reference rate - createDraft supplies priceUsdCents
+  const usd = priceUsdCents ?? cents;
   const policies = {
     fulfillmentPolicyId: env.EBAY_FULFILLMENT_POLICY_ID,
     paymentPolicyId: env.EBAY_PAYMENT_POLICY_ID,
@@ -118,7 +122,7 @@ export function buildOffer(c: CardDraft, sku: string, env: EbayEnv = {}) {
     availableQuantity: 1,
     categoryId: CATEGORY_ID,
     listingDescription: `<p>${escapeHtml(ebayTitle(c))}</p>`,
-    pricingSummary: { price: { value: (cents / 100).toFixed(2), currency: "USD" } },
+    pricingSummary: { price: { value: (usd / 100).toFixed(2), currency: "USD" } },
     ...(env.EBAY_MERCHANT_LOCATION_KEY ? { merchantLocationKey: env.EBAY_MERCHANT_LOCATION_KEY } : {}),
     ...(Object.values(policies).every(Boolean) ? { listingPolicies: policies } : {}),
   };
@@ -194,14 +198,19 @@ export async function createDraft(cardId: string, userId: string, deps: Deps): P
   if (!tok) throw new DraftError("not_connected", "Connect your eBay account first.");
 
   const sku = skuFor(c.id);
-  const offer = buildOffer(c, sku, deps.env); // validates the price before any eBay call
-  conditionFor(c); // and the grade, likewise
 
   const { data: existing } = await deps.db
     .from("listings").select("id, external_id").eq("card_id", c.id).eq("channel", "ebay").eq("status", "draft").limit(1).maybeSingle();
   if (existing?.external_id) {
     return { offerId: existing.external_id as string, listingId: existing.id as string, sku, draftsUrl: DRAFTS_URL, already: true };
   }
+
+  // the stored cents are euro (owner ruling 2026-12-14): the EBAY_US offer needs USD
+  // at the daily reference rate; the rate is never guessed - the draft refuses without it
+  const rate = await eurUsdRate(f).catch(() => null);
+  if (!rate) throw new DraftError("ebay_error", "The euro/dollar reference rate is unavailable right now - try the draft again in a moment.");
+  const offer = buildOffer(c, sku, deps.env, eurToUsdCents(priceCents(c) as number, rate.rate)); // validates the price before any eBay call
+  conditionFor(c); // and the grade, likewise
 
   let access: string;
   try {

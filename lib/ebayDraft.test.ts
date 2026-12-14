@@ -134,6 +134,10 @@ function fakeDb(opts: { card?: unknown; token?: boolean; existing?: unknown }) {
 function mockEbay(calls: { url: string; method: string; body?: string }[]) {
   return async (url: string, init?: RequestInit) => {
     calls.push({ url, method: init?.method ?? "GET", body: init?.body as string | undefined });
+    if (url.includes("bundesbank.de") || url.includes("frankfurter")) {
+      // the FX source answers rate 1.0 so the euro cents ride through unchanged
+      return new Response('{"base":"EUR","date":"2026-12-14","rates":{"USD":1.0}}', { status: 200 });
+    }
     if (url.includes("/oauth2/token")) return new Response('{"access_token":"at"}', { status: 200 });
     if (url.includes("/inventory_item/")) return new Response(null, { status: 204 });
     if (url.endsWith("/offer")) return new Response('{"offerId":"OFFER-7"}', { status: 201 });
@@ -226,6 +230,30 @@ test("release: no draft row or no eBay connection is refused without deleting an
   assert.equal(none.deletes.length + noTok.deletes.length, 0);
 });
 
+test("the euro price converts to USD for the EBAY_US offer at the daily rate", async () => {
+  const { db } = fakeDb({ card, token: true, existing: null });
+  const calls: { url: string; method: string; body?: string }[] = [];
+  const f = async (url: string, init?: RequestInit) => {
+    calls.push({ url, method: init?.method ?? "GET", body: init?.body as string | undefined });
+    if (url.includes("frankfurter") || url.includes("bundesbank.de")) return new Response('{"base":"EUR","date":"2026-12-14","rates":{"USD":1.084}}', { status: 200 });
+    if (url.includes("/oauth2/token")) return new Response('{"access_token":"at"}', { status: 200 });
+    if (url.includes("/inventory_item/")) return new Response(null, { status: 204 });
+    if (url.endsWith("/offer")) return new Response('{"offerId":"OFFER-7"}', { status: 201 });
+    return new Response("{}", { status: 404 });
+  };
+  const r = await createDraft(card.id, "u1", { db, env, fetch: f });
+  assert.equal(r.offerId, "OFFER-7");
+  // euro 45.00 -> USD 48.78 at 1.084, half-up
+  const offerBody = JSON.parse(calls.find((c) => c.method === "POST" && c.url.endsWith("/offer"))!.body!);
+  assert.deepEqual(offerBody.pricingSummary.price, { value: "48.78", currency: "USD" });
+});
+
+test("no rate from any source: the draft refuses instead of guessing", async () => {
+  const { db } = fakeDb({ card, token: true, existing: null });
+  const f = async (url: string) => new Response("{}", { status: 503 });
+  await assert.rejects(createDraft(card.id, "u1", { db, env, fetch: f }), (e: unknown) => e instanceof DraftError && /reference rate is unavailable/.test(e.message));
+});
+
 // --- crypto / state / deletion challenge ------------------------------------------------------------
 
 test("token encryption round-trips and rejects the wrong key", () => {
@@ -257,6 +285,7 @@ test("an existing unpublished offer for the SKU is adopted, not duplicated", asy
   const calls: { url: string; method: string }[] = [];
   const f = async (url: string, init?: RequestInit) => {
     calls.push({ url, method: init?.method ?? "GET" });
+    if (url.includes("frankfurter") || url.includes("bundesbank.de")) return new Response('{"base":"EUR","date":"2026-12-14","rates":{"USD":1.0}}', { status: 200 });
     if (url.includes("/oauth2/token")) return new Response('{"access_token":"at"}', { status: 200 });
     if (url.includes("/inventory_item/")) return new Response(null, { status: 204 });
     if (url.includes("/offer?sku=")) return new Response('{"offers":[{"offerId":"OFFER-OLD","status":"UNPUBLISHED"}]}', { status: 200 });
