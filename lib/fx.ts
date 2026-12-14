@@ -36,6 +36,11 @@ export function parseFrankfurterJson(text: string): FxRate | null {
   return null;
 }
 
+/** Convert fetched comps (USD) into the bookkeeping currency in place. */
+export function convertCompsToEur(comps: { price_cents: number; title: string; url: string | null }[], rate: number) {
+  return comps.map((c) => ({ ...c, price_cents: usdToEurCents(c.price_cents, rate) }));
+}
+
 export async function eurUsdRate(f: (url: string, init?: RequestInit) => Promise<Response> = fetch as (url: string, init?: RequestInit) => Promise<Response>): Promise<FxRate> {
   for (const s of SOURCES) {
     try {
@@ -55,3 +60,14 @@ export function eurToUsdCents(eurCents: number, rate: number): number {
   const half = 500_000n;
   return Number(exact + (rem >= half ? 1n : 0n));
 }
+
+/** USD cents -> EUR cents for the bookkeeping (owner ruling: comps are recorded in
+ * euro), rounding half up on the exact quotient. */
+export function usdToEurCents(usdCents: number, rate: number): number {
+  const num = BigInt(usdCents) * 1_000_000n;
+  const den = BigInt(Math.round(rate * 1_000_000));
+  const q = num / den;
+  const rem = num % den;
+  return Number(rem * 2n >= den ? q + 1n : q); // half up, like the harness's Decimal ROUND_HALF_UP
+}
+

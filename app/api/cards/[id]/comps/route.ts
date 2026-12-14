@@ -6,6 +6,7 @@
 // The caller's own Supabase token is used, so row-level security applies; no service key.
 import { createClient } from "@supabase/supabase-js";
 import { COMPS_TTL_MS, compsQuery, isFresh, normalizeComps, type Comp } from "@/lib/values";
+import { convertCompsToEur, eurUsdRate, type FxRate } from "@/lib/fx";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
@@ -55,7 +56,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (cached && cached.query === query && isFresh(cached.fetched_at, Date.now(), COMPS_TTL_MS) && !refresh) return json(cachedBody("cached"));
 
   try {
-    const comps = await searchViaMcp(query);
+    let comps = await searchViaMcp(query);
+    // owner ruling: comps are recorded and shown in EUR - convert the USD asks here
+    const rate = await eurUsdRate().catch(() => null as unknown as FxRate);
+    if (!rate?.rate) throw new Error("the euro/dollar reference rate is unavailable right now");
+    comps = convertCompsToEur(comps, rate.rate);
     const fetched_at = new Date().toISOString();
     const { error: upErr } = await db.from("ebay_comps_cache").upsert({ card_id: id, query, comps, fetched_at });
     if (upErr) return json({ error: upErr.message }, 400);

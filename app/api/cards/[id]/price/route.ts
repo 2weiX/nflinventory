@@ -5,13 +5,25 @@
 // cc-mcp eBay search on the application credential (any user), and the write into
 // cards/card_values rides the signed-in user's own RLS session. The harness
 // comps_refresh stays for the cowork/bulk path and keeps its C010 bulk rule.
+import { convertCompsToEur, eurUsdRate, type FxRate } from "@/lib/fx";
 import { json, userFromRequest } from "@/lib/ebayServer";
-import { compsQuery, normalizeComps, type Comp } from "@/lib/values";
+import { compsQueryTiers, normalizeComps, type Comp } from "@/lib/values";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60; // one Browse API page
+export const maxDuration = 120; // up to three search tiers, one search page each
 
-type Reply = { ok: true; comp_cents: number; estimate_set: boolean; n: number; note: string };
+type Reply = {
+  ok: true;
+  comp_cents: number | null;
+  estimate_cents: number | null;
+  estimate_set: boolean;
+  n: number;
+  tier: "exact" | "set" | "player";
+  query: string;
+  rate: number;
+  rate_date: string;
+  note: string;
+};
 
 async function searchViaMcp(query: string): Promise<Comp[]> {
   const mcp = process.env.CC_MCP_URL;
@@ -52,27 +64,64 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   if (cardErr) return json({ error: cardErr.message }, 400);
   if (!card) return json({ error: "Card not found." }, 404);
 
-  const query = compsQuery(card);
-  let comps: Comp[];
-  try {
-    comps = await searchViaMcp(query);
-  } catch (e) {
-    return json({ error: `The eBay search is not reachable right now: ${e instanceof Error ? e.message : String(e)}` }, 502);
-  }
-  if (!comps.length) return json({ error: `eBay returned no asking prices for "${query}".` }, 404);
+  const rate: FxRate = await eurUsdRate().catch(() => null as unknown as FxRate);
+  if (!rate?.rate) return json({ error: "The euro/dollar reference rate is unavailable right now - try again in a moment." }, 503);
 
+  let tier: "exact" | "set" | "player" | null = null;
+  let matchedQuery = "";
+  let comps: Comp[] = [];
+  for (const t of compsQueryTiers(card)) {
+    let found: Comp[];
+    try {
+      found = await searchViaMcp(t.query);
+    } catch (e) {
+      return json({ error: `The eBay search is not reachable right now: ${e instanceof Error ? e.message : String(e)}` }, 502);
+    }
+    if (found.length) {
+      tier = t.tier;
+      matchedQuery = t.query;
+      comps = found;
+      break;
+    }
+  }
+  if (!tier) {
+    const last = compsQueryTiers(card).at(-1)?.query ?? "";
+    return json({ error: `eBay returned no asking prices, not even for the relaxed searches (tried down to "${last}").` }, 404);
+  }
+
+  // the bookkeeping currency is euro: convert the fetched asks before anything is stored or shown
+  comps = convertCompsToEur(comps, rate.rate);
   const cents = median(comps.map((c) => c.price_cents));
-  const patch: Record<string, number> = { comp_cents: cents };
-  const estimateSet = card.estimate_cents === null || card.estimate_cents === undefined;
+
+  const exact = tier === "exact";
+  const patch: Record<string, number> = {};
+  if (exact) patch.comp_cents = cents;
+  // a relaxed match is by definition an estimate for the card, never its comp
+  const estimateSet = exact ? card.estimate_cents === null || card.estimate_cents === undefined : true;
   if (estimateSet) patch.estimate_cents = cents;
   const upd = await user.db.from("cards").update(patch).eq("id", id);
   if (upd.error) return json({ error: upd.error.message }, 400);
   // the history row is best-effort: the price write must not fail on it
-  await user.db.from("card_values").insert({ card_id: id, value_cents: cents, source: "comps" });
+  const source = exact ? "comps" : `comps-${tier}`;
+  await user.db.from("card_values").insert({ card_id: id, value_cents: cents, source });
   // cache the fetched comps so the research page shows the same numbers
   await user.db.from("ebay_comps_cache").upsert(
-    { card_id: id, query, comps, fetched_at: new Date().toISOString() },
+    { card_id: id, query: matchedQuery, comps, fetched_at: new Date().toISOString() },
     { onConflict: "card_id" },
   );
-  return json({ ok: true, comp_cents: cents, estimate_set: estimateSet, n: comps.length, note: "comp = median of the current eBay asking prices (market data, converted nowhere)" } satisfies Reply);
+  const what = exact
+    ? `comp set to ${(cents / 100).toFixed(2)} EUR from ${comps.length} asking price${comps.length === 1 ? "" : "s"} of the exact card`
+    : `estimate set to ${(cents / 100).toFixed(2)} EUR from ${comps.length} asking price${comps.length === 1 ? "" : "s"} of the ${tier === "set" ? "set (right card, any parallel/number)" : "player + year"} - not a comp for the exact card`;
+  return json({
+    ok: true,
+    comp_cents: patch.comp_cents ?? null,
+    estimate_cents: patch.estimate_cents ?? null,
+    estimate_set: estimateSet,
+    n: comps.length,
+    tier,
+    query: matchedQuery,
+    rate: rate.rate,
+    rate_date: rate.date,
+    note: `${what}. Rate ${rate.rate} (${rate.date}, ${rate.source}).`,
+  } satisfies Reply);
 }

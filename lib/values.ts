@@ -64,3 +64,16 @@ export function compsQuery(c: { year: number | null; brand: string | null; set_n
     .filter(Boolean)
     .join(" ");
 }
+
+/** The estimate ladder (owner request: an estimate even when the exact card has no asks).
+ * exact = the card as listed; set = player + set + year (right card, any parallel/number);
+ * player = player + year. Each tier only fires when the one before found nothing. */
+export function compsQueryTiers(c: { year: number | null; brand: string | null; set_name: string | null; subset: string | null; player_names: string; card_number: string; parallel: string | null; serial_to: number | null }): { tier: "exact" | "set" | "player"; query: string }[] {
+  const exact = compsQuery(c);
+  const set = [c.year, c.brand, c.set_name, c.player_names].filter(Boolean).join(" ");
+  const player = [c.player_names, c.year].filter(Boolean).join(" ");
+  const tiers: { tier: "exact" | "set" | "player"; query: string }[] = [{ tier: "exact", query: exact }];
+  if (set && set !== exact) tiers.push({ tier: "set", query: set });
+  if (player && player !== exact && player !== set) tiers.push({ tier: "player", query: player });
+  return tiers;
+}
