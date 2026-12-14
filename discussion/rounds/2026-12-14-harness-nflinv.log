@@ -7685,3 +7685,18 @@ TASK  C011-feature-a-ebay-sales-import-getmyebaysel   role=adjudicator  round=3
 CLAIM Feature-A eBay sales import: GetMyeBaySelling SoldList via the IAF token populates the inventory with sold cards
 STATUS open  falsifier: falsifier: if the SoldList cannot be matched to cards (SKU nfl-<cardid> or title) such that every sold item creates-or-updates a card row marked sold with the sale price and date, and unknown listings create NEW rows per the owner ruling 2026-12-13, the feature is not built
 ⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set and takes precedence over your claude.ai login · Unset it to load your organization's connectors
+I resolved C011 as **weakened** (confidence medium) and wrote `r03-verdict--harness-nflinv.md`. I updated `claim.md` to `status: settled`, `verdict: weakened`, `round: 3`, `confidence: medium`. `bin/sync` ran cleanly ("reindexed 16 claims, 0 decisions; synced to origin/main"). Because it passed, the independence gate accepted this round. My model, claude-sonnet-5-5, appears in neither r01 (z-ai/glm-5.3-flash) nor r02 (openai/gpt-6.1-sol).
+
+I read r01, r02, the owner brief and `0001_init.sql`. I did not query eBay, the database or `~/ebay-mcp`. The live figures (31 entries, zero `nfl-` SKUs, EUR only) come from r01's single probe and are marked as reported in the verdict.
+
+- **Feasible:** the IAF token, SoldList and the `sales`/`cards` write target all exist, and r02 concedes this. The feature itself is not built yet.
+- **Unsafe idempotency key:** the owner brief and r01 both key on the eBay item ID alone. A multi-quantity listing would collapse separate sales, so the key should be ItemID plus TransactionID. This is the main correction.
+- **Titles can't identify a copy:** the schema allows identical physical cards, so exact title ties must never update an arbitrary row.
+- **"Every" contradicts review:** the falsifier says every sold item is created or updated, but the brief sends uncertain matches to a review list. I resolved it as matched, created, or pending-review, with completion reported as partial until the pending ones are cleared.
+- **Money:** nothing in the app's docs or schema says which currency the ledger uses, and `shipping_cents` means the seller's own shipping cost. Importing eBay's `TotalPrice` as the sale price would silently include buyer shipping and tax.
+- **"No date limit" isn't reachable:** r01 reports SoldList reaches back 60 days and GetOrders 90 days (I did not re-fetch those caps). Anything older would need an owner-supplied Seller Hub export.
+- **Date example:** r01's claim that a 22:49Z sale lands on the next day in CET is wrong, because it is 23:49 the same day. r02 is right on this, but it is minor.
+- **Both sides wrong:** r01's item-ID unique-index proposal is flawed, and r02 slightly over-reads "every" and the currency issue. The brief the repo already adopted is wrong on keying and unachievable on the date limit.
+- **Left open:** ledger currency, whether TransactionID is present and stable on this account, backfill depth, and whether legacy titles can reach the match threshold. The first and third need Dennis.
+
+The verdict ends with acceptance conditions A–G that a story implementing this should carry.
