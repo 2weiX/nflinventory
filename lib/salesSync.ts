@@ -9,7 +9,8 @@ export type SyncResult = {
   review: SyncLine[];
   created: SyncLine[];
   updated: SyncLine[];
-  windowDays: number;
+  earliestSoldAt: string | null;
+  latestSoldAt: string | null;
 };
 
 const lines = (v: unknown): SyncLine[] =>
@@ -31,7 +32,8 @@ export function parseSyncReply(raw: unknown): SyncResult {
     dryRun: r.dry_run !== false,
     counts: { updated: num(c.updated), created: num(c.created), already_imported: num(c.already_imported), review: num(c.review), skipped: num(c.skipped) },
     review: lines(r.review), created: lines(r.created), updated: lines(r.updated),
-    windowDays: num(r.window_days) || 60,
+    earliestSoldAt: typeof r.earliest_sold_at === "string" ? r.earliest_sold_at : null,
+    latestSoldAt: typeof r.latest_sold_at === "string" ? r.latest_sold_at : null,
   };
 }
 

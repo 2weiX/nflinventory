@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseSyncReply, runSalesSync } from "./salesSync.ts";
 
 const reply = {
-  dry_run: false, window_days: 60,
+  dry_run: false, earliest_sold_at: "2026-09-20", latest_sold_at: "2026-12-13",
   counts: { updated: 2, created: 1, already_imported: 5, review: 1, skipped: 0 },
   review: [{ item_id: "9", title: "Some card", price: 12.5, sold_at: "2026-12-06", reason: "title match below the confidence threshold" }],
   created: [{ item_id: "8", title: "New", price: 3, sold_at: "2026-12-05", card_id: "abc" }],

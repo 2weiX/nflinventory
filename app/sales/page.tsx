@@ -96,7 +96,7 @@ export default function SalesPage() {
             {sync.result.counts.updated} updated · {sync.result.counts.created} created · {sync.result.counts.already_imported} already imported · {sync.result.counts.review} to review
             {sync.result.counts.skipped ? ` · ${sync.result.counts.skipped} skipped` : ""}
           </div>
-          <div className="text-xs text-zinc-500">eBay only returns the last {sync.result.windowDays} days of sales.</div>
+          <div className="text-xs text-zinc-500">{sync.result.earliestSoldAt ? `Everything eBay still exposes: sales from ${sync.result.earliestSoldAt} to ${sync.result.latestSoldAt}.` : "eBay returned no sales."}</div>
           {sync.result.review.length > 0 && (
             <ul className="list-disc pl-5 text-xs text-amber-800">
               {sync.result.review.map((r) => <li key={r.item_id}>{r.title} · ${r.price.toFixed(2)} · {r.sold_at} — {r.reason ?? "needs a look"} (not imported)</li>)}
