@@ -19,6 +19,29 @@ export function nameKey(playerNames: string): string {
   return playerNames.toLowerCase().split("/")[0].replace(/[^a-z ]/g, "").replace(/\s+/g, " ").trim();
 }
 
+/** pair_sheets reads box/words/chars/ocr_deep per card plus the sheet's dpi and
+ * pixel shape, and its reference contract says the inputs come WITHOUT image_b64
+ * (scanref_pair.py). The crop images are the bulk of a geometry reply: two whole
+ * sheets in one pair request blew past the ~4.5 MB request cap, the edge killed
+ * the request with a bare non-JSON reply, and the client showed "Pairing failed."
+ * while read_pair never ran. Keep only what the tool reads, in the original card
+ * order (the tool pairs by array position and returns 1-based positions). */
+export function slimSheetForPair(sheet: { cards?: Array<Record<string, unknown>>; mode?: string; dpi?: number; width?: number; height?: number }): Record<string, unknown> {
+  return {
+    ...(sheet.mode ? { mode: sheet.mode } : {}),
+    ...(sheet.dpi ? { dpi: sheet.dpi } : {}),
+    ...(sheet.width ? { width: sheet.width } : {}),
+    ...(sheet.height ? { height: sheet.height } : {}),
+    cards: (sheet.cards ?? []).map((c) => ({
+      ...(c.index !== undefined ? { index: c.index } : {}),
+      ...(c.box ? { box: c.box } : {}),
+      ...(c.words ? { words: c.words } : {}),
+      ...(c.chars ? { chars: c.chars } : {}),
+      ...(c.ocr_deep !== undefined ? { ocr_deep: c.ocr_deep } : {}),
+    })),
+  };
+}
+
 /** The four ways a backs photo's reading order can relate to the fronts photo's:
  * same order, reversed (the photo was shot the other way round), or one of the
  * two column/row transpositions (the phone was turned 90 degrees). */

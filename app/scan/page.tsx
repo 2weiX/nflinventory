@@ -9,8 +9,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { setKey, type CacheRow, type Resolution } from "@/lib/entry";
 import type { CardCandidate } from "@/lib/cardScan";
-import { slimSheetForPair, type SheetScanResult } from "@/lib/scanHandler";
-import { nameKey, namesByIndex, pairFrontsWithBacks, pickPartner, rowByIndex } from "@/lib/sheetPairing";
+import type { SheetScanResult } from "@/lib/scanHandler";
+import { nameKey, namesByIndex, pairFrontsWithBacks, pickPartner, rowByIndex, slimSheetForPair } from "@/lib/sheetPairing";
 import { canConfirm, lookupKeys, resolveForm, setVariants, unverifiedCard, type ReviewForm } from "@/lib/scanReview";
 
 const MAX_EDGE = 1600;

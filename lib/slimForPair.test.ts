@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { slimSheetForPair } from "./scanHandler.ts";
-import type { SheetScanResult } from "./scanHandler.ts";
+import { slimSheetForPair } from "./sheetPairing.ts";
+type SheetScanResult = { sheet: boolean; cards: Array<Record<string, unknown>>; skipped: number; mode?: string; dpi?: number; width?: number; height?: number };
 
 /** A geometry reply as the harness sends it: six cards, each with a fat crop image,
  * the measured box, the OCR words the pairer needs. */
