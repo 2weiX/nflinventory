@@ -50,8 +50,10 @@ export default function CardPage() {
     if (!card.card_number.trim() || !card.player_names.trim()) return setMsg("Card number and player are required.");
     setSaving(true);
     setMsg(null);
+    // lot membership is managed on the lots page only: never write a possibly stale lot_id back
+    const { lot_id: _lot, ...rest } = card as Card;
     const row = {
-      ...card,
+      ...rest,
       cost_cents: toCents(money_.cost),
       comp_cents: toCents(money_.comp),
       estimate_cents: toCents(money_.estimate),
@@ -82,7 +84,7 @@ export default function CardPage() {
 
   async function duplicate() {
     if (!card) return;
-    const { data, error } = await supabase.from("cards").insert({ ...card }).select("id").single();
+    const { data, error } = await supabase.from("cards").insert({ ...card, lot_id: null }).select("id").single();
     if (error) return setMsg(error.message);
     router.push(`/cards/${data.id}`);
   }
@@ -186,7 +188,11 @@ export default function CardPage() {
               {card.ebay_catalog_title ?? "Open catalog page"} ↗
             </a>
           )}
-          {!isNew && <EbayDraftButton cardId={id} />}
+          {!isNew && ("lot_id" in card && (card as Card).lot_id ? (
+            <p className="rounded bg-indigo-50 p-2 text-xs text-indigo-800">
+              This card is part of a lot, so it cannot be listed on its own. <Link href="/lots" className="underline">See lots →</Link>
+            </p>
+          ) : <EbayDraftButton cardId={id} />)}
         </div>
 
         {!isNew && (

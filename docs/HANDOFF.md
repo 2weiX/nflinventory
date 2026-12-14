@@ -22,6 +22,48 @@ What changed:
 Evidence (tests, build, manual checks): the earlier 2 failures (lib/cardScan.test.ts, lib/entry.test.ts) were not code bugs: `papaparse` was missing because `node_modules` in this worktree is a read-only mount, so `npm install` fails. In a clean copy (`git archive HEAD` into $TMPDIR, `npm ci`): `npm test` 113 tests, 113 pass, 0 fail; `npm run typecheck` clean; `npm run build` succeeds when the `.env.example` public Supabase vars are set (without them the prerender of /_not-found throws by design in lib/supabase.ts).
 Open issues / next step: none for housekeeping; #36 stays open until the first real publish.
 Anything Dennis must do: nothing.
+## 2026-12-14 · Hermes GLM-flash · Feature B lots (claim C012), finish + review fix round
+Status: Code complete and reviewed (ONE owner step left: apply the migration)
+Branch / PR: ovn/featB-lots (pushed, NOT merged to main).
+What changed:
+- The three MCP tools are live on the harness (`ebay_draft_lot`, `ebay_publish_lot`, `ebay_mark_lot_sold` in `~/harness/nfl-mcp/draft_card.py`, registered in `nfl_mcp.py`, committed in the harness repo). nfl-mcp restarted; `tools/list` shows 21 tools with all three lot tools.
+- Fixes from the independent GLM-flash review of the changed files (verdict fix; BLOCKER/HIGH all addressed):
+  B2 `ebay_draft_from_card` now refuses a card whose lot is draft/listed (the listings trigger never fired on that path). H2 `draft_lot`/`publish_lot` bind the seller via `own_seller` (a named seller must be the caller's own grant). H1 composite FK: `lot_cards (lot_id, user_id) -> lots (id, user_id)` - a member row can never attach to another user's lot. H3 partial unique index `sales (card_id, notes) where notes like 'lot:%'` - a double mark-sold is now a loud failure, not duplicate sale rows. M1 the lot claim re-checks `status = 'in_stock'` (harness and app) so a card that sold between read and claim is not swept in. M2 non-numeric grades no longer crash `uniform_graded_lot` (unparseable grade = not a uniform graded lot) and a member with a grade but no grader is refused. L3 `publish_lot` reports an honest error when the post-publish save fails; L2 trigger also fires on `update of card_id`.
+- `ebay_draft_lot` now attaches every member card's stored photos (funnel URLs, the `draft_from_card` pattern) - the single-item lot previously shipped with no images, which eBay refuses to publish.
+Evidence: harness `~/collectingcards/.venv/bin/python -m pytest test_nfl_mcp.py test_lots.py test_own_seller.py test_scan_reliability.py` 45/45; app `npm test` 142/142, `npm run typecheck` clean, `npm run build` succeeds.
+Deployment invariant (review finding B1, by design): the harness MCP acts as ONE configured user (`NFL_MCP_USER_ID`). The lot routes only behave for the signed-in user whose UUID that is; a mismatch fails safely (the RLS claim verify rolls the lot back with 'one of the cards was put in another lot') - never silently. The route's RLS pre-check stays as the second lock.
+Open issues / next step:
+- `0011_lots.sql` is NOT applied (no SQL path to project ngxfvhlbrhlqarpwavcf from the harness; the env `SUPABASE_*` keys belong to a different project). Until it is, every lot call fails on missing tables. It is additive and safe to paste as-is; verify `lots`, `lot_cards`, `cards.lot_id`, the trigger, and the nfl_mcp grant afterwards. Publishing a lot on real eBay needs the owner's go.
+- Feature A's `ebay_import_sales` (already on harness main) imports `sales_import`, which does not exist in `~/harness/nfl-mcp/` - that tool crashes if called. Not this branch's file; flagged for the Feature A owner.
+Anything Dennis must do: paste `supabase/migrations/0011_lots.sql` into the Supabase SQL editor; the first real lot publish needs your go.
+
+## 2026-12-14 · Claude Sonnet 5.5 · Feature B lots (claim C012), reviewer rejection round
+Status: Blocked (code done; migration not applied, service not restarted, no browser/DB checks)
+Branch / PR: ovn/featB-lots, no PR yet.
+What changed:
+- MCP tools `ebay_draft_lot`, `ebay_publish_lot`, `ebay_mark_lot_sold` written in `~/harness/nfl-mcp/draft_card.py`, registered in `nfl_mcp.py`, tests in `~/harness/nfl-mcp/test_lots.py` (8 pass with `~/collectingcards/.venv/bin/python -m pytest`). That repo's changes are UNCOMMITTED. Draft rolls back its DB reservation if eBay refuses.
+- The app's create/publish/sold routes now call those tools through the harness (`lib/lotMcp.ts`, dollars at the edge) instead of doing the eBay work themselves; each route first checks the lot/cards are visible to the signed-in user. Cancel stays app-side. `lib/lotDraft.ts` is kept (its tests still cover the logic).
+- `0011_lots.sql` now also grants the two new tables to the `nfl_mcp` role (the MCP cannot write them otherwise).
+Evidence: `node --test lib/lots.test.ts` 29/29 (incl. a new lotMcp test). Full `npm test`, typecheck and build NOT run: this checkout's node_modules is incomplete and a scratch install was denied.
+Open issues / next step (BLOCKED):
+- Apply `0011_lots.sql` to project ngxfvhlbrhlqarpwavcf: the Supabase tool call was denied in this session. Until it is applied the lot UI and the MCP tools fail on missing tables. Then verify tables, `cards.lot_id`, trigger `listings_refuse_lot_card`, and the nfl_mcp grant.
+- Restart the nfl-mcp service (no unit was visible to me) and check `tools/list` shows the three tools and health is ok.
+- Run the browser and database checks after that (select 2+ cards, List as a lot, /lots, mark sold; trigger refusal). Not done.
+- Noted: `ebay_import_sales` imports `sales_import`, which does not exist in `~/harness/nfl-mcp/`.
+Anything Dennis must do: grant the Supabase/migration access (or apply 0011 yourself), restart nfl-mcp, then the live checks; a real lot publish needs your go.
+
+## 2026-12-14 · Claude Sonnet 5.5 · Feature B lots (claim C012), review fixes
+Status: In progress (app side built, tested, committed; INCOMPLETE: the MCP tools and the live migration)
+Branch / PR: ovn/featB-lots, no PR yet.
+What changed:
+- Condition rule (review item): eBay's graded condition (2750) needs grader AND grade descriptors, so a lot is graded only when every member has the same grader and the same grade (`isUniformGradedLot` in `lib/lots.ts`). Same grader with different grades is now UNGRADED (4000 + card-condition descriptor), no lone grader descriptor. Aspects follow: `Graded: Yes` plus `Professional Grader`/`Grade` only for a uniform graded lot. New tests check every payload carries either the (27501, 27502) pair or the single 40001 descriptor, and that `item.condition` matches. This is checked against the descriptor rules recorded in `docs/condition-validation.md`, NOT against a live publish (the same residual as singles: LIKE_NEW + grader/grade descriptors has never been publish-tested).
+- Earlier in this branch: migration `0011_lots.sql`, `lib/lots.ts`, `lib/lotDraft.ts`, `/api/lots*`, `/lots` page, "List as a lot" on the inventory page, `createDraft` refuses a card in a lot.
+Evidence: `npm test` 141/141, `npm run typecheck` clean, `npm run build` succeeds (routes `/lots`, `/api/lots`, `/api/lots/[id]`, `/publish`, `/sold` present). All three ran in a scratch copy with a fresh `npm install`, because this checkout's `node_modules/.bin` is a read-only mount (EROFS); the build needs the two NEXT_PUBLIC_SUPABASE_* values from `.env.example`. The new pages were compiled, never opened in a browser or against a database.
+Open issues / next step (NOT done):
+- MCP tools `ebay_draft_lot`, `ebay_publish_lot`, `ebay_mark_lot_sold` are NOT implemented. They belong in `~/harness/nfl-mcp/draft_card.py`, outside this checkout and a live service. The app routes do the same job through the user's own eBay token but are not a substitute for the brief's MCP requirement. After writing them, restart the nfl-mcp unit and check health.
+- `0011_lots.sql` is NOT applied: this session had no permission to use the Supabase tools. It is additive (2 tables, 1 nullable column, indexes, RLS, 1 trigger). Until it is applied the lot UI and routes fail on missing tables. Verify afterwards: tables `lots`, `lot_cards`, column `cards.lot_id`, trigger `listings_refuse_lot_card`.
+- Lot price is sent as USD on EBAY_US like singles; the account sells in EUR (C012 r1 3.6). Feature A's sold-import should recognise `lot-` SKUs via `isLotSku` and call `markLotSold`.
+Anything Dennis must do: apply `0011_lots.sql`; have the harness side add the three MCP tools; the first real publish of a lot is the only test of the condition descriptors (publishing needs your go).
 
 ## 2026-12-05 · Claude Sonnet 5.5 · fix round 3 (Fable review #2)
 Status: Done (merged to main as c08a986; later builds ran on Vercel)

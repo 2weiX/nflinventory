@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { download, money, toCsv, variantLabel } from "@/lib/format";
+import { centsToInput, download, money, toCents, toCsv, variantLabel } from "@/lib/format";
 import { STATUS_LABEL, STATUS_STYLE, type Card, type Status } from "@/lib/types";
 
 type SortKey = "estimate" | "player" | "number" | "newest";
@@ -32,6 +32,8 @@ export default function InventoryPage() {
   const [group, setGroup] = useState(true);
   const [sort, setSort] = useState<SortKey>("estimate");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [lotMsg, setLotMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [lotBusy, setLotBusy] = useState(false);
 
   const reload = () => loadAllCards().then(setCards).catch((e) => setError(e.message));
   useEffect(() => { reload(); }, []);
@@ -82,10 +84,38 @@ export default function InventoryPage() {
 
   async function bulkStatus(s: Status) {
     const ids = [...selected];
+    if ((cards ?? []).some((c) => selected.has(c.id) && c.lot_id)) return alert("Some selected cards are in a lot. Cancel or sell the lot first.");
     const { error } = await supabase.from("cards").update({ status: s }).in("id", ids);
     if (error) return alert(error.message);
     setSelected(new Set());
     reload();
+  }
+
+  async function listAsLot() {
+    const picked = (cards ?? []).filter((c) => selected.has(c.id));
+    // same rule as lotBlock in lib/lots.ts (not imported: that file pulls in server-only eBay code)
+    const blocked = picked.find((c) => c.lot_id || c.status !== "in_stock");
+    if (blocked) return alert(`${blocked.player_names} #${blocked.card_number} cannot go in a lot: ${blocked.lot_id ? "it is already in a lot" : "only in-stock cards can"}.`);
+    const suggested = picked.reduce((sum, c) => sum + (c.list_price_cents ?? worth(c) ?? 0), 0);
+    const answer = window.prompt(`List ${picked.length} cards as ONE eBay lot. Lot price in dollars:`, suggested ? centsToInput(suggested) : "");
+    if (answer === null) return;
+    const cents = toCents(answer);
+    if (!cents || cents <= 0) return alert("Enter the lot price as a positive amount, for example 120.00.");
+    setLotBusy(true);
+    setLotMsg(null);
+    try {
+      const token = (await supabase.auth.getSession()).data.session?.access_token ?? "";
+      const res = await fetch("/api/lots", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ card_ids: picked.map((c) => c.id), price_cents: cents }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) setLotMsg({ ok: false, text: j.message ?? "Could not create the lot draft." });
+      else {
+        setLotMsg({ ok: true, text: `Lot draft created: ${j.title}` });
+        setSelected(new Set());
+        reload();
+      }
+    } finally {
+      setLotBusy(false);
+    }
   }
 
   function exportCsv() {
@@ -161,6 +191,7 @@ export default function InventoryPage() {
           {selected.size > 0 && (
             <>
               <span className="self-center text-zinc-500">{selected.size} selected →</span>
+              {selected.size >= 2 && <button className="btn-primary" disabled={lotBusy} onClick={listAsLot}>{lotBusy ? "Creating lot…" : "List as a lot"}</button>}
               {(Object.keys(STATUS_LABEL) as Status[]).map((s) => (
                 <button key={s} className="btn" onClick={() => bulkStatus(s)}>{STATUS_LABEL[s]}</button>
               ))}
@@ -169,6 +200,12 @@ export default function InventoryPage() {
           <button className="btn" onClick={exportCsv}>Export CSV</button>
         </div>
       </div>
+
+      {lotMsg && (
+        <p className={`text-sm ${lotMsg.ok ? "text-emerald-700" : "text-red-600"}`}>
+          {lotMsg.text} {lotMsg.ok && <Link href="/lots" className="underline">Open lots →</Link>}
+        </p>
+      )}
 
       <div className="card overflow-x-auto">
         <table className="w-full text-sm">
@@ -191,7 +228,7 @@ export default function InventoryPage() {
               const ids = g.map((x) => x.id);
               return (
                 <tr key={c.id} className="border-b border-zinc-100 last:border-0 hover:bg-zinc-50">
-                  <td className="p-2"><input type="checkbox" checked={ids.every((i) => selected.has(i))} onChange={() => toggle(ids)} /></td>
+                  <td className="p-2"><input type="checkbox" checked={ids.every((i) => selected.has(i))} onChange={() => toggle(ids)} disabled={!!c.lot_id} title={c.lot_id ? "In a lot" : ""} /></td>
                   <td className="whitespace-nowrap p-2">
                     <Link href={`/cards/${c.id}`} className="font-medium hover:underline">#{c.card_number}</Link>
                     <div className="text-xs text-zinc-500">{[c.year, c.set_name].filter(Boolean).join(" ")}</div>
@@ -207,7 +244,7 @@ export default function InventoryPage() {
                     )}
                   </td>
                   <td className="p-2 text-right tabular-nums">{g.length > 1 ? `×${g.length}` : ""}</td>
-                  <td className="p-2"><span className={`rounded px-1.5 py-0.5 text-xs ${STATUS_STYLE[c.status]}`}>{STATUS_LABEL[c.status]}</span></td>
+                  <td className="p-2"><span className={`rounded px-1.5 py-0.5 text-xs ${STATUS_STYLE[c.status]}`}>{STATUS_LABEL[c.status]}</span>{c.lot_id && <span className="ml-1 rounded bg-indigo-100 px-1.5 py-0.5 text-xs text-indigo-800">in lot</span>}</td>
                   <td className="p-2 text-right tabular-nums">{money(c.comp_cents)}</td>
                   <td className="p-2 text-right tabular-nums text-zinc-500">{money(c.estimate_cents)}</td>
                   <td className="p-2">{c.ebay_epid ? <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-700" title={c.ebay_catalog_title ?? ""}>catalog ✓</span> : <span className="text-xs text-zinc-400">—</span>}</td>
