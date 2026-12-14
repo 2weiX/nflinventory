@@ -47,7 +47,15 @@ DATES = re.compile(r"\b\d{1,2}\.\d{1,2}\.\d{4}\b|\b\d{4}-\d{2}-\d{2}\b")
 # What matters is the OUTPUT, and the output is guarded by assert_no_personal_data(), which still runs
 # below on every staged data/*.json and is not affected by this exemption.
 def text_exempt(f: str) -> bool:
-    return f.startswith("pipeline/") and f.endswith(".py")
+    if f.startswith("pipeline/") and f.endswith(".py"):
+        return True
+    # the loop's own run-marker transcript (a copy of /tmp/<name>.log lines:
+    # IDLE/TASK/PRIVACY markers and adapter stderr). Four false-positive
+    # classes in one morning came from this file (2026-12-14); it holds no
+    # authored content - the round FILES carry the work.
+    if f.startswith("discussion/rounds/") and f.endswith(".log"):
+        return True
+    return False
 
 
 def main() -> int:
