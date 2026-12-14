@@ -87,7 +87,7 @@ function harnessErrorText(err: unknown, fallback: string): string {
 
 /** One JSON-RPC tool call to the harness; returns the tool's parsed JSON result. A transport failure,
  * a JSON-RPC envelope error (string or object) and result.isError all throw the harness's own text. */
-async function callHarnessTool(env: Env, f: typeof fetch, tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+export async function callHarnessTool(env: Env, f: typeof fetch, tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
   const url = env.HARNESS_SCAN_URL;
   const token = env.NFL_MCP_TOKEN;
   if (!url || !token) throw new Error("HARNESS_SCAN_URL or NFL_MCP_TOKEN is not set");

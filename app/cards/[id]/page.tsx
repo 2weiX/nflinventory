@@ -218,12 +218,50 @@ export default function CardPage() {
         {!isNew && (
           <>
             <ValueHistory cardId={id} onRecorded={(c) => { setMoney((m) => ({ ...m, estimate: centsToInput(c) })); setCard((p) => (p ? { ...p, estimate_cents: c } : p)); }} />
+            <PriceButton cardId={id} onApplied={(c) => { if (c) { setMoney((m) => ({ ...m, comp: centsToInput(c) })); setCard((p) => (p ? { ...p, comp_cents: c } : p)); } }} />
             <Link href={`/cards/${id}/research`} className="btn w-full justify-center">Price research &amp; eBay comps →</Link>
           </>
         )}
 
         {!isNew && <SalesBox cardId={id} lotId={(card as Card).lot_id ?? null} cost={card.cost_cents} sales={sales} onChange={(s) => { setSales(s); if (s.length) set("status", "sold"); }} />}
       </aside>
+    </div>
+  );
+}
+
+type PriceState =
+  | { kind: "idle" | "working" }
+  | { kind: "done"; comp: number | null; overwrote: number | null; n: number; note?: string }
+  | { kind: "error"; message: string };
+
+/** "Update price from eBay": pulls the current asking prices for THIS card through the
+ * harness comps_refresh (overwrite: the owner's explicit click) and writes the median
+ * into the card's comp (estimate only if empty). The value history records it. */
+function PriceButton({ cardId, onApplied }: { cardId: string; onApplied: (comp: number | null) => void }) {
+  const [state, setState] = useState<PriceState>({ kind: "idle" });
+  const authHeader = async () => ({ authorization: `Bearer ${(await supabase.auth.getSession()).data.session?.access_token ?? ""}` });
+
+  async function run() {
+    setState({ kind: "working" });
+    const res = await fetch(`/api/cards/${cardId}/price`, { method: "POST", headers: await authHeader() });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) return setState({ kind: "error", message: j.error ?? `The price refresh failed (HTTP ${res.status}).` });
+    setState({ kind: "done", comp: j.comp_cents, overwrote: j.overwrote, n: j.n, note: j.note });
+    if (j.comp_cents) onApplied(j.comp_cents);
+  }
+
+  return (
+    <div className="space-y-2">
+      <button className="btn w-full justify-center" disabled={state.kind === "working"} onClick={run}>
+        {state.kind === "working" ? "Pulling eBay prices…" : "Update price from eBay"}
+      </button>
+      {state.kind === "done" && (
+        <p className="text-xs text-emerald-700">
+          {state.comp ? `Comp set to ${money(state.comp)} from ${state.n} asking price${state.n === 1 ? "" : "s"}${state.overwrote ? ` (was ${money(state.overwrote)}).` : "."}` : "No asking prices found."}
+          {state.note ? ` ${state.note}` : ""}
+        </p>
+      )}
+      {state.kind === "error" && <p className="text-xs text-red-600">{state.message}</p>}
     </div>
   );
 }
