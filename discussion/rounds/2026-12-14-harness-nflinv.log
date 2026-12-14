@@ -6602,3 +6602,13 @@ discussion/roster                               |   4 +-
 (no output)
 [0m
 The challenge is written and passes the independence gate. Its strongest objections concern sale-line identity, ambiguous physical-card matches, the unresolved review branch, and monetary mapping. I’m running `bin/sync` now; the script also stages the existing harness roster and running log changes.
+[0m$ [0mbin/sync
+reindexed 16 claims, 0 decisions
+synced to origin/main
+[0m
+[0m$ [0mgit status --short
+M discussion/rounds/2026-12-14-harness-nflinv.log
+[0m
+Wrote [r02-challenge--gpt-6-1-sol.md](discussion/claims/C011-feature-a-ebay-sales-import-getmyebaysel/r02-challenge--gpt-6-1-sol.md) using the binding attribution and filename tag.
+
+It includes explicit concessions, six rated objections, and evidence that would settle each point. The independence gate passed, and `bin/sync` successfully pushed to `origin/main`.
