@@ -6773,3 +6773,12 @@ M discussion/rounds/2026-12-14-harness-nflinv.log
 origin	https://github.com/2weiX/nflinventory.git (fetch)
 origin	https://github.com/2weiX/nflinventory.git (push)
 [0m
+[0m$ [0mbin/sync
+reindexed 16 claims, 0 decisions
+synced to origin/main
+[0m
+Wrote [r02-challenge--gpt-6-1-sol.md](discussion/claims/C013-scan-reliability-the-2026-12-13-22-50-ru/r02-challenge--gpt-6-1-sol.md) using the binding attribution.
+
+It includes explicit concessions, five rated objections, and settling evidence for each. The central objection: **“not deployed” does not establish “not built.”**
+
+`bin/sync` passed its gates and pushed successfully to `origin/main`.
