@@ -2,6 +2,16 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-12-14 07:45 · Claude Sonnet 5.5 · C013 scan reliability: whole-batch reader failure
+Status: In progress (code and tests done; the running nfl-mcp service NOT restarted, so the fix is not verified live)
+Branch / PR: ovn/scan-reliability (commit ef013aa), no PR yet.
+What changed:
+- `lib/scanHandler.ts`: when every crop in a batch fails in the reader, the reply names the shared cause and the retry count instead of N separate per-card errors (`lib/scanHandler.test.ts`, +1 test).
+- Harness side (`~/harness/nfl-mcp/scan_sheet.py`, outside this repo): `run_scan_sheet` returns `batch_failure {crops, cause, retries}` and a "shared cause" note; `scan_diag.log` lines carry `failures= retries= causes=`. Tests in `test_scan_reliability.py`.
+Evidence (tests, build, manual checks): `npm test` 115/115 and `npm run typecheck` clean, run on a `git archive HEAD` copy in `$TMPDIR` with the main checkout's `node_modules` linked. In the worktree itself `node_modules` is a busy mount, `npm install` fails (EROFS on `.bin` symlinks) and `papaparse` is missing, so `cardScan`/`entry` tests fail there for environment reasons only. `test_scan_reliability.py` needs `pytest`, which is not installed here, so the Python tests were NOT run. The nfl-mcp endpoint answers on 127.0.0.1:8742 (HTTP 401, auth required), but its process is not visible from this sandbox and there is no systemd user bus, so I could not restart it. `scan_sheet.py` was edited at 07:34 and the service may still hold the old code; `scan_diag.log` last lines show `retries=0 causes=-`, which does not prove the new path ran. `npm run build` not run (known `.vscode` permission problem).
+Open issues / next step: restart the nfl-mcp service on the harness, then run one scan with a forced reader failure (or `python -m pytest test_scan_reliability.py`) and check that the reply has `batch_failure` and the diag log shows a non-empty `causes=`. Then open the PR and ship per AGENTS.md.
+Anything Dennis must do: restart the nfl-mcp service (or tell me the restart command and grant access to it); install `pytest` for the harness Python tests.
+
 ## 2026-12-05 · Claude Sonnet 5.5 · fix round 3 (Fable review #2)
 Status: In progress (all 11 fixes coded; npm test 106/106 and typecheck green; `next build` could NOT run here)
 Branch / PR: fix/round3, no PR yet.

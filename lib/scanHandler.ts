@@ -170,6 +170,7 @@ export function harnessScanFromEnv(env: Env, f: typeof fetch = fetch): HarnessSc
     if (isError) throw new Error(content.trim());
     const inner = JSON.parse(content) as {
       provider?: string; model?: string; mode?: string; skipped?: number; note?: string;
+      batch_failure?: { crops?: number; cause?: string; retries?: number };
       cards?: Array<{ index: number; candidate?: unknown; error?: string; image_b64?: string; bbox?: number[] }>;
     };
     // the harness speaks its own card shape ({ index, candidate }) - translate
@@ -187,13 +188,23 @@ export function harnessScanFromEnv(env: Env, f: typeof fetch = fetch): HarnessSc
       const provider = (inner.provider ?? "cli") as ScanResult["provider"];
       return { ...base, result: { candidate: c.candidate as CardCandidate, provider, model: inner.model ?? "harness" } };
     });
+    const note = batchFailureNote(inner.batch_failure, cards.length) ?? inner.note;
     return {
       sheet: true,
       cards,
       skipped: inner.skipped ?? 0,
-      ...(inner.note ? { note: inner.note } : {}),
+      ...(note ? { note } : {}),
     };
   };
+}
+
+/** A whole-batch reader failure (every crop dead in the CLI) gets one distinct message that
+ * names the shared cause and the retry count, instead of N identical per-card lines. */
+export function batchFailureNote(b: { crops?: number; cause?: string; retries?: number } | undefined, cardCount: number): string | undefined {
+  if (!b || !b.cause) return undefined;
+  const n = b.crops ?? cardCount;
+  const r = b.retries ?? 0;
+  return `The reader failed on all ${n} crop${n === 1 ? "" : "s"} of this photo with the same cause (retried ${r} time${r === 1 ? "" : "s"} per crop): ${b.cause}. The scan itself is fine; try again in a moment.`;
 }
 
 /** The correction report: never throws - training data must not fail the save. */

@@ -129,3 +129,32 @@ describe("S15d: the harness fallback", () => {
     }
   });
 });
+
+describe("C013: reader failures are visible", () => {
+  const rpc = (inner: unknown) => async () =>
+    new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: JSON.stringify(inner) }] } }), { status: 200 });
+  const env = { HARNESS_SCAN_URL: "http://harness.invalid/mcp", NFL_MCP_TOKEN: "t" };
+
+  it("a whole-batch failure names the shared cause and the retry count, once", async () => {
+    const scan = harnessScanFromEnv(env, rpc({
+      provider: "cli", note: "crops 2/2",
+      batch_failure: { crops: 2, cause: "claude exited 1: OAuth session expired", retries: 1 },
+      cards: [1, 2].map((index) => ({ index, error: "reader failed: claude exited 1: OAuth session expired" })),
+    }) as unknown as typeof fetch);
+    const out = await scan(Buffer.from("x"), "image/jpeg");
+    assert.match(out.note ?? "", /failed on all 2 crops/);
+    assert.match(out.note ?? "", /OAuth session expired/);
+    assert.match(out.note ?? "", /retried 1 time per crop/);
+    assert.match((out.cards[0] as { error: string }).error, /^reader failed: claude exited 1/);
+  });
+
+  it("a partial failure keeps the per-card cause and the harness note", async () => {
+    const scan = harnessScanFromEnv(env, rpc({
+      provider: "cli", note: "crops 2/2",
+      cards: [{ index: 1, error: "reader failed: boom" }, { index: 2, candidate: { player_names: "A B" } }],
+    }) as unknown as typeof fetch);
+    const out = await scan(Buffer.from("x"), "image/jpeg");
+    assert.equal(out.note, "crops 2/2");
+    assert.equal((out.cards[0] as { error: string }).error, "reader failed: boom");
+  });
+});
