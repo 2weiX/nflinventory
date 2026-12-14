@@ -2,6 +2,16 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-12-14 · Hermes GLM-flash · scan fix: the pair request was over the edge cap (0.5.7), from the owner's PDF report
+Status: Done (merged to main as c91138c; Vercel production READY on it; header shows 0.5.7)
+Symptom (owner's PDF printout, 22:43): two geometry sheets (ebay 1.jpeg 6 backs, ebay.jpeg 5 fronts), every row "geometry · NN% sure" with ALL fields empty, "Pairing failed." at the top, no read, no checklist match, no rotation.
+Root cause (one bug): the client's pair request posted BOTH geometry replies WHOLE - including every card's crop image_b64. Two 600-dpi sheets (~3 MB photo each, 6 crops each) exceeded the ~4.5 MB request cap; the edge killed the request with a bare non-JSON reply; the client's `json.error ?? "Pairing failed."` rendered the generic text; read_pair never ran (scan_diag.log has the two mode=geometry lines at 21:43 UTC and NO read_pair line after, unlike the healthy 14:54 run); so nothing was identified, nothing paired, and the measured turns never reached a read.
+Fix: slimSheetForPair (lib/sheetPairing, client-safe - scanHandler imports node:child_process and cannot be imported by a client component; the build caught that) strips each card to index/box/words/chars/ocr_deep and keeps mode/dpi/width/height - exactly what scanref_pair.py reads, whose contract says the inputs come WITHOUT image_b64. The route 413s an oversized pair body with a real message. The client names the HTTP status when the reply is unreadable ("Pairing failed (HTTP 413).").
+LESSONS: (1) the 4.5 MB cap bites on INTERNAL follow-up requests too, not only the initial upload - any client-to-route POST that assembles prior replies must slim them; (2) "Pairing failed." with no HTTP status was the bare-non-JSON tell; generic fallbacks must name the status; (3) grep client imports of server modules when adding helpers to lib files - the Turbopack external-module panic names the page but not the cause.
+Gates: typecheck clean, 208/208 tests (3 new: slim keys/order, raw-vs-slim size reproduction >4.5 MB -> <100 KB, no-throw on reader-result replies), build ok, prod READY c91138cf.
+Open: the underlying reads for THESE two photos are untested (the run died before any read); if the reads then fail or misrotate, that is the next diagnosis, on fresh evidence - do not assume this fix covers what he saw after the shapes start arriving.
+Anything Dennis must do: re-run the same two photos on /scan (v0.5.7 in the header); a stale tab needs a hard refresh first.
+
 ## 2026-12-14 · Hermes GLM-flash · currency ruling landed: bookkeeping is EUR, FX at the eBay edges (0.5.6)
 Status: Done (merged to main; gates 205/205 tests + typecheck + build; deployed via push)
 What changed (owner ruling in issue #49: "all in euro, fx rate daily if need be from bundesbank"):
