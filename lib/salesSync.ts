@@ -56,7 +56,18 @@ export async function runSalesSync(dryRun: boolean, deps: SyncDeps): Promise<Syn
   });
   if (!res.ok) throw new Error(`The harness answered ${res.status}.`);
   const text = await res.text();
-  const payload = text.trimStart().startsWith("{") ? text : text.split("\n").find((l) => l.startsWith("data:"))?.slice(5) ?? "";
+  // the reply is JSON either raw or as an SSE stream that may carry progress events first:
+  // take the LAST data: line that is a JSON-RPC message with a result or error (id matches ours)
+  let payload = text.trimStart().startsWith("{") ? text : "";
+  if (!payload) {
+    for (const l of text.split("\n")) {
+      if (!l.startsWith("data:")) continue;
+      try {
+        const m = JSON.parse(l.slice(5));
+        if (m && typeof m === "object" && (m.result || m.error)) payload = l.slice(5);
+      } catch { /* not JSON - keep scanning */ }
+    }
+  }
   let rpc: { error?: { message?: string }; result?: { isError?: boolean; content?: { text?: string }[] } };
   try { rpc = JSON.parse(payload); } catch { throw new Error("The harness returned an unreadable reply."); }
   if (rpc.error) throw new Error(String(rpc.error.message ?? "harness error"));

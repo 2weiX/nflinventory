@@ -47,3 +47,11 @@ test("runSalesSync fails readably: missing env, HTTP error, tool error", async (
 test("runSalesSync refuses to run without a bound seller", async () => {
   await assert.rejects(runSalesSync(true, { env, seller: "" }), /No eBay seller/);
 });
+
+test("runSalesSync reads the reply past SSE progress events", async () => {
+  const progress = JSON.stringify({ jsonrpc: "2.0", id: 2, method: "notifications/progress", params: {} });
+  const body = `event: message\ndata: ${progress}\n\nevent: message\ndata: ${rpc(reply)}\n`;
+  const f = (async () => new Response(body, { headers: { "content-type": "text/event-stream" } })) as unknown as typeof fetch;
+  const r = await runSalesSync(true, { env, seller: "daiberd", fetch: f });
+  assert.equal(r.counts.created, 1);
+});
