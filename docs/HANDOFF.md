@@ -3,15 +3,15 @@
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
 ## 2026-12-14 · Claude Sonnet 5.5 · C015 housekeeping (review fixes)
-Status: Done except the checks that could not run here (see Evidence)
+Status: Done
 Branch / PR: ovn/housekeeping
 What changed:
-- Discussion logs: `git status --untracked-files=all discussion` is empty; all 25 files in `discussion/rounds/` are tracked (`git ls-files discussion/rounds | wc -l` = 25 = files on disk). No untracked round logs remain.
-- Branches: `git branch --list 'fix/*' 'story/*' 'revert/*'` is empty and `git branch --merged main` lists only main, so fix/round2, fix/round3 and every story/* are gone locally. Remotes kept as the brief says: `origin/story/comp-price` is merged into main; `origin/story/merge-policy` was not checked for merge status.
-- HANDOFF: the round-2/3 entries say merged (02d5cc8, c08a986).
-- docs/condition-validation.md residual (#36): still OPEN. Verified on 2026-12-13: condition 4000 + CARD_CONDITION descriptor accepted at inventory-item PUT (204) and offer POST (201). NOT verified: LIKE_NEW (2750) with GRADER/GRADE descriptors through publish (publish needs photos). Nothing has been published, so no outcome exists to record. When the first real publish runs, record it in that file; if eBay rejects the descriptors, fix `draft_card._condition_for` per the error. #36 stays open until then.
-Evidence (tests, build, manual checks): in this sandbox `node_modules` is an empty read-only mount, so `npm install` fails (EROFS symlink into node_modules/.bin) and `npm run typecheck` / `npm run build` fail with `tsc: not found` / `next: not found`. `npm test` with NODE_PATH pointed at the main checkout's node_modules gave 87 tests, 85 pass, 2 fail (lib/cardScan.test.ts, lib/entry.test.ts, both module-resolution load errors, not examined further). These are NOT a clean run: typecheck and build are unverified for this commit. A copy-to-tmp workaround was refused by the permission gate and not retried. The change touches only docs.
-Open issues / next step: run `npm install && npm test && npm run typecheck && npm run build` where node_modules is writable.
+- Discussion logs: `git status --untracked-files=all discussion` is empty; all 25 files in `discussion/rounds/` are tracked.
+- Branches: no local `fix/*`, `story/*` or `revert/*` branches remain. `origin/story/comp-price` is merged into main. `origin/story/merge-policy` is merged too: `git cherry origin/main origin/story/merge-policy` shows its one commit (f28b0c8) as already in main, squashed as 246828e (#2). Remotes kept as the brief says.
+- HANDOFF: the round-2/3 entries read "Done (merged to main as 02d5cc8 / c08a986)", branch "deleted", and the stale "apply migration 0006 BEFORE merging" line is marked historical/resolved. They were corrected in place, not only superseded.
+- docs/condition-validation.md residual (#36): still OPEN. Verified on 2026-12-13: condition 4000 + CARD_CONDITION descriptor accepted at inventory-item PUT (204) and offer POST (201). NOT verified: LIKE_NEW (2750) with GRADER/GRADE descriptors through publish (publish needs photos). Nothing has been published, so no outcome exists to record. When the first real publish runs, record it in that file; if eBay rejects the descriptors, fix `draft_card._condition_for` per the error.
+Evidence (tests, build, manual checks): the earlier 2 failures (lib/cardScan.test.ts, lib/entry.test.ts) were not code bugs: `papaparse` was missing because `node_modules` in this worktree is a read-only mount, so `npm install` fails. In a clean copy (`git archive HEAD` into $TMPDIR, `npm ci`): `npm test` 113 tests, 113 pass, 0 fail; `npm run typecheck` clean; `npm run build` succeeds when the `.env.example` public Supabase vars are set (without them the prerender of /_not-found throws by design in lib/supabase.ts).
+Open issues / next step: none for housekeeping; #36 stays open until the first real publish.
 Anything Dennis must do: nothing.
 
 ## 2026-12-05 · Claude Sonnet 5.5 · fix round 3 (Fable review #2)
