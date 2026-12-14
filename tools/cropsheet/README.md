@@ -7,7 +7,7 @@ Stage B's geometry is borrowed from neonbinder/neonbinder-app, `cropper/tiered.p
 (cardlister issue thread; see docs/STORIES.md External references). No BiRefNet, no SAM.
 
 ```
-sheet scan --split_sheet.py--> bands (one per card) --refine_card.py--> quad or null (keep band)
+sheet scan --split_sheet.py [--refine]--> crops (one per card)
 ```
 
 ## Setup and use
@@ -16,7 +16,6 @@ sheet scan --split_sheet.py--> bands (one per card) --refine_card.py--> quad or 
 cd tools/cropsheet
 python3 -m venv .venv && .venv/bin/pip install opencv-python-headless numpy   # .venv is git-ignored
 .venv/bin/python split_sheet.py sheet.jpg -o crops/          # JSON on stdout, crops/card_NN.jpg
-.venv/bin/python refine_card.py crops/card_01.jpg -o card.jpg  # quad JSON, optional warped card
 .venv/bin/python -m unittest test_split -v
 ```
 
@@ -44,15 +43,11 @@ Output per band: `bbox [x,y,w,h]` (original px), `long_px`, `short_px`, `work_sc
 `col`, `row`, `widened`, `size_ok`. Order is column-major (left column top to bottom, then the
 next). Work resolution is bounded (long side 2400); crops always come from the original.
 
-## Stage B: `refine_card.py`
+## Stage B: `--refine`
 
-Candidates: LAB distance from the border colour at L-weights 0.5 and 1.0, plus Canny hulls.
-Each: components, merge close fragments, hull, `minAreaRect`. If hull/rect >= 0.9 it is
-rectangular and the corners come from a 4-line fit; a corner more than ~12 deg from 90 means a
-line was dragged, so the oriented box is used instead. Candidates are scored by the background
-residual of a provisional work-res crop; frame-filling ones are demoted x0.4 and never pass QC.
-If the input band is already card-sized, the refine must land card-sized too, else `null`.
-`null` means the caller keeps the band. `warp_card()` snaps the warp to 2.5:3.5 within 6%.
+With `--refine`, each band is snapped to the card extent by `refine()` in `split_sheet.py` (longest run + aspect + physical
+size) and falls back to the plain band when nothing card-sized is found. (The older stand-alone `refine_card.py`
+was dead code once this landed and was removed; see git history for its LAB/Canny candidate scoring.)
 
 ## Not in scope here
 

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { callTool, centsToDollars, dollarsToCents, parseCardFields, summarize, TOOLS } from "./mcpTools.ts";
+import { callTool, centsToDollars, dollarsToCents, parseCardFields, summarize, TOOLS, yearInZone } from "./mcpTools.ts";
 import { handleMessage } from "./mcpServer.ts";
 
 type Op = { method: string; args: unknown[] };
@@ -234,4 +234,30 @@ test("value_source is capped at 200 characters", async () => {
   const { valueSource } = await import("./mcpTools.ts");
   assert.equal(valueSource({ value_source: "x".repeat(500) }).length, 200);
   assert.equal(valueSource({}), "mcp");
+});
+
+test("update_card: a grade without a grader is refused unless the card already has one", async () => {
+  const raw = fakeDb(() => ({ data: { grader: null } }));
+  await assert.rejects(callTool("update_card", { card_id: ID, grade: "9" }, raw.db), /grade needs a grader/);
+  assert.ok(!raw.calls.some((c) => c.ops.some((o) => o.method === "update")), "nothing was written");
+  const graded = fakeDb((c) => ({ data: op(c, "update") ? { id: ID, grade: "9" } : { grader: "PSA" } }));
+  await callTool("update_card", { card_id: ID, grade: "9" }, graded.db);
+  assert.ok(graded.calls.some((c) => op(c, "update")));
+  const both = fakeDb(() => ({ data: { id: ID } }));
+  await callTool("update_card", { card_id: ID, grade: "9", grader: "BGS" }, both.db);
+  assert.equal(both.calls.length, 1, "no extra lookup when the grader is passed");
+});
+
+test("inventory_summary pages card_profit with card_id as the tie-breaker", async () => {
+  const { db, calls } = fakeDb(() => ({ data: [] }));
+  await callTool("inventory_summary", {}, db);
+  const profit = calls.find((c) => c.table === "card_profit")!;
+  assert.deepEqual(profit.ops.filter((o) => o.method === "order").map((o) => o.args[0]), ["sold_at", "card_id"]);
+});
+
+test("the year follows the owner's timezone, not UTC", () => {
+  const nye = new Date("2026-12-31T23:30:00Z"); // already 2027 in Berlin
+  assert.equal(yearInZone(nye, "Europe/Berlin"), 2027);
+  assert.equal(yearInZone(nye, "UTC"), 2026);
+  assert.equal(yearInZone(nye, "Not/AZone"), 2026);
 });

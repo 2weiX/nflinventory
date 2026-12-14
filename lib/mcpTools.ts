@@ -300,6 +300,13 @@ export const TOOLS: Tool[] = [
       if (cn !== undefined) patch.card_number = cn;
       if (pn !== undefined) patch.player_names = pn;
       if (!Object.keys(patch).length) throw new ToolError("Nothing to change: pass at least one field besides card_id");
+      if (patch.grade !== undefined && patch.grader === undefined) {
+        // A grade needs a grader, as in add_card; the grader may already be on the card.
+        const r = await db.from("cards").select("grader").eq("id", id).maybeSingle();
+        if (r.error) throw new ToolError(`lookup failed: ${r.error.message}`);
+        if (!r.data) throw new ToolError("No card with that id");
+        if (!(r.data as { grader: string | null }).grader) throw new ToolError("grade needs a grader (PSA, BGS, SGC…)");
+      }
       const watching = patch.estimate_cents !== undefined || patch.comp_cents !== undefined;
       let before: Row | null = null;
       if (watching) {
@@ -375,14 +382,23 @@ export const TOOLS: Tool[] = [
     annotations: { readOnlyHint: true },
     async run(_a, db) {
       const cards = await fetchAll((f, t) => db.from("cards").select("status,year,brand,set_name,comp_cents,estimate_cents,cost_cents").order("id").range(f, t), "couldn't read cards");
-      const year = new Date().getUTCFullYear();
-      const profit = await fetchAll((f, t) => db.from("card_profit").select("*").gte("sold_at", `${year}-01-01`).order("sold_at").range(f, t), "couldn't read profit");
+      const year = yearInZone(new Date());
+      const profit = await fetchAll((f, t) => db.from("card_profit").select("*").gte("sold_at", `${year}-01-01`).order("sold_at").order("card_id").range(f, t), "couldn't read profit");
       const inStock = cards.filter((c) => c.status === "in_stock");
       const s = summarize(cards, profit, year);
       return { ...s, in_stock_by_set: summarize(inStock, [], year).in_stock_by_set };
     },
   },
 ];
+
+/** The calendar year in the owner's timezone (INVENTORY_TZ, default Europe/Berlin), not UTC: New Year's night must not shift sales. */
+export function yearInZone(d: Date, zone = process.env.INVENTORY_TZ || "Europe/Berlin"): number {
+  try {
+    return Number(new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric" }).format(d));
+  } catch {
+    return d.getUTCFullYear();
+  }
+}
 
 /** Escape characters that mean something in PostgREST filters or LIKE patterns. */
 function like(s: string) {

@@ -8,6 +8,7 @@ import { centsToInput, ebayTitle, money, toCents } from "@/lib/format";
 import { STATUS_LABEL, type Card, type Channel, type Sale, type Status } from "@/lib/types";
 import type { CardDraft } from "@/lib/importer";
 import ValueHistory from "@/components/ValueHistory";
+import { valueChanges } from "@/lib/values";
 
 const EMPTY: CardDraft = {
   year: 2026, brand: "Topps", set_name: "", subset: null, card_number: "", player_names: "", team: null,
@@ -60,6 +61,11 @@ export default function CardPage() {
     const res = isNew
       ? await supabase.from("cards").insert(row).select("id").single()
       : await supabase.from("cards").update(row).eq("id", id).select("id").single();
+    if (!res.error) {
+      // Value history (S9): the form is one more write path. Best effort; the card save already succeeded.
+      const rows = valueChanges(isNew ? { estimate_cents: null, comp_cents: null } : card, row).map((v) => ({ card_id: res.data.id, ...v }));
+      if (rows.length) await supabase.from("card_values").insert(rows);
+    }
     setSaving(false);
     if (res.error) return setMsg(res.error.message);
     if (andNew) {

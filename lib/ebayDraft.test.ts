@@ -104,11 +104,15 @@ test("eBay validation errors are quoted, not retried", async () => {
 
 function fakeDb(opts: { card?: unknown; token?: boolean; existing?: unknown }) {
   const inserts: { table: string; row: unknown }[] = [];
+  const deletes: string[] = [];
   const db = {
     from(table: string) {
       const b: Record<string, unknown> = {};
       for (const m of ["select", "eq", "limit"]) b[m] = () => b;
       b.insert = (row: unknown) => (inserts.push({ table, row }), b);
+      b.delete = () => ((b.deleting = true), b);
+      const origEq = b.eq as () => unknown;
+      b.eq = (_c: string, v: string) => (b.deleting ? (deletes.push(`${table}:${v}`), Promise.resolve({ error: null })) : origEq());
       const one = () => {
         if (table === "cards") return { data: opts.card ?? null, error: null };
         if (table === "ebay_tokens") return { data: opts.token ? { refresh_token_enc: encrypt("refresh-1", SECRET) } : null, error: null };
@@ -120,7 +124,7 @@ function fakeDb(opts: { card?: unknown; token?: boolean; existing?: unknown }) {
       return b;
     },
   } as unknown as SupabaseClient;
-  return { db, inserts };
+  return { db, inserts, deletes };
 }
 
 function mockEbay(calls: { url: string; method: string; body?: string }[]) {
@@ -129,6 +133,7 @@ function mockEbay(calls: { url: string; method: string; body?: string }[]) {
     if (url.includes("/oauth2/token")) return new Response('{"access_token":"at"}', { status: 200 });
     if (url.includes("/inventory_item/")) return new Response(null, { status: 204 });
     if (url.endsWith("/offer")) return new Response('{"offerId":"OFFER-7"}', { status: 201 });
+    if (url.includes("/offer/OLD")) return new Response('{"offerId":"OLD"}', { status: 200 });
     return new Response("{}", { status: 404 });
   };
 }
@@ -164,8 +169,55 @@ test("a card that already has a draft does not create a second one", async () =>
   const calls: { url: string; method: string }[] = [];
   const r = await createDraft(card.id, "u1", { db, env, fetch: mockEbay(calls) });
   assert.deepEqual([r.offerId, r.already], ["OLD", true]);
-  assert.equal(calls.length, 0);
+  assert.ok(calls.some((c) => c.method === "GET" && c.url.endsWith("/offer/OLD")), "verifies the draft still exists on eBay");
+  assert.ok(!calls.some((c) => c.method === "PUT" || c.method === "POST" && !c.url.includes("oauth2")));
   assert.equal(inserts.length, 0);
+});
+
+test("a draft deleted in Seller Hub (404) is dropped and a fresh draft is made", async () => {
+  const { db, inserts, deletes } = fakeDb({ card, token: true, existing: { id: "L0", external_id: "DEAD" } });
+  const calls: { url: string; method: string }[] = [];
+  const r = await createDraft(card.id, "u1", { db, env, fetch: mockEbay(calls), sleep: async () => {} });
+  assert.deepEqual([r.offerId, r.already], ["OFFER-7", false]);
+  assert.deepEqual(deletes, ["listings:L0"]);
+  assert.equal(inserts.length, 1);
+});
+
+test("a verify hiccup (500) keeps the existing draft row and does not recreate", async () => {
+  const { db, inserts, deletes } = fakeDb({ card, token: true, existing: { id: "L0", external_id: "OLD" } });
+  const f = async (url: string) => {
+    if (url.includes("/oauth2/token")) return new Response('{"access_token":"at"}', { status: 200 });
+    return new Response("{}", { status: 500 });
+  };
+  const r = await createDraft(card.id, "u1", { db, env, fetch: f, sleep: async () => {} });
+  assert.equal(r.already, true);
+  assert.deepEqual([deletes.length, inserts.length], [0, 0]);
+});
+
+test("a PUBLISHED offer for the SKU blocks the draft before the inventory item is touched", async () => {
+  const { db, inserts } = fakeDb({ card, token: true, existing: null });
+  const calls: { url: string; method: string }[] = [];
+  const f = async (url: string, init?: RequestInit) => {
+    calls.push({ url, method: init?.method ?? "GET" });
+    if (url.includes("/oauth2/token")) return new Response('{"access_token":"at"}', { status: 200 });
+    if (url.includes("/offer?sku=")) return new Response('{"offers":[{"offerId":"LIVE","status":"PUBLISHED"}]}', { status: 200 });
+    return new Response("{}", { status: 500 });
+  };
+  await assert.rejects(createDraft(card.id, "u1", { db, env, fetch: f, sleep: async () => {} }), (e: unknown) => e instanceof DraftError && e.code === "already_published");
+  assert.ok(!calls.some((c) => c.method === "PUT"));
+  assert.equal(inserts.length, 0);
+});
+
+test("ebayFetch gives every call a timeout signal", async () => {
+  let signal: AbortSignal | null | undefined;
+  await ebayFetch("https://x", { method: "GET" }, async (_u, init) => ((signal = init?.signal), new Response("{}", { status: 200 })));
+  assert.ok(signal instanceof AbortSignal);
+});
+
+test("the condition mapping matches the live-verified values", () => {
+  assert.deepEqual(conditionFor({ grader: null, grade: null }), { id: "4000", enum: "USED_VERY_GOOD", descriptors: [{ name: "40001", values: ["400010"] }] });
+  const g = conditionFor({ grader: "PSA", grade: "9" });
+  assert.deepEqual([g.id, g.enum], ["2750", "LIKE_NEW"]);
 });
 
 // --- crypto / state / deletion challenge ------------------------------------------------------------

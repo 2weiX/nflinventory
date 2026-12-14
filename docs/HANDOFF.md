@@ -2,9 +2,24 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-12-14 07:55 · Claude Sonnet 5.5 · C014/C015 open-issue batch + housekeeping (partial)
+Status: In progress (code done and tested; issues NOT closed, see below)
+Branch / PR: ovn/open-issues, no PR yet.
+What changed:
+- #44 `createDraft`: probes the SKU's offers BEFORE the inventory-item PUT and refuses a PUBLISHED one (`already_published`, 409); the probe now has the shared retry; a stored draft is verified with GET /offer/{id} and a 404 drops the dead row and makes a fresh draft (any other failure keeps it); every eBay call has a 20 s timeout.
+- #36 condition mapping: comment now cites docs/condition-validation.md; test pins the verified values. The publish-time residual (graded 2750 descriptors) stays open until the first real publish.
+- #45 MCP route: Origin check (`MCP_ALLOWED_ORIGINS` extra), 256 KB body cap, batches over 20 rejected with -32600 (no silent truncation), per-user rate limit (120/min, in memory), `update_card` enforces grade-needs-grader, `card_profit` paging ties broken by card_id, YTD year taken in `INVENTORY_TZ` (default Europe/Berlin). New `lib/mcpGuard.ts`. (Cents strictness was already fixed in round 3.)
+- #37/#48(#22) the card form writes card_values rows for a changed estimate/comp (`valueChanges`).
+- #48(#25) entry route no longer returns raw DB messages; comps `?refresh=1` throttled to once a minute per card. #48(#2) `supabase/tests/rls.sql` (rolled-back two-user isolation test).
+- #43 deleted dead `tools/cropsheet/refine_card.py` (README updated). #40 title-truncation tests (`lib/format.test.ts`) and the MCP Origin check.
+- C015: HANDOFF round-2/3 entries marked Done/merged; local merged branch story/C002-C003-import-data-loss deleted (fix/round2, fix/round3 were already gone; remotes kept). The discussion/rounds logs are already tracked on main.
+Evidence (tests, build, manual checks): `npm test` 128 pass, `tsc --noEmit` clean (node_modules installed with --no-bin-links; `next build` not run). rls.sql was NOT run: it would touch the live database.
+Open issues / next step: not done: #38 (needs the checklist_cache policy decision), #42 (scan_card MCP tool, blocked on S7 live), #46 route tests (routes use the `@/` alias, no harness), #43 scanHandler/cardScan items (left to the scan-reliability branch to avoid conflicts), #48 #10/#11/#17/#23/#24/#18. No GitHub issue was closed: this sandbox has no `gh` and no token.
+Anything Dennis must do: run supabase/tests/rls.sql on a branch DB; close the issues that are done (#44 mostly, #45) once merged.
+
 ## 2026-12-05 · Claude Sonnet 5.5 · fix round 3 (Fable review #2)
-Status: In progress (all 11 fixes coded; npm test 106/106 and typecheck green; `next build` could NOT run here)
-Branch / PR: fix/round3, no PR yet.
+Status: Done (merged to main as c08a986 "merge fix/round3"; the local branch is deleted)
+Branch / PR: fix/round3, merged into main.
 What changed:
 - #3 `/auth/reset` is exempt from the AuthGate redirect, the Loading screen and the nav bar (`isPublicPath` in `lib/authHash.ts`). Login and reset pages read the Supabase error hash (`authHashError`) and say "The link expired or was already used - request a new one."
 - #4 `loadAllCards` orders by `created_at` then `id`. #5 `.order("id")` on the entry route's cache read and the scan page's cache read.
@@ -14,12 +29,12 @@ What changed:
 - #14 SalesBox refuses a second sale, checks the status update error and deletes the just-inserted sale on failure. #15 sales page pages `.range` + `.order("id")`.
 - #19 account-deletion route answers 503 when `failed` is non-empty; failed public-key lookups are cached per kid for 10 min (max 500 kids). #21 `dollarsToCents` strings must match `^\d+(\.\d{1,2})?$` after stripping `$`, commas, spaces; `value_source` capped at 200.
 Evidence (tests, build, manual checks): `npm test` 106 pass, `npm run typecheck` clean. New tests: authHash, handleScan splitter failure, cliCall timeout not retried, dollarsToCents strict cases, valueSource cap. `npm run build` fails in this sandbox before and after my changes (Turbopack gets "Permission denied" reading `.vscode`, a masked device node; webpack fails on `/home/dennis/package.json`), so the build is unverified here. Not tested: the auth hash handling in a browser, SalesBox, sales paging, deletion route (no component/route harness).
-Open issues / next step: run `npm run build` in a normal checkout, then PR and ship. Migrations untouched (0008 runs separately).
+Open issues / next step: none; shipped (merge c08a986). Migrations untouched (0008 ran separately).
 Anything Dennis must do: in the Supabase dashboard enable "secure password change" (review #8).
 
 ## 2026-12-04 · Claude Sonnet 5.5 · fix round 2 (Fable full-repo review)
-Status: In progress (all 8 fixes coded and tested; `next build` could NOT run here; migration 0006 written, NOT applied; no PR)
-Branch / PR: fix/round2, no PR yet.
+Status: Done (fixes are in main; migration 0006 is in supabase/migrations; the local branch is deleted)
+Branch / PR: fix/round2, merged into main.
 What changed:
 - #1 sheet grid: the scan page has a 1-4 rows x 1-4 columns selector (default 3x2) shown in sheet mode; rows/cols travel in the request (JSON or multipart), `gridDim()` validates whole numbers 1..4 (else 400), and `splitSheet` always passes `--rows/--cols` to split_sheet.py.
 - #2 size_ok/refined: `split_sheet.py` already printed both per record (no Python change); `splitSheet` now reads `size_ok` into each crop. The handler does not scan a crop with neither `size_ok` nor `refined`: it comes back as `{error: "no card found", no_card: true}`. Zero usable cards is now a 200 `{sheet: true, cards: [...], note: "No cards were found..."}` (was a 503 fallback to single-card), so the page shows it. The 12-card cap now counts only scanned crops.
@@ -30,7 +45,7 @@ What changed:
 - #7 entry/scan: migration `0006_checklist_cache_year_brand_key.sql` adds generated columns `card_key`, `year`, `brand` to `checklist_cache` (computed from card_no / set_label, so the harness filling the cache changes nothing). `cardFromResolution` carries year/brand (cache column, else `parseSetLabel`) and ORs in the scan's rookie/auto/patch flags (the scan page sends them with the choice; the route ignores non-booleans). Scan resolution with no parallel read and >1 version of that number returns `review` with a "Parallel unconfirmed" note (mass entry keeps "no hint = base"). Both prefilters (scan page, /api/entry) query `card_key` with `cardKey()`.
 - #8 `update_card` / `add_card`: a new or changed estimate/comp inserts a `card_values` row (source = optional `value_source`, default `mcp`), best-effort (a failed insert never fails the card write). Both fields changed = two rows with the same source (the table has no field column).
 Evidence: `npm test` 102/102 (new tests for each fix, incl. a never-settling fake exec for the race timer); `npm run typecheck` clean; `detached` + `killSignal` checked at runtime with a real `sleep`. `npm run build` fails here only on `.vscode` permission denied (as in earlier entries).
-Open issues / next step: apply migration 0006 BEFORE merging (the scan page and /api/entry now filter on `card_key`; without the column they error). It is additive (generated columns, no UPDATE) but untested against a real Postgres: the regexes (lookahead, `\s`) are standard but check the `year`/`brand`/`card_key` values on a few rows after applying. Run `npm run build` where `.vscode` is readable. A live CLI scan with the scoped tools is still untried: confirm the CLI honours `Read(//tmp/...)` path syntax on this harness (the tmpdir there must be /tmp, else the pattern follows `os.tmpdir()`).
+Open issues / next step (historical, shipped in merge 02d5cc8): apply migration 0006 BEFORE merging (the scan page and /api/entry now filter on `card_key`; without the column they error). It is additive (generated columns, no UPDATE) but untested against a real Postgres: the regexes (lookahead, `\s`) are standard but check the `year`/`brand`/`card_key` values on a few rows after applying. Run `npm run build` where `.vscode` is readable. A live CLI scan with the scoped tools is still untried: confirm the CLI honours `Read(//tmp/...)` path syntax on this harness (the tmpdir there must be /tmp, else the pattern follows `os.tmpdir()`).
 Anything Dennis must do: nothing new; the migration above is the one step before merge.
 
 ## 2026-12-03 · Claude Sonnet 5.5 · S15c wiring: sheet photo -> N candidates in the review queue

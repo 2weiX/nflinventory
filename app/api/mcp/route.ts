@@ -4,6 +4,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { handleMessage } from "@/lib/mcpServer";
+import { MAX_BATCH, MAX_BODY_BYTES, batchTooLarge, makeRateLimiter, originAllowed } from "@/lib/mcpGuard";
 
 export const dynamic = "force-dynamic";
 
@@ -23,8 +24,12 @@ function unauthorized(req: Request, detail?: string) {
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
+const allow = makeRateLimiter();
+
 export async function POST(req: Request) {
   if (!url || !key) return json({ error: "server is not configured" }, 500);
+  if (!originAllowed(req.headers.get("origin"), req.url, process.env.MCP_ALLOWED_ORIGINS)) return json({ error: "origin not allowed" }, 403);
+  if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) return json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request too large" } }, 413);
   const token = req.headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
   if (!token) return unauthorized(req);
 
@@ -34,17 +39,21 @@ export async function POST(req: Request) {
   });
   const { data, error } = await db.auth.getUser(token);
   if (error || !data.user) return unauthorized(req, "The access token is invalid or expired");
+  if (!allow(data.user.id)) return new Response(JSON.stringify({ error: "rate limited" }), { status: 429, headers: { "content-type": "application/json", "retry-after": "60" } });
 
   let body: unknown;
   try {
-    body = await req.json();
+    const raw = await req.text();
+    if (raw.length > MAX_BODY_BYTES) return json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request too large" } }, 413);
+    body = JSON.parse(raw);
   } catch {
     return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
   }
 
   if (Array.isArray(body)) {
     if (!body.length) return json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Empty batch" } }, 400);
-    const replies = (await Promise.all(body.slice(0, 20).map((m) => handleMessage(m, db)))).filter((r) => r !== null);
+    if (batchTooLarge(body.length)) return json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: `Batch too large (max ${MAX_BATCH})` } }, 400);
+    const replies = (await Promise.all(body.map((m) => handleMessage(m, db)))).filter((r) => r !== null);
     return replies.length ? json(replies) : new Response(null, { status: 202 });
   }
   const reply = await handleMessage(body, db);

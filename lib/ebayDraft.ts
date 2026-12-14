@@ -16,8 +16,9 @@ export type CardRow = CardDraft & { id: string };
 // --- condition ------------------------------------------------------------------------------------
 // eBay's trading-card condition system: graded cards use condition 2750 (enum LIKE_NEW) with grader and
 // grade as condition descriptors; ungraded use 4000 (enum USED_VERY_GOOD) with a card-condition
-// descriptor. These ids come from eBay's documentation as recalled, not from a live call: re-check
-// them against the sandbox before the production cutover (see HANDOFF).
+// descriptor. Verified live 2026-12-13 (docs/condition-validation.md): the ungraded pair (4000 + 40001/400010)
+// is accepted at inventory-item PUT and offer POST for category 261328. The graded pair (2750 + grader/grade
+// descriptors) is NOT publish-tested yet (publish needs photos): record the first real publish there.
 export const CONDITION = {
   graded: { id: "2750", enum: "LIKE_NEW" },
   ungraded: { id: "4000", enum: "USED_VERY_GOOD" },
@@ -128,13 +129,16 @@ const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", 
 
 // --- errors and retry -----------------------------------------------------------------------------------
 
-export type DraftErrorCode = "not_configured" | "not_connected" | "not_found" | "no_price" | "no_grade" | "ebay_error" | "save_failed";
+export type DraftErrorCode = "not_configured" | "not_connected" | "not_found" | "no_price" | "no_grade" | "already_published" | "ebay_error" | "save_failed";
 
 export class DraftError extends Error {
   code: DraftErrorCode;
-  constructor(code: DraftErrorCode, message: string) {
+  /** eBay's HTTP status, when the error came from an eBay response. */
+  status?: number;
+  constructor(code: DraftErrorCode, message: string, status?: number) {
     super(message);
     this.code = code;
+    this.status = status;
   }
 }
 
@@ -148,6 +152,9 @@ export function ebayErrorMessage(status: number, body: unknown): string {
   return text ? `eBay said: ${text}` : `eBay rejected the request (${status}).`;
 }
 
+/** Every eBay call gets a timeout so a hung connection can't hold the draft route open. */
+export const FETCH_TIMEOUT_MS = 20_000;
+
 export type Sleep = (ms: number) => Promise<void>;
 const defaultSleep: Sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -155,7 +162,7 @@ const defaultSleep: Sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function ebayFetch(url: string, init: RequestInit, f: FetchLike, sleep: Sleep = defaultSleep): Promise<{ status: number; body: unknown }> {
   let attempt = 0;
   for (;;) {
-    const res = await f(url, init);
+    const res = await f(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), ...init });
     const retryable = res.status === 429 || res.status >= 500;
     if (retryable && attempt < 2) {
       await sleep(500 * 2 ** attempt++);
@@ -168,8 +175,18 @@ export async function ebayFetch(url: string, init: RequestInit, f: FetchLike, sl
     } catch {
       body = null;
     }
-    if (!res.ok) throw new DraftError("ebay_error", ebayErrorMessage(res.status, body));
+    if (!res.ok) throw new DraftError("ebay_error", ebayErrorMessage(res.status, body), res.status);
     return { status: res.status, body };
+  }
+}
+
+/** True only when eBay answers 404 for the offer. Anything else (network, 5xx, auth) reads as "still there". */
+async function offerIsGone(url: string, headers: Record<string, string>, f: FetchLike, sleep?: Sleep): Promise<boolean> {
+  try {
+    await ebayFetch(url, { method: "GET", headers }, f, sleep);
+    return false;
+  } catch (e) {
+    return e instanceof DraftError && e.status === 404;
   }
 }
 
@@ -197,31 +214,47 @@ export async function createDraft(cardId: string, userId: string, deps: Deps): P
   const offer = buildOffer(c, sku, deps.env); // validates the price before any eBay call
   conditionFor(c); // and the grade, likewise
 
+  let accessToken: string | undefined;
+  const access = async () => {
+    if (accessToken) return accessToken;
+    try {
+      accessToken = (await refreshAccessToken(cfg, decrypt(tok.refresh_token_enc as string, secret), f)).accessToken;
+    } catch {
+      throw new DraftError("not_connected", "Your eBay connection expired. Connect your eBay account again.");
+    }
+    return accessToken;
+  };
+  const authHeaders = async () => ({ authorization: `Bearer ${await access()}`, "content-type": "application/json", "content-language": "en-US" });
+  const base = `${apiBase(cfg)}/sell/inventory/v1`;
+
   const { data: existing } = await deps.db
     .from("listings").select("id, external_id").eq("card_id", c.id).eq("channel", "ebay").eq("status", "draft").limit(1).maybeSingle();
   if (existing?.external_id) {
-    return { offerId: existing.external_id as string, listingId: existing.id as string, sku, draftsUrl: DRAFTS_URL, already: true };
+    // A draft deleted in Seller Hub would otherwise sit here as a dead 'draft' row forever.
+    // Only a clear 404 from eBay drops it; any other failure keeps the row (never lose a live draft on a hiccup).
+    if (!(await offerIsGone(`${base}/offer/${encodeURIComponent(existing.external_id as string)}`, await authHeaders(), f, deps.sleep))) {
+      return { offerId: existing.external_id as string, listingId: existing.id as string, sku, draftsUrl: DRAFTS_URL, already: true };
+    }
+    const { error: delErr } = await deps.db.from("listings").delete().eq("id", existing.id as string);
+    if (delErr) throw new DraftError("save_failed", `The old eBay draft is gone but clearing it here failed: ${delErr.message}`);
   }
 
-  let access: string;
-  try {
-    access = (await refreshAccessToken(cfg, decrypt(tok.refresh_token_enc as string, secret), f)).accessToken;
-  } catch {
-    throw new DraftError("not_connected", "Your eBay connection expired. Connect your eBay account again.");
+  const headers = await authHeaders();
+
+  // Look at the SKU's offers BEFORE touching the inventory item: PUT inventory_item rewrites the item
+  // a PUBLISHED offer is live on. A previous attempt may also have made an offer and then failed to save
+  // it here (save_failed): adopt that one.
+  const probe = await ebayFetch(`${base}/offer?sku=${encodeURIComponent(sku)}`, { method: "GET", headers }, f, deps.sleep).catch((e) => {
+    if (e instanceof DraftError && e.status === 404) return null; // 404 = no offers for this SKU yet, the normal first-time case
+    throw e;
+  });
+  const offers = (probe?.body as { offers?: { offerId?: string; status?: string }[] } | null)?.offers ?? [];
+  if (offers.some((o) => o.status === "PUBLISHED")) {
+    throw new DraftError("already_published", "This card already has a published eBay listing. Change it in Seller Hub; a new draft would overwrite it.");
   }
-  const headers = { authorization: `Bearer ${access}`, "content-type": "application/json", "content-language": "en-US" };
-  const base = `${apiBase(cfg)}/sell/inventory/v1`;
+  let offerId = offers.find((o) => o.status === "UNPUBLISHED" || o.status === "DRAFT")?.offerId;
 
   await ebayFetch(`${base}/inventory_item/${sku}`, { method: "PUT", headers, body: JSON.stringify(buildInventoryItem(c)) }, f, deps.sleep);
-  // A previous attempt may have made the offer and then failed to save it here (save_failed): adopt it.
-  let offerId: string | undefined;
-  const probe = await f(`${base}/offer?sku=${encodeURIComponent(sku)}`, { method: "GET", headers });
-  if (probe.status !== 404) { // 404 = no offers for this SKU yet, the normal first-time case
-    const body = await probe.json().catch(() => null);
-    if (!probe.ok) throw new DraftError("ebay_error", ebayErrorMessage(probe.status, body));
-    const offers = (body as { offers?: { offerId?: string; status?: string }[] } | null)?.offers ?? [];
-    offerId = offers.find((o) => o.status === "UNPUBLISHED" || o.status === "DRAFT")?.offerId;
-  }
   if (!offerId) {
     const created = await ebayFetch(`${base}/offer`, { method: "POST", headers, body: JSON.stringify(offer) }, f, deps.sleep);
     offerId = (created.body as { offerId?: string } | null)?.offerId;

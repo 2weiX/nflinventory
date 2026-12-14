@@ -4,6 +4,8 @@ export type CardValue = { id: string; card_id: string; value_cents: number; sour
 export type Comp = { title: string; price_cents: number; url: string | null };
 
 export const COMPS_TTL_MS = 24 * 60 * 60 * 1000;
+/** Minimum gap between forced comps refreshes for one card. */
+export const COMPS_REFRESH_MIN_MS = 60 * 1000;
 export const MAX_COMPS = 3;
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -63,4 +65,18 @@ export function compsQuery(c: { year: number | null; brand: string | null; set_n
   return [c.year, c.brand, c.set_name, c.subset, c.player_names, `#${c.card_number}`, c.parallel, c.serial_to ? `/${c.serial_to}` : null]
     .filter(Boolean)
     .join(" ");
+}
+
+/** card_values rows for a card-form save: one per estimate/comp that was set to a new non-empty value. */
+export function valueChanges(
+  before: { estimate_cents: number | null; comp_cents: number | null },
+  after: { estimate_cents: number | null; comp_cents: number | null },
+  source = "manual:edit",
+): { value_cents: number; source: string }[] {
+  const out: { value_cents: number; source: string }[] = [];
+  for (const k of ["estimate_cents", "comp_cents"] as const) {
+    const v = after[k];
+    if (v !== null && v !== before[k]) out.push({ value_cents: v, source });
+  }
+  return out;
 }

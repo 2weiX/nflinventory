@@ -90,6 +90,7 @@ export async function POST(req: Request) {
       checklistDates: dates,
     });
   } catch (e) {
-    return Response.json({ error: e instanceof Error ? e.message : "Failed." }, { status: 500 });
+    console.error("entry route failed:", e instanceof Error ? e.message : e); // the raw database message stays in the log
+    return Response.json({ error: "Couldn't save those rows. Check your connection, sign in again if it persists, and retry." }, { status: 500 });
   }
 }

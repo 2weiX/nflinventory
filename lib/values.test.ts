@@ -52,3 +52,11 @@ test("compsQuery", () => {
     "2026 Topps Flagship Jalen Hurts #35 Gold /50",
   );
 });
+
+test("valueChanges: only new non-empty estimate/comp values make history rows", async () => {
+  const { valueChanges } = await import("./values.ts");
+  const none = { estimate_cents: null, comp_cents: null };
+  assert.deepEqual(valueChanges(none, { estimate_cents: 500, comp_cents: 700 }), [{ value_cents: 500, source: "manual:edit" }, { value_cents: 700, source: "manual:edit" }]);
+  assert.deepEqual(valueChanges({ estimate_cents: 500, comp_cents: 700 }, { estimate_cents: 500, comp_cents: 800 }), [{ value_cents: 800, source: "manual:edit" }]);
+  assert.deepEqual(valueChanges({ estimate_cents: 500, comp_cents: null }, none), [], "clearing a value is not a new value");
+});

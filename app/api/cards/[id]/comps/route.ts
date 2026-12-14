@@ -5,7 +5,7 @@
 //   3. stale/missing and no MCP reachable -> return whatever is cached (maybe nothing) with status "unavailable"
 // The caller's own Supabase token is used, so row-level security applies; no service key.
 import { createClient } from "@supabase/supabase-js";
-import { COMPS_TTL_MS, compsQuery, isFresh, normalizeComps, type Comp } from "@/lib/values";
+import { COMPS_REFRESH_MIN_MS, COMPS_TTL_MS, compsQuery, isFresh, normalizeComps, type Comp } from "@/lib/values";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
@@ -52,7 +52,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const cachedBody = (status: Body["status"], error?: string): Body => ({
     status, comps: normalizeComps(cached?.comps), fetched_at: cached?.fetched_at ?? null, query: cached?.query ?? query, error,
   });
-  if (cached && cached.query === query && isFresh(cached.fetched_at, Date.now(), COMPS_TTL_MS) && !refresh) return json(cachedBody("cached"));
+  // A forced refresh is throttled: a comps row fetched in the last minute is returned as is, so the button can't hammer the MCP.
+  const justFetched = !!cached && cached.query === query && isFresh(cached.fetched_at, Date.now(), COMPS_REFRESH_MIN_MS);
+  if (cached && cached.query === query && ((isFresh(cached.fetched_at, Date.now(), COMPS_TTL_MS) && !refresh) || justFetched)) return json(cachedBody("cached"));
 
   try {
     const comps = await searchViaMcp(query);
