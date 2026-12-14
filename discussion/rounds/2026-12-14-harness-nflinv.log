@@ -7736,3 +7736,19 @@ TASK  C014-open-issue-batch-audit-residue-43-45-46-   role=adjudicator  round=3
 CLAIM Open-issue batch: audit residue #43 #45 #46 #48 #40 and functional gaps #38 #37 #42 from the GitHub tracker
 STATUS open  falsifier: falsifier: if the named issues remain open on GitHub after the wave (verified by the API), with fixes merged and tests added per each issue's own description, the batch is not done
 ⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set and takes precedence over your claude.ai login · Unset it to load your organization's connectors
+I wrote the round 3 verdict for C014 as **weakened**, with confidence medium. `bin/sync` ran and pushed it to `origin/main`.
+
+- **Independence:** I'm claude-sonnet-5-5, and r01 and r02 were written by other models, so the rule didn't block me.
+- **The batch is not done.** I checked the GitHub API myself and all 8 issues (#37, #38, #40, #42, #43, #45, #46, #48) are still open. The `ovn/open-issues` branch is not merged into main, so nothing is deployed.
+- **What survives from r01:** the code is substantially built, but that rests on r01's own test runs, which I did not repeat.
+- **r02's objections:** I upheld all five. I confirmed the #37 one myself: `valueChanges` only records estimate and comp changes, not a list-price-only change.
+- **Where r01 overreached:**
+  - Its bottom line said migration 0013 was "not applied live", but its own gap list says that is unknown.
+  - It called the GitHub token the single blocker, though there are also owner decisions and missing tests.
+  - It called #40 done.
+- **Left unresolved:** whether #40's comps/entry filter tests exist. r01 points to `search_cards` tests and r02 says those are the wrong path. Neither ran a check that changing the filter breaks a test.
+- **Next steps in the verdict:** merge the branch and close only #43 and #45 after an item-by-item check. Dennis decides #38's caller and the #37 and #17/#18 scope, and the missing tests get added or explicitly deferred.
+
+My first attempt to write everything in one shell command was refused, so I used the file tools instead.
+
+The verdict is `discussion/claims/C014-open-issue-batch-audit-residue-43-45-46-/r03-verdict--harness-nflinv.md`, and I updated `claim.md` to status weakened, round 3.
