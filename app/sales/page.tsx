@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { download, money, toCsv } from "@/lib/format";
+import type { SyncResult } from "@/lib/salesSync";
 
 type Row = {
   id: string;
@@ -18,11 +19,11 @@ type Row = {
 
 export default function SalesPage() {
   const [rows, setRows] = useState<Row[] | null>(null);
+  const [sync, setSync] = useState<{ busy: boolean; result?: SyncResult; error?: string }>({ busy: false });
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const [err, setErr] = useState<string | null>(null);
 
-  useEffect(() => {
-    (async () => {
+  const load = useCallback(async () => {
       const out: Row[] = [];
       for (let from = 0; ; from += 1000) {
         const { data, error } = await supabase
@@ -35,8 +36,22 @@ export default function SalesPage() {
         out.push(...(data as unknown as Row[]));
         if (data.length < 1000) return setRows(out);
       }
-    })();
   }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  const runSync = async (preview: boolean) => {
+    setSync({ busy: true });
+    try {
+      const token = (await supabase.auth.getSession()).data.session?.access_token ?? "";
+      const res = await fetch(`/api/ebay/sales-sync${preview ? "?preview=1" : ""}`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) return setSync({ busy: false, error: (j as { error?: string }).error ?? `Sync failed (${res.status}).` });
+      setSync({ busy: false, result: j as SyncResult });
+      if (!preview) await load();
+    } catch {
+      setSync({ busy: false, error: "Could not reach the server." });
+    }
+  };
 
   const years = useMemo(() => [...new Set((rows ?? []).map((r) => r.sold_at.slice(0, 4)))].sort().reverse(), [rows]);
   const shown = useMemo(() => (rows ?? []).filter((r) => year === "all" || r.sold_at.startsWith(year)), [rows, year]);
@@ -64,12 +79,31 @@ export default function SalesPage() {
           <option value="all">All time</option>
           {[...new Set([String(new Date().getFullYear()), ...years])].map((y) => <option key={y} value={y}>{y}</option>)}
         </select>
+        <button className="btn" disabled={sync.busy} onClick={() => runSync(true)}>Preview eBay sales</button>
+        <button className="btn" disabled={sync.busy} onClick={() => runSync(false)}>{sync.busy ? "Syncing…" : "Sync eBay sales"}</button>
         <button className="btn" onClick={() => download(`sales-${year}.csv`, toCsv(shown.map((r) => ({
           sold_at: r.sold_at, channel: r.channel, player: r.cards?.player_names, card: r.cards?.card_number, set: r.cards?.set_name,
           price: r.price_cents / 100, fees: r.fees_cents / 100, shipping: r.shipping_cents / 100, cost: (r.cards?.cost_cents ?? 0) / 100,
           profit: (r.price_cents - r.fees_cents - r.shipping_cents - (r.cards?.cost_cents ?? 0)) / 100,
         }))))}>Export CSV</button>
       </div>
+
+      {sync.error && <p className="text-sm text-red-600">{sync.error}</p>}
+      {sync.result && (
+        <div className="card space-y-2 p-3 text-sm">
+          <div className="font-medium">
+            {sync.result.dryRun ? "Preview (nothing saved): " : "Synced: "}
+            {sync.result.counts.updated} updated · {sync.result.counts.created} created · {sync.result.counts.already_imported} already imported · {sync.result.counts.review} to review
+            {sync.result.counts.skipped ? ` · ${sync.result.counts.skipped} skipped` : ""}
+          </div>
+          <div className="text-xs text-zinc-500">{sync.result.earliestSoldAt ? `Everything eBay still exposes: sales from ${sync.result.earliestSoldAt} to ${sync.result.latestSoldAt}.` : "eBay returned no sales."}</div>
+          {sync.result.review.length > 0 && (
+            <ul className="list-disc pl-5 text-xs text-amber-800">
+              {sync.result.review.map((r) => <li key={r.item_id}>{r.title} · ${r.price.toFixed(2)} · {r.sold_at} — {r.reason ?? "needs a look"} (not imported)</li>)}
+            </ul>
+          )}
+        </div>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-5">
         {[

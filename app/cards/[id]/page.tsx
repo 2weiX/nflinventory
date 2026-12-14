@@ -286,7 +286,7 @@ function SalesBox({ cardId, cost, sales, onChange }: { cardId: string; cost: num
         const profit = s.price_cents - s.fees_cents - s.shipping_cents - (cost ?? 0);
         return (
           <div key={s.id} className="rounded-md bg-zinc-50 p-2 text-sm">
-            <div className="flex justify-between"><span>{s.sold_at} · {s.channel}</span><b>{money(s.price_cents)}</b></div>
+            <div className="flex justify-between"><span>{s.sold_at} · {s.channel}{s.source === "ebay-import" ? " · imported from eBay" : ""}</span><b>{money(s.price_cents)}</b></div>
             <div className="text-xs text-zinc-500">fees {money(s.fees_cents)} · ship {money(s.shipping_cents)} · cost {money(cost)}</div>
             <div className={`text-sm font-medium ${profit >= 0 ? "text-emerald-700" : "text-red-600"}`}>Profit {money(profit)}</div>
           </div>

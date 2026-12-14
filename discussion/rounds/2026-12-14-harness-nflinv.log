@@ -7772,3 +7772,25 @@ The remaining action is for an agent to merge the prepared HANDOFF correction fr
 Separately, unrelated untracked dotfiles (`.bashrc`, `.gitconfig`, `.mcp.json`, `scripts` and others) show up in the worktree root. They are outside this falsifier, so whoever merges should not use `git add -A`.
 
 The verdict is in `discussion/claims/C015-housekeeping-4-untracked-discussion-logs/r03-verdict--harness-nflinv.md`, and `claim.md` has the updated frontmatter.
+[09:14] round 7/8  role=adjudicator  via bin/chatgpt-round.sh
+TASK  C012-feature-b-lots-select-n-cards-list-as-on   role=adjudicator  round=4
+DISPATCH bin/chatgpt-round.sh   # round-robin: gpt61sol settles; sonnet55 wrote the last round
+CLAIM Feature-B lots: select N cards, list as one lot listing, lot sale marks every member card sold
+[0m
+> build · openai/gpt-6.1-sol
+[0m
+[0m→ [0mRead AGENTS.md
+[0m→ [0mRead discussion/claims/C012-feature-b-lots-select-n-cards-list-as-on
+[0m→ [0mRead discussion/roster
+[0m→ [0mRead discussion/claims/C012-feature-b-lots-select-n-cards-list-as-on/claim.md
+[0m→ [0mRead discussion/claims/C012-feature-b-lots-select-n-cards-list-as-on/r01-research--harness-nflinv.md
+[0m→ [0mRead discussion/claims/C012-feature-b-lots-select-n-cards-list-as-on/r03-verdict--harness-nflinv.md
+[0m→ [0mRead discussion/claims/C012-feature-b-lots-select-n-cards-list-as-on/r02-challenge--gpt-6-1-sol.md
+[0m
+[0m$ [0mexit 1
+(no output)
+[0m
+Stopped: I am `openai/gpt-6.1-sol`, which wrote `r02-challenge--gpt-6-1-sol.md` in the current cycle. R3’s `verdict: open` did not end that cycle, so writing R4 as adjudicator would violate independence.
+
+No files written; `bin/sync` not run. Exited non-zero.
+[09:14] no round file written - agent refused or stalled; stopping the night

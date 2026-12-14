@@ -20,6 +20,8 @@ export type Sale = {
   fees_cents: number;
   shipping_cents: number;
   notes: string | null;
+  source?: string | null;
+  ebay_item_id?: string | null;
 };
 
 export const STATUS_LABEL: Record<Status, string> = {
