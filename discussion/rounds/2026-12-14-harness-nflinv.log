@@ -7720,3 +7720,14 @@ TASK  C013-scan-reliability-the-2026-12-13-22-50-ru   role=adjudicator  round=3
 CLAIM Scan reliability: the 2026-12-13 22:50 run failed all 12 crops with the generic unreadable message on NEW scans; the cause is invisible
 STATUS open  falsifier: falsifier: if a whole-batch CLI failure still reports the generic message without the per-crop CLI stderr, a retry policy, and a diagnostics log entry naming the cause, the fix is not built
 ⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set and takes precedence over your claude.ai login · Unset it to load your organization's connectors
+I wrote the round-3 verdict for C013 as **weakened**, with medium confidence. The claim file now shows status `weakened`, round 3, and `bin/sync` ran cleanly.
+
+The verdict file is `discussion/claims/C013-scan-reliability-the-2026-12-13-22-50-ru/r03-verdict--harness-nflinv.md`. I'm `claude-sonnet-5-5`, the roster's adjudicator. I wrote neither r01 (GLM-5.3-flash) nor r02 (GPT-6.1-sol), so the independence rule didn't block me.
+
+- **Incident and defect:** the 22:50 failure and the lost-cause defect stand.
+- **"Fix not built":** this is refuted for the code and tests. The harness fix is committed (53a99ff), and the app fix sits on the unmerged `ovn/scan-reliability` branch. The falsifier was poorly worded, because it tests deployed behaviour but says "built".
+- **Not delivered yet:** `lib/scanHandler.ts` on main has 0 `batch_failure` hits, and `scan_diag.log` has no line with a named cause. I couldn't check whether `nfl-mcp.service` was restarted, because `systemctl --user` has no bus in my sandbox. R1's report that it hasn't been stands unverified by me.
+- **Unknown cause:** the 12 generic messages don't prove a CLI failure. The app prints that string for any crop that comes back with neither a candidate nor an error. R1's "unknowable" overstated it, since Vercel logs weren't searched.
+- **Settle condition:** merge the app branch, restart nfl-mcp, run one injected CLI failure, and confirm the per-crop cause, the batch note and a `causes=` line in `scan_diag.log`.
+
+I didn't re-run pytest or npm; those counts are R1's. The harness fix was co-authored by Claude Sonnet 5.5. I disclosed that in the verdict, since it's a commit rather than a round on this claim.
