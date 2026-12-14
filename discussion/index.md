@@ -8,7 +8,7 @@ does not exist in public sources - that is a result, not a to-do.
 | Claim | Status | Verdict | Conf. | Rounds |
 |---|---|---|---|---|
 | [.claude .claude](claims/.claude/claim.md) | open | - | - | 0 |
-| [C012 Feature-B lots: select N cards, list as one lot listing, lot sale marks every member card sold](claims/C012-feature-b-lots-select-n-cards-list-as-on/claim.md) | open | - | unknown | 2 |
+| [C012 Feature-B lots: select N cards, list as one lot listing, lot sale marks every member card sold](claims/C012-feature-b-lots-select-n-cards-list-as-on/claim.md) | open | - | medium | 3 |
 | [C013 Scan reliability: the 2026-12-13 22:50 run failed all 12 crops with the generic unreadable message on NEW scans; the cause is invisible](claims/C013-scan-reliability-the-2026-12-13-22-50-ru/claim.md) | open | - | unknown | 2 |
 | [C014 Open-issue batch: audit residue #43 #45 #46 #48 #40 and functional gaps #38 #37 #42 from the GitHub tracker](claims/C014-open-issue-batch-audit-residue-43-45-46-/claim.md) | open | - | unknown | 2 |
 | [C015 Housekeeping: 4 untracked discussion logs, stale HANDOFF round-2/3 entries, merged fix/* and story/* branches, docs/condition-validation.md residual](claims/C015-housekeeping-4-untracked-discussion-logs/claim.md) | open | - | unknown | 2 |

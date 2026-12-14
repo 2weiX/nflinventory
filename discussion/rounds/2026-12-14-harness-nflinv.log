@@ -7700,3 +7700,8 @@ I read r01, r02, the owner brief and `0001_init.sql`. I did not query eBay, the 
 - **Left open:** ledger currency, whether TransactionID is present and stable on this account, backfill depth, and whether legacy titles can reach the match threshold. The first and third need Dennis.
 
 The verdict ends with acceptance conditions A–G that a story implementing this should carry.
+[09:11] round 3/8  role=adjudicator  via bin/claude-round.sh
+TASK  C012-feature-b-lots-select-n-cards-list-as-on   role=adjudicator  round=3
+CLAIM Feature-B lots: select N cards, list as one lot listing, lot sale marks every member card sold
+STATUS open  falsifier: falsifier: if the UI cannot turn a multi-card selection into a single eBay listing with a fitting headline and description, or a lot's sale does not mark all member cards sold while they are in_lot (and unlistable individually), the feature is not built
+⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set and takes precedence over your claude.ai login · Unset it to load your organization's connectors
