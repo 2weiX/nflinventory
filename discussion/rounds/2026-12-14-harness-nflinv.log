@@ -7680,3 +7680,8 @@ synced to origin/main
 Wrote [r02-challenge--gpt-6-1-sol.md](discussion/claims/C015-housekeeping-4-untracked-discussion-logs/r02-challenge--gpt-6-1-sol.md) with explicit concessions, rated objections, and settlement evidence.
 
 Independence check passed. `bin/sync` succeeded and pushed to `origin/main`.
+[09:09] round 2/8  role=adjudicator  via bin/claude-round.sh
+TASK  C011-feature-a-ebay-sales-import-getmyebaysel   role=adjudicator  round=3
+CLAIM Feature-A eBay sales import: GetMyeBaySelling SoldList via the IAF token populates the inventory with sold cards
+STATUS open  falsifier: falsifier: if the SoldList cannot be matched to cards (SKU nfl-<cardid> or title) such that every sold item creates-or-updates a card row marked sold with the sale price and date, and unknown listings create NEW rows per the owner ruling 2026-12-13, the feature is not built
+⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set and takes precedence over your claude.ai login · Unset it to load your organization's connectors
