@@ -7752,3 +7752,8 @@ I wrote the round 3 verdict for C014 as **weakened**, with confidence medium. `b
 My first attempt to write everything in one shell command was refused, so I used the file tools instead.
 
 The verdict is `discussion/claims/C014-open-issue-batch-audit-residue-43-45-46-/r03-verdict--harness-nflinv.md`, and I updated `claim.md` to status weakened, round 3.
+[09:13] round 6/8  role=adjudicator  via bin/claude-round.sh
+TASK  C015-housekeeping-4-untracked-discussion-logs   role=adjudicator  round=3
+CLAIM Housekeeping: 4 untracked discussion logs, stale HANDOFF round-2/3 entries, merged fix/* and story/* branches, docs/condition-validation.md residual
+STATUS open  falsifier: falsifier: if git status still shows untracked discussion/rounds files, HANDOFF.md still claims unmerged round branches, or local merged branches still exist, the cleanup is not done
+⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set and takes precedence over your claude.ai login · Unset it to load your organization's connectors

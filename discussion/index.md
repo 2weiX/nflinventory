@@ -9,7 +9,7 @@ does not exist in public sources - that is a result, not a to-do.
 |---|---|---|---|---|
 | [.claude .claude](claims/.claude/claim.md) | open | - | - | 0 |
 | [C012 Feature-B lots: select N cards, list as one lot listing, lot sale marks every member card sold](claims/C012-feature-b-lots-select-n-cards-list-as-on/claim.md) | open | - | medium | 3 |
-| [C015 Housekeeping: 4 untracked discussion logs, stale HANDOFF round-2/3 entries, merged fix/* and story/* branches, docs/condition-validation.md residual](claims/C015-housekeeping-4-untracked-discussion-logs/claim.md) | open | - | unknown | 2 |
+| [C015 Housekeeping: 4 untracked discussion logs, stale HANDOFF round-2/3 entries, merged fix/* and story/* branches, docs/condition-validation.md residual](claims/C015-housekeeping-4-untracked-discussion-logs/claim.md) | open | weakened | medium | 3 |
 | [C001 First circle: survey the nflinventory app and file a claim backlog](claims/C001-first-circle-survey-the-nflinventory-app/claim.md) | settled | weakened | high | 4 |
 | [C002 Import undo cascades into sales](claims/C002-import-undo-cascades-into-sales/claim.md) | settled | upheld | high | 3 |
 | [C003 Import ignores a failed sale insert](claims/C003-import-ignores-a-failed-sale-insert/claim.md) | settled | upheld | medium | 3 |
