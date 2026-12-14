@@ -34,7 +34,12 @@ export const emptyRow = (): EntryRow => ({ set: "", cardNo: "", hint: "" });
 export const isBlank = (r: EntryRow) => !r.set.trim() && !r.cardNo.trim() && !r.hint.trim();
 
 export const setKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-export const cardKey = (s: string) => s.toLowerCase().replace(/^#/, "").replace(/\s+/g, "").replace(/^0+(?=\d)/, "");
+// Whitespace exactly as Postgres' \s sees it (migration 0006's generated card_key), not JS's \s: JS also strips no-break
+// spaces (U+00A0, U+202F, U+2007, U+1680, U+FEFF) that Postgres keeps, and Postgres strips U+0085 that JS keeps.
+// supabase/tests/run-local.mjs diffs the two on every `npm run test:db`; that set comes from PGlite, so spot-check a
+// live project with: select count(*) from checklist_cache where card_no ~ '[^\x01-\x7e]';
+const PG_SPACE = /[\t\n\v\f\r \u0085\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+/g;
+export const cardKey = (s: string) => s.toLowerCase().replace(/^#/, "").replace(PG_SPACE, "").replace(/^0+(?=\d)/, "");
 export const BRANDS = ["Upper Deck", "Topps", "Panini", "Donruss", "Bowman", "Leaf", "Score", "Fleer"];
 
 /** Year and brand from a set label ("2026 Topps Chrome"); null where it can't tell. Mirrors migration 0006. */

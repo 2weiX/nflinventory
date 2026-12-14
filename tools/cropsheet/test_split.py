@@ -8,10 +8,12 @@ Two layers, by design:
    the clean-room port's failure on touching holders after synthetic fixtures passed.
    Skips cleanly when the corpus is not mounted.
 
-    .venv/bin/python -m unittest test_split -v
+    python -m unittest test_split -v   # any interpreter with numpy+opencv, e.g. the service venv
 """
 import glob
+import json
 import os
+import sys
 import unittest
 
 import numpy as np
@@ -45,30 +47,45 @@ class BandsTests(unittest.TestCase):
         # DEEPEST near-gap, not the nearest. Cut 2 lands on the deep seam at 82.
         p = profile_with_deepest_gap(120, [(45, 8), (82, 6)], dip=0.0, noise=[20])
         p[60:68] = 0.65  # a shallow interior dip nowhere near a boundary
-        bands = split_sheet.bands(p, 3, 120, 1)
+        bands = split_sheet.bands(p, 3, 1)
         self.assertEqual(bands[0][1], 45)   # deepest of the two near gaps at ~40
         self.assertEqual(bands[1][1], 82)   # the real seam
 
     def test_expected_position_fallback(self):
         # no gaps at all: boundaries fall back to the expected positions (well-spaced sheets)
         p = np.full(120, 0.9)
-        bands = split_sheet.bands(p, 3, 120, 1)
+        bands = split_sheet.bands(p, 3, 1)
         self.assertEqual([b for a, b in bands][:2], [40, 80])
 
     def test_interior_filter(self):
         # a deep dip in the outer 6% (the paper margin) is not a boundary candidate
         p = profile_with_deepest_gap(120, [(3, 10), (80, 6)])
-        bands = split_sheet.bands(p, 2, 120, 1)
+        bands = split_sheet.bands(p, 2, 1)
         self.assertEqual(bands[0][1], 60)  # falls back to expected, ignores the margin dip
 
     def test_grid_is_input(self):
         # rows/cols come from the caller; nothing is derived. 1 row, 1 col -> one band.
         p = np.full(100, 0.9)
-        self.assertEqual(len(split_sheet.bands(p, 1, 100, 1)), 1)
-        self.assertEqual(len(split_sheet.bands(p, 4, 100, 1)), 4)
+        self.assertEqual(len(split_sheet.bands(p, 1, 1)), 1)
+        self.assertEqual(len(split_sheet.bands(p, 4, 1)), 4)
 
 
 class RefineTests(unittest.TestCase):
+    def test_tiny_image_is_a_clean_error_not_a_crash(self):
+        import contextlib, io, tempfile, cv2
+        with tempfile.TemporaryDirectory() as td:
+            for shape in ((3, 3, 3), (2, 500, 3), (500, 1, 3)):
+                path = os.path.join(td, "tiny.png")
+                cv2.imwrite(path, np.zeros(shape, np.uint8))
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    code = split_sheet.main([path, "-o", os.path.join(td, "o")])
+                self.assertEqual(code, 2, shape)
+                self.assertIn("too small", json.loads(out.getvalue())["error"])
+
+    def test_decompression_bomb_cap_is_set_before_cv2_loads(self):
+        self.assertEqual(os.environ.get("OPENCV_IO_MAX_IMAGE_PIXELS"), "120000000")
+
     def test_refine_rejects_wrong_aspect_and_size(self):
         # a flat near-paper cell: longest runs are degenerate -> None
         cell = np.full((500, 400, 3), 245, np.uint8)
@@ -111,8 +128,8 @@ class CorpusTests(unittest.TestCase):
             m = (split_sheet.loose_fg(s) // 255).astype(float)
             truth = ([(int(a), int(b)) for a, b in cut13.bands(m.mean(axis=1), 3, H, sc)],
                      [(int(a), int(b)) for a, b in cut13.bands(m.mean(axis=0), 2, W, sc)])
-            mine = ([(int(a), int(b)) for a, b in split_sheet.bands(m.mean(axis=1), 3, H, sc)],
-                    [(int(a), int(b)) for a, b in split_sheet.bands(m.mean(axis=0), 2, W, sc)])
+            mine = ([(int(a), int(b)) for a, b in split_sheet.bands(m.mean(axis=1), 3, sc)],
+                    [(int(a), int(b)) for a, b in split_sheet.bands(m.mean(axis=0), 2, sc)])
             if truth != mine:
                 mismatches.append(os.path.basename(path))
         self.assertEqual(mismatches, [], f"band drift on: {mismatches}")
@@ -129,8 +146,7 @@ class CorpusTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             out = os.path.join(td, "crops")
             import subprocess
-            venv_py = os.path.join(os.path.dirname(os.path.abspath(split_sheet.__file__)),
-                                   ".venv", "bin", "python")
+            venv_py = sys.executable  # the interpreter running this test (the service venv)
             r = subprocess.run([venv_py, "split_sheet.py", path, "-o", out, "--rows", "3",
                                 "--cols", "2", "--refine"],
                                capture_output=True, text=True, timeout=180)

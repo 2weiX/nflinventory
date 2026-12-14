@@ -3,6 +3,8 @@
 // Money is dollars in tool arguments and results, integer cents in the database.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { ScanError, scanCard } from "./cardScan.ts";
+import { setKey } from "./entry.ts";
 
 export class ToolError extends Error {}
 
@@ -221,6 +223,38 @@ export const valueSource = (a: Args) => (str(a, "value_source") ?? "mcp").slice(
 
 const cardId = { type: "string", description: "card id from search_cards" };
 
+/** The photo reader, swappable in tests. */
+export const scanDeps = { scan: scanCard };
+
+const MAX_CHECKLIST_CARDS = 2000;
+export type ChecklistInsert = {
+  set_key: string; set_label: string; card_no: string; player_names: string; team: string | null; subset: string | null;
+  parallel: string | null; serial_to: number | null; is_rookie: boolean; is_auto: boolean; is_patch: boolean; checklist_date: string | null; fetched_at: string;
+};
+
+/** Validates fill_checklist's arguments into checklist_cache rows (no database). */
+export function parseChecklist(a: Args, fetchedAt: string): ChecklistInsert[] {
+  const setLabel = str(a, "set_label", true)!;
+  const key = setKey(setLabel);
+  if (!key) throw new ToolError("set_label needs letters or digits, e.g. \"2026 Topps Chrome\"");
+  const date = isoDate(a, "checklist_date") ?? null;
+  const cards = a.cards;
+  if (!Array.isArray(cards) || cards.length === 0) throw new ToolError("cards must be a non-empty list");
+  if (cards.length > MAX_CHECKLIST_CARDS) throw new ToolError(`at most ${MAX_CHECKLIST_CARDS} cards per call; send the set in several calls with replace=false`);
+  return cards.map((c, i) => {
+    if (typeof c !== "object" || c === null || Array.isArray(c)) throw new ToolError(`cards[${i}] must be an object`);
+    const o = c as Args;
+    const at = (k: string) => { try { return str(o, k, k === "card_no" || k === "player_names"); } catch (e) { throw new ToolError(`cards[${i}]: ${(e as Error).message}`); } };
+    return {
+      set_key: key, set_label: setLabel, card_no: at("card_no")!, player_names: at("player_names")!,
+      team: at("team") ?? null, subset: at("subset") ?? null, parallel: at("parallel") ?? null,
+      serial_to: int(o, "serial_to", 1, 1_000_000) ?? null,
+      is_rookie: bool(o, "is_rookie") ?? false, is_auto: bool(o, "is_auto") ?? false, is_patch: bool(o, "is_patch") ?? false,
+      checklist_date: date, fetched_at: fetchedAt,
+    };
+  });
+}
+
 export const TOOLS: Tool[] = [
   {
     name: "search_cards",
@@ -387,6 +421,61 @@ export const TOOLS: Tool[] = [
       const inStock = cards.filter((c) => c.status === "in_stock");
       const s = summarize(cards, profit, year);
       return { ...s, in_stock_by_set: summarize(inStock, [], year).in_stock_by_set };
+    },
+  },
+  {
+    name: "fill_checklist",
+    description:
+      "Fill the checklist cache for one set (the harness calls this with data from the football MCP; mass entry and photo scan resolve against it). " +
+      "Replaces the set's cached cards by default; send big sets in several calls with replace=false on every call after the first. This only feeds matching; it never touches your cards.",
+    inputSchema: {
+      type: "object",
+      required: ["set_label", "cards"],
+      properties: {
+        set_label: { type: "string", description: "display name, e.g. \"2026 Topps Chrome\"" },
+        checklist_date: { type: "string", description: "the football MCP's checklist date, YYYY-MM-DD" },
+        replace: { type: "boolean", description: "drop this set's older cached rows once the new ones are in (default true)" },
+        cards: {
+          type: "array", maxItems: MAX_CHECKLIST_CARDS,
+          items: { type: "object", required: ["card_no", "player_names"], properties: { card_no: text, player_names: text, team: text, subset: text, parallel: text, serial_to: { type: "integer" }, is_rookie: { type: "boolean" }, is_auto: { type: "boolean" }, is_patch: { type: "boolean" } } },
+        },
+      },
+    },
+    async run(a, db) {
+      const startedAt = new Date().toISOString();
+      const rows = parseChecklist(a, startedAt);
+      const replace = bool(a, "replace") ?? true;
+      for (let i = 0; i < rows.length; i += 500) check(await db.from("checklist_cache").insert(rows.slice(i, i + 500)), "couldn't write the checklist");
+      // New rows are in first; only then are older rows for the set dropped, so a failed call never empties the cache.
+      if (replace) check(await db.from("checklist_cache").delete().eq("set_key", rows[0].set_key).lt("fetched_at", startedAt), "couldn't drop the old checklist rows");
+      return { set_key: rows[0].set_key, set_label: rows[0].set_label, cards: rows.length, replaced: replace };
+    },
+  },
+  {
+    name: "scan_card",
+    description:
+      "Read one card photo and return the printed details as a candidate (year, brand, set, number, player, parallel, serial, grader/grade, confidence). " +
+      "Reads only: nothing is saved. Show the candidate to the owner, resolve it against the checklist (the football MCP's pc), and only then call add_card.",
+    inputSchema: {
+      type: "object",
+      required: ["image_base64", "media_type"],
+      properties: {
+        image_base64: { type: "string", description: "the photo, base64 without a data: prefix, at most 5 MB decoded" },
+        media_type: { enum: ["image/jpeg", "image/png", "image/webp", "image/gif"] },
+        hint: { type: "string", description: "optional, e.g. the set you expect" },
+      },
+    },
+    annotations: { readOnlyHint: true },
+    async run(a) {
+      const imageB64 = str(a, "image_base64", true)!;
+      const mediaType = str(a, "media_type", true)!;
+      try {
+        const r = await scanDeps.scan({ imageB64, mediaType, hint: str(a, "hint") });
+        return { candidate: r.candidate, provider: r.provider, model: r.model, saved: false };
+      } catch (e) {
+        if (e instanceof ScanError) throw new ToolError(e.message);
+        throw e;
+      }
     },
   },
 ];

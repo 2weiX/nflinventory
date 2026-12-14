@@ -129,3 +129,21 @@ describe("S15d: the harness fallback", () => {
     }
   });
 });
+
+it("readScanBody: an oversize multipart upload is refused on Content-Length before it is buffered", async () => {
+  const { readScanBody, MAX_UPLOAD_BYTES } = await import("./scanHandler.ts");
+  let read = false;
+  const req = new Request("https://app.test/api/scan", { method: "POST", headers: { "content-type": "multipart/form-data; boundary=x", "content-length": String(MAX_UPLOAD_BYTES + 1) }, body: "--x--" });
+  req.formData = async () => { read = true; return new FormData(); };
+  assert.equal(await readScanBody(req), null);
+  assert.equal(read, false);
+});
+
+it("readScanBody: a normal multipart file is still read", async () => {
+  const { readScanBody } = await import("./scanHandler.ts");
+  const fd = new FormData();
+  fd.set("file", new File([new Uint8Array([1, 2, 3])], "a.jpg", { type: "image/jpeg" }));
+  const body = await readScanBody(new Request("https://app.test/api/scan", { method: "POST", body: fd }));
+  assert.equal(body?.media_type, "image/jpeg");
+  assert.equal(body?.image_b64, Buffer.from([1, 2, 3]).toString("base64"));
+});

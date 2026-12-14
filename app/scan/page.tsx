@@ -164,11 +164,17 @@ class Unavailable extends Error {}
 
 /** Sheet mode: the shrunk photo goes up (the original can exceed Vercel's body cap); the server splits or falls back to the harness whole-photo read. */
 async function scanSheet(shrunk: { b64: string }, hint: string, workDpi?: number): Promise<SheetScanResult> {
-  const res = await fetch("/api/scan", {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${await token()}` },
-    body: JSON.stringify({ image_b64: shrunk.b64, media_type: "image/jpeg", sheet: true, hint, work_dpi: workDpi }),
-  });
+  let res: Response;
+  // The server allows 20 scans a minute per user: a bigger drop waits out the window instead of failing the rest.
+  for (let attempt = 0; ; attempt++) {
+    res = await fetch("/api/scan", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${await token()}` },
+      body: JSON.stringify({ image_b64: shrunk.b64, media_type: "image/jpeg", sheet: true, hint, work_dpi: workDpi }),
+    });
+    if (res.status !== 429 || attempt >= 4) break;
+    await new Promise((r) => setTimeout(r, 15_000));
+  }
   const json = await res.json().catch(() => ({}));
   if (json.unavailable) throw new Unavailable(json.error);
   if (!res.ok) throw new Error(json.error ?? "Scan failed.");
@@ -207,7 +213,7 @@ const FLAGS: { key: "is_rookie" | "is_auto" | "is_patch"; label: string }[] = [
   { key: "is_rookie", label: "Rookie" }, { key: "is_auto", label: "Auto" }, { key: "is_patch", label: "Patch" },
 ];
 
-function Row({ item, onChange, onConfirm, onResolve }: { item: Item; onChange: (p: Partial<Item>) => void; onConfirm: (res: Resolution | null) => void; onResolve: (res: Resolution) => void }) {
+function Row({ item, onChange, onConfirm, onResolve }: { item: Item; onChange: (p: Partial<Item>) => void; onConfirm: (res: Resolution | null) => void; onResolve: (res: Resolution | null) => void }) {
   const [res, setRes] = useState<Resolution | null>(null);
   const f = item.form;
   // every field: a merge that touches only team/color must still re-resolve,
@@ -219,6 +225,7 @@ function Row({ item, onChange, onConfirm, onResolve }: { item: Item; onChange: (
   useEffect(() => {
     if (item.state !== "ready") return;
     setRes(null); // the previous lookup answers the OLD fields - it is void now
+    onResolve(null); // ...and so is the parent's copy, which the bulk confirm reads
     let live = true;
     const t = setTimeout(async () => {
       let form = f;
@@ -567,7 +574,10 @@ export default function ScanPage() {
     return (json.ids as string[] | undefined)?.[0] ?? null;
   }
 
+  const confirming = useRef(new Set<number>());
   async function confirm(item: Item, res: Resolution | null): Promise<string | null> {
+    if (confirming.current.has(item.id)) return null; // a double-click must not insert the card twice
+    confirming.current.add(item.id);
     let cardId: string | null = null;
     try {
       cardId = await save(item, res);
@@ -581,6 +591,8 @@ export default function ScanPage() {
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "Could not save.");
       return null;
+    } finally {
+      confirming.current.delete(item.id);
     }
     return cardId;
   }
@@ -626,7 +638,7 @@ export default function ScanPage() {
       {msg && <div className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{msg}</div>}
       <div className="space-y-3">
         {items.map((i) => (
-          <Row key={i.id} item={i} onChange={(p) => patch(i.id, p)} onConfirm={(r) => void confirm(i, r)} onResolve={(r) => { resolutions.current[i.id] = r; }} />
+          <Row key={i.id} item={i} onChange={(p) => patch(i.id, p)} onConfirm={(r) => void confirm(i, r)} onResolve={(r) => { if (r) resolutions.current[i.id] = r; else delete resolutions.current[i.id]; }} />
         ))}
       </div>
       {items.length > 0 && (

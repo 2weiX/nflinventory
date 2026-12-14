@@ -4,7 +4,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { handleMessage } from "@/lib/mcpServer";
-import { MAX_BATCH, MAX_BODY_BYTES, batchTooLarge, makeRateLimiter, originAllowed } from "@/lib/mcpGuard";
+import { MAX_BATCH, MAX_BODY_BYTES, MAX_SCAN_BODY_BYTES, batchTooLarge, isScanCall, makeRateLimiter, originAllowed, readTextCapped } from "@/lib/mcpGuard";
 
 export const dynamic = "force-dynamic";
 
@@ -25,11 +25,12 @@ function unauthorized(req: Request, detail?: string) {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 const allow = makeRateLimiter();
+const tooLarge = () => json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request too large" } }, 413);
 
 export async function POST(req: Request) {
   if (!url || !key) return json({ error: "server is not configured" }, 500);
   if (!originAllowed(req.headers.get("origin"), req.url, process.env.MCP_ALLOWED_ORIGINS)) return json({ error: "origin not allowed" }, 403);
-  if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) return json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request too large" } }, 413);
+  if (Number(req.headers.get("content-length") ?? 0) > MAX_SCAN_BODY_BYTES) return tooLarge();
   const token = req.headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
   if (!token) return unauthorized(req);
 
@@ -43,9 +44,10 @@ export async function POST(req: Request) {
 
   let body: unknown;
   try {
-    const raw = await req.text();
-    if (raw.length > MAX_BODY_BYTES) return json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request too large" } }, 413);
-    body = JSON.parse(raw);
+    const raw = await readTextCapped(req.body, MAX_SCAN_BODY_BYTES);
+    if (raw === null) return tooLarge();
+    body = JSON.parse(raw.text);
+    if (raw.bytes > MAX_BODY_BYTES && !isScanCall(body)) return tooLarge(); // only a scan_card photo may be big
   } catch {
     return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
   }

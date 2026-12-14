@@ -79,6 +79,12 @@ export default function CardPage() {
     router.push(isNew ? `/cards/${res.data.id}` : "/");
   }
 
+  async function markVerified() {
+    const { error } = await supabase.from("cards").update({ unverified: false }).eq("id", id);
+    if (error) return setMsg(error.message);
+    setCard((p) => (p ? { ...p, unverified: false } : p));
+  }
+
   async function remove() {
     if (!confirm("Delete this card permanently? This can't be undone.")) return;
     const { error } = await supabase.from("cards").delete().eq("id", id);
@@ -102,6 +108,13 @@ export default function CardPage() {
           <Link href="/" className="text-sm text-zinc-500 hover:text-zinc-900">← Inventory</Link>
           <h1 className="text-lg font-semibold">{isNew ? "Add card" : `${card.player_names} #${card.card_number}`}</h1>
         </div>
+
+        {!isNew && (card as Card).unverified && (
+          <div className="flex items-center gap-3 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            <span>Not matched to the checklist, so the details are free text.</span>
+            <button className="btn" onClick={markVerified}>Mark verified</button>
+          </div>
+        )}
 
         <Section title="Card">
           <Field label="Year"><input className="input" inputMode="numeric" value={card.year ?? ""} onChange={(e) => set("year", intOrNull(e.target.value))} /></Field>

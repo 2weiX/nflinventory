@@ -74,3 +74,11 @@ test("cardKey: 007, #7 and 7 share one key (what checklist_cache.card_key stores
   assert.equal(cardKey("T-07"), "t-07");
   assert.equal(cardKey("0"), "0");
 });
+
+test("cardKey strips whitespace the way Postgres' \\s does (no-break spaces stay, U+0085 and ideographic space go)", () => {
+  assert.equal(cardKey("1\u00a02"), "1\u00a02");
+  assert.equal(cardKey("\u00a07"), "\u00a07");
+  assert.equal(cardKey("1\u30002"), "12");
+  assert.equal(cardKey("7\u2003"), "7");
+  assert.equal(cardKey("\u00857"), "7");
+});

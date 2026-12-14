@@ -53,6 +53,24 @@ begin
   end;
 end $$;
 
+-- #11: user_id defaults to the claim expression (no auth.uid()), and with no claim an insert fails closed
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'bbbbbbbb-0000-4000-8000-00000000000b', true);
+insert into public.cards (id, card_number, player_names) values ('cccccccc-0000-4000-8000-0000000000c2', '3', 'default owner');
+do $$ begin
+  assert (select user_id from public.cards where id = 'cccccccc-0000-4000-8000-0000000000c2') = 'bbbbbbbb-0000-4000-8000-00000000000b', 'user_id defaults to the caller';
+end $$;
+select set_config('request.jwt.claim.sub', '', true);
+select set_config('request.jwt.claims', '', true);
+do $$ begin
+  begin
+    insert into public.cards (card_number, player_names) values ('4', 'no claim');
+    raise exception 'an insert with no claim must fail';
+  exception when not_null_violation or insufficient_privilege then
+    null;
+  end;
+end $$;
+
 reset role;
 do $$ begin
   assert (select notes from public.cards where id = 'cccccccc-0000-4000-8000-0000000000c1') is distinct from 'hijacked', 'A''s card is untouched';

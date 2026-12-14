@@ -233,6 +233,8 @@ export function gridDim(v: unknown): number | undefined | null {
 
 export const MAX_SHEET_CROPS = 12;
 export const MAX_SHEET_BYTES = 40 * 1024 * 1024;
+/** Multipart file cap, checked on Content-Length and file.size before any arrayBuffer. */
+export const MAX_UPLOAD_BYTES = MAX_SHEET_BYTES;
 const SHEET_SCAN_CONCURRENCY = 3;
 
 // Per-user limit, in memory (per server instance: a cost guard, not a security boundary).
@@ -408,9 +410,11 @@ export async function handleSheet(body: NonNullable<ScanBody>, deps: ScanDeps): 
 /** Reads the JSON or multipart body of a scan request. */
 export async function readScanBody(req: Request): Promise<ScanBody> {
   if ((req.headers.get("content-type") ?? "").startsWith("multipart/form-data")) {
+    // Refuse before buffering: a 500 MB upload must not be read into memory (and again as base64) first.
+    if (Number(req.headers.get("content-length") ?? 0) > MAX_UPLOAD_BYTES) return null;
     const form = await req.formData().catch(() => null);
     const file = form?.get("file");
-    if (!(file instanceof File)) return null;
+    if (!(file instanceof File) || file.size > MAX_UPLOAD_BYTES) return null;
     return { image_b64: Buffer.from(await file.arrayBuffer()).toString("base64"), media_type: file.type, hint: String(form?.get("hint") ?? ""), rows: form?.get("rows") ?? undefined, cols: form?.get("cols") ?? undefined, sheet: form?.get("sheet") ?? undefined, scan_scale: form?.get("scan_scale") ?? undefined };
   }
   return req.json().catch(() => null);

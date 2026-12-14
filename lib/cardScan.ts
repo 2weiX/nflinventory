@@ -5,7 +5,7 @@
 // Pure of Next and Supabase: fetch is injectable so tests never touch the network.
 
 import { execFile, type ExecFileOptions } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -53,7 +53,8 @@ export const DEFAULT_MODELS: Record<Provider, string> = {
   cli: "claude-haiku-5-5",
 };
 
-export const DEFAULT_CLI_BIN = "/home/dennis/.hermes/tools/node-26.7.0-linux-x64/bin/claude";
+/** Looked up on PATH; set SCAN_CLI_BIN to an absolute path where the CLI is not on the service's PATH. */
+export const DEFAULT_CLI_BIN = "claude";
 export const CLI_TIMEOUT_MS = 120_000;
 
 export const SYSTEM_PROMPT = `You read photos of sports trading cards (American football) and report what is printed on them.
@@ -259,8 +260,41 @@ export function cliResultText(stdout: string): string {
 
 export const CLI_KILL_GRACE_MS = 5_000;
 
+/** A second run cannot fix a missing binary, a permission error or a logged-out CLI. */
+export function isPermanentCliFailure(e: unknown): boolean {
+  const err = e as { code?: unknown; stderr?: unknown } | null;
+  if (err?.code === "ENOENT" || err?.code === "EACCES" || err?.code === "EPERM") return true;
+  return typeof err?.stderr === "string" && /not logged in|please run \/login|invalid api key|authentication|unauthori[sz]ed|\b401\b/i.test(err.stderr);
+}
+
+const STALE_DIR = /^nfl(scan|sheet)-/;
+let swept = false;
+/** Once per process: remove nflscan-*, nflsheet-* temp dirs a killed run left behind (older than `maxAgeMs`). */
+export async function sweepStaleTmp(maxAgeMs = 60 * 60 * 1000, dir = tmpdir(), now = Date.now()): Promise<number> {
+  let removed = 0;
+  try {
+    for (const name of await readdir(dir)) {
+      if (!STALE_DIR.test(name)) continue;
+      const full = join(dir, name);
+      try {
+        if (now - (await stat(full)).mtimeMs > maxAgeMs) {
+          await rm(full, { recursive: true, force: true });
+          removed++;
+        }
+      } catch { /* raced with another cleanup */ }
+    }
+  } catch { /* unreadable tmp: nothing to sweep */ }
+  return removed;
+}
+export async function sweepStaleTmpOnce(): Promise<void> {
+  if (swept) return;
+  swept = true;
+  await sweepStaleTmp();
+}
+
 export function cliCall(model: string, exec: ExecFn = defaultExec, env: Env = process.env, timeoutMs = CLI_TIMEOUT_MS, graceMs = CLI_KILL_GRACE_MS): Call {
   return async (input, reminder) => {
+    await sweepStaleTmpOnce();
     const dir = await mkdtemp(join(tmpdir(), "nflscan-"));
     try {
       const path = join(dir, `card.${EXT[input.mediaType] ?? "jpg"}`);
@@ -284,9 +318,10 @@ export function cliCall(model: string, exec: ExecFn = defaultExec, env: Env = pr
           return cliResultText((await Promise.race([exec(bin, args, opts), backstop])).stdout);
         } catch (e) {
           const timedOut = (e as { killed?: boolean })?.killed === true;
+          const permanent = isPermanentCliFailure(e);
           // execFile's own timeout kills only the leader; take the whole group down.
           if (pid) try { process.kill(-pid, "SIGKILL"); } catch { /* already gone */ }
-          if (attempt === 0 && !timedOut) continue; // non-zero exit or bad envelope: one retry; a timeout is not retried
+          if (attempt === 0 && !timedOut && !permanent) continue; // transient non-zero exit or bad envelope: one retry; a timeout or a missing/unauthorised CLI is not retried
           throw new ScanError(
             timedOut ? "The Claude CLI took too long to read that photo. Try again." : "The Claude CLI could not read that photo. Check that claude is installed and logged in on the harness.",
             502,

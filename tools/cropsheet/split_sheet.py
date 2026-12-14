@@ -25,12 +25,16 @@ import json
 import os
 import sys
 
+# Decompression-bomb guard: OpenCV reads this at import time, so it must be set before `import cv2`.
+os.environ.setdefault("OPENCV_IO_MAX_IMAGE_PIXELS", str(120_000_000))
+
 import cv2
 import numpy as np
 
 # Physical card size at the reference scan resolution (findings doc, stage 2).
 LONG_RANGE = (2120, 2700)
 SHORT_RANGE = (1520, 1940)
+MIN_EDGE_PX = 4  # the 1/4-scale work image and the 1/8 background estimate need at least a few pixels
 
 
 def loose_fg(bgr):
@@ -48,7 +52,7 @@ def loose_fg(bgr):
     return ((((g / bg) < 0.992) | (sat > 10)).astype(np.uint8)) * 255
 
 
-def bands(prof, n, length, sc):
+def bands(prof, n, sc):
     """Split a projection profile into n bands at its deepest interior gaps.
 
     cut13's exact logic: the holders touch, so an even grid drifts; the gaps are where
@@ -136,8 +140,8 @@ def split_sheet(img, rows=3, cols=2, pad=0.040, scan_scale=1.0, do_refine=False)
     sc = 4
     s = cv2.resize(img, (W // sc, H // sc))
     m = (loose_fg(s) // 255).astype(float)
-    rb = bands(m.mean(axis=1), rows, H, sc)
-    cb = bands(m.mean(axis=0), cols, W, sc)
+    rb = bands(m.mean(axis=1), rows, sc)
+    cb = bands(m.mean(axis=0), cols, sc)
     records = []
     for r, (y0, y1) in enumerate(rb):
         for c, (x0, x1) in enumerate(cb):
@@ -186,6 +190,9 @@ def main(argv=None):
     img = cv2.imread(a.image)
     if img is None:
         print(json.dumps({"error": "unreadable image"}))
+        return 2
+    if min(img.shape[:2]) < MIN_EDGE_PX:
+        print(json.dumps({"error": f"image too small (under {MIN_EDGE_PX}px on a side)"}))
         return 2
 
     records = split_sheet(img, a.rows, a.cols, a.pad, a.scan_scale, a.refine)

@@ -7,7 +7,7 @@ and make it easy for the next agent to pick up.
 
 ## Start of every turn (story development)
 1. Read `docs/HANDOFF.md` (most recent entry first), then `docs/STORIES.md`.
-2. `git pull`. Run `npm install`, `npm test`, `npm run typecheck`. If main is broken, fixing it **is** your task.
+2. `git pull`. Run `npm install`, `npm test`, `npm run typecheck`, `npm run test:db` (RLS + SQL/JS parity on a throwaway in-process Postgres) and, with the crop service's interpreter (`~/collectingcards/.venv/bin/python`), `python -m unittest discover -s tools/cropsheet`. If main is broken, fixing it **is** your task.
 3. Pick **one** story: the highest priority that isn't Done and isn't ⏳ Blocked. Don't start a second story in the same turn.
 
 ## While working

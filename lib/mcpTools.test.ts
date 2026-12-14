@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { callTool, centsToDollars, dollarsToCents, parseCardFields, summarize, TOOLS, yearInZone } from "./mcpTools.ts";
+import { callTool, centsToDollars, dollarsToCents, parseCardFields, parseChecklist, scanDeps, summarize, TOOLS, yearInZone } from "./mcpTools.ts";
+import { ScanError } from "./cardScan.ts";
 import { handleMessage } from "./mcpServer.ts";
 
 type Op = { method: string; args: unknown[] };
@@ -16,7 +17,7 @@ function fakeDb(respond: (c: Call) => Result) {
       const call: Call = { table, ops: [] };
       calls.push(call);
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "insert", "update", "delete", "eq", "in", "ilike", "or", "not", "is", "gte", "order", "limit", "range", "single", "maybeSingle"]) {
+      for (const m of ["select", "insert", "update", "delete", "eq", "in", "ilike", "or", "not", "is", "gte", "lt", "order", "limit", "range", "single", "maybeSingle"]) {
         b[m] = (...args: unknown[]) => {
           call.ops.push({ method: m, args });
           return b;
@@ -53,12 +54,12 @@ test("card field validation", () => {
   assert.throws(() => parseCardFields({ estimate: -5 }), /negative/);
 });
 
-test("tools/list returns the seven contract tools", async () => {
+test("tools/list returns the seven contract tools plus fill_checklist (#38) and scan_card (#42)", async () => {
   const { db } = fakeDb(() => ({}));
   const r = await handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/list" }, db);
   const names = ((r as { result: { tools: { name: string }[] } }).result.tools).map((t) => t.name);
-  assert.deepEqual(names, ["search_cards", "get_card", "add_card", "update_card", "set_status", "record_sale", "inventory_summary"]);
-  assert.equal(TOOLS.length, 7);
+  assert.deepEqual(names, ["search_cards", "get_card", "add_card", "update_card", "set_status", "record_sale", "inventory_summary", "fill_checklist", "scan_card"]);
+  assert.equal(TOOLS.length, 9);
 });
 
 test("search_cards applies filters and returns dollars", async () => {
@@ -260,4 +261,67 @@ test("the year follows the owner's timezone, not UTC", () => {
   assert.equal(yearInZone(nye, "Europe/Berlin"), 2027);
   assert.equal(yearInZone(nye, "UTC"), 2026);
   assert.equal(yearInZone(nye, "Not/AZone"), 2026);
+});
+
+const CARDS = [{ card_no: "101", player_names: "Caleb Williams", team: "CHI", is_rookie: true }, { card_no: "7", player_names: "A B", parallel: "Gold", serial_to: 50 }];
+
+test("parseChecklist: normalises the set key, defaults flags, rejects bad rows", () => {
+  const rows = parseChecklist({ set_label: "2026 Topps Chrome", checklist_date: "2026-11-20", cards: CARDS }, "T");
+  assert.equal(rows.length, 2);
+  assert.deepEqual([rows[0].set_key, rows[0].checklist_date, rows[0].is_rookie, rows[0].is_auto, rows[0].fetched_at], ["2026toppschrome", "2026-11-20", true, false, "T"]);
+  assert.deepEqual([rows[1].parallel, rows[1].serial_to, rows[1].team], ["Gold", 50, null]);
+  assert.throws(() => parseChecklist({ set_label: "!!!", cards: CARDS }, "T"), /set_label/);
+  assert.throws(() => parseChecklist({ set_label: "S", cards: [] }, "T"), /non-empty/);
+  assert.throws(() => parseChecklist({ set_label: "S", cards: [{ player_names: "x" }] }, "T"), /cards\[0\].*card_no/);
+  assert.throws(() => parseChecklist({ set_label: "S", cards: ["x"] }, "T"), /cards\[0\]/);
+  assert.throws(() => parseChecklist({ set_label: "S", checklist_date: "yesterday", cards: CARDS }, "T"), /checklist_date/);
+  assert.throws(() => parseChecklist({ set_label: "S", cards: new Array(2001).fill(CARDS[0]) }, "T"), /at most 2000/);
+});
+
+test("fill_checklist inserts first, then drops only the set's older rows", async () => {
+  const { db, calls } = fakeDb(() => ({}));
+  const out = (await callTool("fill_checklist", { set_label: "2026 Topps Chrome", cards: CARDS }, db)) as Record<string, unknown>;
+  assert.deepEqual([out.cards, out.replaced, out.set_key], [2, true, "2026toppschrome"]);
+  assert.deepEqual(calls.map((c) => c.ops[0].method), ["insert", "delete"]);
+  const del = calls[1];
+  assert.deepEqual(op(del, "eq")?.args, ["set_key", "2026toppschrome"]);
+  const startedAt = ((op(calls[0], "insert")?.args[0] as { fetched_at: string }[])[0]).fetched_at;
+  assert.deepEqual(op(del, "lt")?.args, ["fetched_at", startedAt]);
+});
+
+test("fill_checklist: replace=false never deletes; a failed insert deletes nothing; big sets go in chunks of 500", async () => {
+  const a = fakeDb(() => ({}));
+  await callTool("fill_checklist", { set_label: "S1", replace: false, cards: new Array(1200).fill(CARDS[0]) }, a.db);
+  assert.deepEqual(a.calls.map((c) => c.ops[0].method), ["insert", "insert", "insert"]);
+  assert.deepEqual(a.calls.map((c) => (op(c, "insert")?.args[0] as unknown[]).length), [500, 500, 200]);
+  const b = fakeDb((c) => (c.ops[0].method === "insert" ? { error: { message: "denied" } } : {}));
+  await assert.rejects(callTool("fill_checklist", { set_label: "S1", cards: CARDS }, b.db), /couldn't write the checklist/);
+  assert.deepEqual(b.calls.map((c) => c.ops[0].method), ["insert"]);
+});
+
+test("scan_card: returns the candidate, saves nothing, and surfaces scan errors as tool errors", async () => {
+  const { db, calls } = fakeDb(() => ({}));
+  const orig = scanDeps.scan;
+  const seen: unknown[] = [];
+  scanDeps.scan = (async (input) => {
+    seen.push(input);
+    return { candidate: { year: 2026, brand: "Topps", player_names: "Caleb Williams", confidence: 0.9 }, provider: "cli", model: "m" };
+  }) as typeof scanDeps.scan;
+  try {
+    const out = (await callTool("scan_card", { image_base64: "AAAA", media_type: "image/jpeg", hint: "chrome" }, db)) as { candidate: { player_names: string }; saved: boolean };
+    assert.equal(out.candidate.player_names, "Caleb Williams");
+    assert.equal(out.saved, false);
+    assert.deepEqual(seen, [{ imageB64: "AAAA", mediaType: "image/jpeg", hint: "chrome" }]);
+    assert.equal(calls.length, 0, "no database access");
+    await assert.rejects(callTool("scan_card", { media_type: "image/jpeg" }, db), /image_base64 is required/);
+    scanDeps.scan = (async () => { throw new ScanError("That photo is over 5 MB. Shrink it and try again.", 413); }) as typeof scanDeps.scan;
+    const r = await handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "scan_card", arguments: { image_base64: "AAAA", media_type: "image/jpeg" } } }, db);
+    assert.match(JSON.stringify(r), /isError.*over 5 MB/);
+  } finally { scanDeps.scan = orig; }
+});
+
+test("scan_card and fill_checklist are listed; scan_card is read-only", () => {
+  const names = TOOLS.map((t) => t.name);
+  assert.ok(names.includes("fill_checklist") && names.includes("scan_card"));
+  assert.equal(TOOLS.find((t) => t.name === "scan_card")?.annotations?.readOnlyHint, true);
 });

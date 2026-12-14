@@ -5,7 +5,7 @@
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { defaultExec, type ExecFn } from "./cardScan.ts";
+import { defaultExec, sweepStaleTmpOnce, type ExecFn } from "./cardScan.ts";
 
 export const SPLIT_TIMEOUT_MS = 90_000;
 export const CROP_MAX_EDGE = 1600; // crops are scanned and previewed, so they are downsized like single photos
@@ -45,6 +45,11 @@ export type SplitOptions = {
 export const DEFAULT_ROWS = 3;
 export const DEFAULT_COLS = 2;
 
+/** Whether bare python3 has cv2+numpy, remembered so each sheet doesn't pay a probe spawn. A failure is retried after a minute. */
+let probe: { ok: boolean; at: number } | null = null;
+export const resetProbeCache = () => { probe = null; };
+const PROBE_FAIL_TTL_MS = 60_000;
+
 const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
 const UNAVAILABLE = "The crop service is not set up on this server.";
 
@@ -75,13 +80,18 @@ export async function splitSheet(image: Buffer, mediaType: string, opts: SplitOp
   if (!python || !exists(python)) {
     // No env-configured interpreter: system python3 only counts if it has opencv.
     python = "python3";
-    try {
-      await run(python, ["-c", "import cv2, numpy"], 15_000);
-    } catch {
-      return { ok: false, reason: "unavailable", message: UNAVAILABLE };
+    if (!probe || (!probe.ok && Date.now() - probe.at > PROBE_FAIL_TTL_MS)) {
+      try {
+        await run(python, ["-c", "import cv2, numpy"], 15_000);
+        probe = { ok: true, at: Date.now() };
+      } catch {
+        probe = { ok: false, at: Date.now() };
+      }
     }
+    if (!probe.ok) return { ok: false, reason: "unavailable", message: UNAVAILABLE };
   }
 
+  await sweepStaleTmpOnce();
   const work = await mkdtemp(path.join(tmpdir(), "nflsheet-"));
   try {
     const src = path.join(work, `sheet.${EXT[mediaType] ?? "jpg"}`);
@@ -99,7 +109,8 @@ export async function splitSheet(image: Buffer, mediaType: string, opts: SplitOp
         return { ok: false, reason: "timeout", message: "Splitting the sheet took too long. Try a smaller photo or scan the cards one by one." };
       }
       if (err.code === "ENOENT") {
-        // the configured interpreter does not exist: same as no crop service
+        // the configured interpreter does not exist: same as no crop service, but say so, since the owner set it
+        if (opts.env?.CROPSHEET_PYTHON ?? process.env.CROPSHEET_PYTHON) console.warn(`CROPSHEET_PYTHON is set but not found: ${python}`);
         return { ok: false, reason: "unavailable", message: UNAVAILABLE };
       }
       return { ok: false, reason: "failed", message: "Could not split that sheet. Scan the cards one by one." };
@@ -113,11 +124,15 @@ export async function splitSheet(image: Buffer, mediaType: string, opts: SplitOp
       return { ok: false, reason: "failed", message: "The crop service gave an unreadable answer. Scan the cards one by one." };
     }
 
-    const files = (await readdir(out).catch(() => [] as string[])).filter((f) => /^card_\d+\.jpg$/.test(f)).sort();
+    // Pair by the file's own number (card_NN.jpg = record NN-1), never by position in a sorted listing: a missing
+    // file must drop that one crop, not shift every later crop onto the wrong bbox.
+    const present = new Set(await readdir(out).catch(() => [] as string[]));
     const crops: SheetCrop[] = [];
-    for (let i = 0; i < records.length && i < files.length; i++) {
+    for (let i = 0; i < records.length; i++) {
+      const file = `card_${String(i + 1).padStart(2, "0")}.jpg`;
+      if (!present.has(file)) continue;
       crops.push({
-        buffer: await readFile(path.join(out, files[i])),
+        buffer: await readFile(path.join(out, file)),
         bbox: records[i].bbox,
         long_px: records[i].long_px,
         refined: !!records[i].refined,

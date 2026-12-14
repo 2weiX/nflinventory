@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  anthropicCall, base64Bytes, checkImage, MAX_IMAGE_BYTES, openrouterCall, parseCandidate, RETRY_REMINDER, scanCard, scanWith, ScanError,
+  anthropicCall, base64Bytes, checkImage, DEFAULT_CLI_BIN, MAX_IMAGE_BYTES, openrouterCall, parseCandidate, RETRY_REMINDER, scanCard, scanWith, ScanError, sweepStaleTmp,
 } from "./cardScan.ts";
+import { mkdir, mkdtemp, readdir, rm, utimes } from "node:fs/promises";
+import path from "node:path";
 import { scanRequest } from "./scanHandler.ts";
 import { tmpdir } from "node:os";
 
@@ -332,4 +334,45 @@ test("scanHandler: a splitter timeout is an error, not the unavailable fallback"
     assert.equal(r.status, 502);
     assert.ok(!("unavailable" in r.json) && /splitter failed/.test((r.json as { error: string }).error));
   }
+});
+
+test("cli adapter: a missing binary or a logged-out CLI is not retried; a transient failure still is", async () => {
+  const mk = (err: () => Error) => {
+    let calls = 0;
+    const exec: ExecFn = async () => { calls++; throw err(); };
+    return { exec, calls: () => calls };
+  };
+  for (const err of [
+    () => Object.assign(new Error("spawn claude ENOENT"), { code: "ENOENT" }),
+    () => Object.assign(new Error("exit 1"), { code: 1, stderr: "Not logged in - please run /login" }),
+  ]) {
+    const m = mk(err);
+    await assert.rejects(cliCall("m", m.exec, {}, 1000, 10)({ imageB64: "AAAA", mediaType: "image/jpeg" }, false), ScanError);
+    assert.equal(m.calls(), 1);
+  }
+  const t = mk(() => Object.assign(new Error("exit 1"), { code: 1, stderr: "overloaded" }));
+  await assert.rejects(cliCall("m", t.exec, {}, 1000, 10)({ imageB64: "AAAA", mediaType: "image/jpeg" }, false), ScanError);
+  assert.equal(t.calls(), 2);
+});
+
+test("cli adapter: no machine-specific default binary path", () => {
+  assert.equal(DEFAULT_CLI_BIN, "claude");
+  assert.ok(!DEFAULT_CLI_BIN.includes("/home/"));
+});
+
+test("sweepStaleTmp removes only old nflscan-/nflsheet- dirs", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "sweeptest-"));
+  const make = async (name: string, ageMs: number) => {
+    const p = path.join(dir, name);
+    await mkdir(p);
+    const t = new Date(Date.now() - ageMs);
+    await utimes(p, t, t);
+  };
+  await make("nflscan-old", 2 * 3600_000);
+  await make("nflsheet-old", 2 * 3600_000);
+  await make("nflscan-fresh", 1000);
+  await make("other-old", 2 * 3600_000);
+  assert.equal(await sweepStaleTmp(3600_000, dir), 2);
+  assert.deepEqual((await readdir(dir)).sort(), ["nflscan-fresh", "other-old"]);
+  await rm(dir, { recursive: true, force: true });
 });

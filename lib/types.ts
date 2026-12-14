@@ -8,6 +8,8 @@ export type Card = CardDraft & {
   created_at: string;
   updated_at: string;
   import_batch_id: string | null;
+  /** Created by mass entry/scan with no checklist match; cleared by "Mark verified" on the card page (#24). */
+  unverified?: boolean;
 };
 
 export type Sale = {

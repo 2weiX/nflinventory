@@ -6,8 +6,10 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "node --test lib/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "test": "node --import ./lib/alias-register.mjs --test lib/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "test:db": "node supabase/tests/run-local.mjs",
+    "test:py": "python3 -m unittest discover -s tools/cropsheet -p 'test_*.py'"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
@@ -18,6 +20,7 @@
     "read-excel-file": "^9.3.20"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.6",
     "@types/papaparse": "^5.5.2",

@@ -1,12 +1,14 @@
-import { test } from "node:test";
+import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, writeFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { ExecFn } from "./cardScan.ts";
-import { splitSheet, SPLIT_TIMEOUT_MS } from "./sheetSplit.ts";
+import { splitSheet, resetProbeCache, SPLIT_TIMEOUT_MS } from "./sheetSplit.ts";
 import { MAX_SHEET_CROPS, scanRequest, handleScan, type ScanDeps } from "./scanHandler.ts";
 import type { SplitResult } from "./sheetSplit.ts";
+
+beforeEach(() => resetProbeCache());
 
 const SHEET = Buffer.from("fakesheet");
 const REC = (n: number) => ({ bbox: [n, 0, 600, 440], long_px: 2400, short_px: 1700, refined: n % 2 === 0, size_ok: n !== 2 });
@@ -228,4 +230,49 @@ test("scanRequest reads the multipart sheet flag", async () => {
   const { status, json } = await scanRequest(req, { auth: { getUser: async () => ({ data: { user: { id: "multipart-user" } } }) } }, deps);
   assert.equal(status, 200);
   assert.equal((json as any).cards.length, 2);
+});
+
+test("splitSheet: the cv2 probe runs once, not per sheet; a failed probe is remembered for a minute", async () => {
+  let probes = 0;
+  const exec: ExecFn = async (_f, args) => {
+    if (args[0] === "-c") { probes++; return { stdout: "" }; }
+    const out = args[args.indexOf("-o") + 1];
+    await mkdir(out, { recursive: true });
+    await writeFile(path.join(out, "card_01.jpg"), "c");
+    return { stdout: JSON.stringify([REC(0)]) };
+  };
+  for (let i = 0; i < 3; i++) assert.ok((await splitSheet(SHEET, "image/jpeg", { root: "/repo", exists: () => false, exec })).ok);
+  assert.equal(probes, 1);
+
+  resetProbeCache();
+  let failing = 0;
+  const bad: ExecFn = async () => { failing++; throw new Error("No module named cv2"); };
+  for (let i = 0; i < 3; i++) assert.equal((await splitSheet(SHEET, "image/jpeg", { root: "/repo", exists: () => false, exec: bad })).ok, false);
+  assert.equal(failing, 1);
+});
+
+test("splitSheet: a missing crop file drops that crop only; the others keep their own bbox", async () => {
+  const exec: ExecFn = async (_f, args) => {
+    if (args[0] === "-c") return { stdout: "" };
+    const out = args[args.indexOf("-o") + 1];
+    await mkdir(out, { recursive: true });
+    for (const n of [1, 3]) await writeFile(path.join(out, `card_0${n}.jpg`), `crop${n}`); // card_02 never written
+    return { stdout: JSON.stringify([REC(0), REC(1), REC(2)]) };
+  };
+  const r = await splitSheet(SHEET, "image/jpeg", { ...withVenv, exec });
+  assert.ok(r.ok);
+  assert.deepEqual(r.crops.map((c) => [c.buffer.toString(), c.bbox[0]]), [["crop1", 0], ["crop3", 2]]);
+});
+
+test("splitSheet: a configured CROPSHEET_PYTHON that does not exist warns and answers unavailable", async () => {
+  const warnings: string[] = [];
+  const orig = console.warn;
+  console.warn = (m: string) => { warnings.push(String(m)); };
+  try {
+    const exec: ExecFn = async () => { throw Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" }); };
+    const r = await splitSheet(SHEET, "image/jpeg", { ...withVenv, exec });
+    assert.ok(!r.ok && r.reason === "unavailable");
+  } finally { console.warn = orig; }
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /CROPSHEET_PYTHON is set but not found/);
 });
