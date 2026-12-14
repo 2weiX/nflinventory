@@ -170,18 +170,32 @@ export function harnessScanFromEnv(env: Env, f: typeof fetch = fetch): HarnessSc
     if (isError) throw new Error(content.trim());
     const inner = JSON.parse(content) as {
       provider?: string; model?: string; mode?: string; skipped?: number; note?: string;
+      dpi?: number; width?: number; height?: number;
       batch_failure?: { crops?: number; cause?: string; retries?: number };
-      cards?: Array<{ index: number; candidate?: unknown; error?: string; image_b64?: string; bbox?: number[] }>;
+      cards?: Array<{ index: number; candidate?: unknown; error?: string; image_b64?: string; bbox?: number[];
+                      box?: { cx: number; cy: number; w: number; h: number; angle: number; score: number }; words?: unknown; chars?: number[];
+                      ocr_deep?: { turns: number; sure: boolean } | null; flags?: string[] }>;
     };
     // the harness speaks its own card shape ({ index, candidate }) - translate
     // to the app's { result: { candidate, provider, model } } here, at the seam
-    const cards: SheetCard[] = (inner.cards ?? []).map((c) => {
+    const cards: SheetCard[] = (inner.cards ?? []).map((c): SheetCard => {
       const base = {
         index: c.index,
         ...(c.bbox ? { bbox: c.bbox as [number, number, number, number] } : {}),
         ...(c.image_b64 ? { image_b64: c.image_b64 } : {}),
         media_type: mediaType,
       };
+      // WP3 geometry replies (mode "geometry"): the card carries the measured
+      // box, not a reader candidate. It must ride through VERBATIM - dropping
+      // the box turned every geometry card into an error row and the page's
+      // pair_sheets path (which gates on cards[0].box) never fired again.
+      if (c.box && !c.candidate) {
+        return { ...base, box: c.box, geometry: true as const,
+                 ...(c.words !== undefined ? { words: c.words } : {}),
+                 ...(c.chars ? { chars: c.chars } : {}),
+                 ...(c.ocr_deep !== undefined ? { ocr_deep: c.ocr_deep } : {}),
+                 ...(c.flags ? { flags: c.flags } : {}) };
+      }
       if (c.error || !c.candidate) {
         return { ...base, error: c.error ?? "the model did not return a readable answer for that card" };
       }
@@ -193,6 +207,11 @@ export function harnessScanFromEnv(env: Env, f: typeof fetch = fetch): HarnessSc
       sheet: true,
       cards,
       skipped: inner.skipped ?? 0,
+      // the geometry bookkeeping pair_sheets needs (dpi + the work image shape)
+      ...(inner.mode ? { mode: inner.mode } : {}),
+      ...(inner.dpi ? { dpi: inner.dpi } : {}),
+      ...(inner.width ? { width: inner.width } : {}),
+      ...(inner.height ? { height: inner.height } : {}),
       ...(note ? { note } : {}),
     };
   };
@@ -224,15 +243,27 @@ export async function handleFeedback(body: unknown, deps: Omit<ScanDeps, "getUse
   }
 }
 
-/** One detected card of a sheet: its crop (for the preview) and either a result or a plain-word error. */
+/** The measured geometry of one located card (mode "geometry"): the reference's
+ * box plus its OCR bookkeeping, consumed by the harness pair_sheets tool. */
+export type GeometryBox = { cx: number; cy: number; w: number; h: number; angle: number; score: number };
+export type GeometryExtras = {
+  words?: unknown;
+  chars?: number[];
+  ocr_deep?: { turns: number; sure: boolean } | null;
+  flags?: string[];
+};
+/** One detected card of a sheet: its crop (for the preview) and either a result, a measured
+ * geometry box, or a plain-word error. */
 export type SheetCard = {
   index: number;
   bbox?: [number, number, number, number];
   /** The band's crop; the whole-photo mode has none. */
   image_b64?: string;
   media_type: string;
-} & ({ result: ScanResult } | { error: string; no_card?: true });
-export type SheetScanResult = { sheet: true; cards: SheetCard[]; skipped: number; note?: string };
+} & ({ result: ScanResult } | { error: string; no_card?: true } | ({ box: GeometryBox; geometry: true } & GeometryExtras));
+export type SheetScanResult = { sheet: true; cards: SheetCard[]; skipped: number; note?: string;
+  /** mode "geometry" replies carry the work copy's dpi and pixel shape, which pair_sheets reads. */
+  mode?: string; dpi?: number; width?: number; height?: number };
 export type ScanReply = ScanResult | SheetScanResult | { error: string; unavailable?: true };
 
 /** A grid dimension from the request: undefined when absent, null when present but not an integer 1..4. */

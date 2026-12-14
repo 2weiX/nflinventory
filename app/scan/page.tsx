@@ -10,6 +10,7 @@ import { supabase } from "@/lib/supabase";
 import { setKey, type CacheRow, type Resolution } from "@/lib/entry";
 import type { CardCandidate } from "@/lib/cardScan";
 import type { SheetScanResult } from "@/lib/scanHandler";
+import { nameKey, pickPartner } from "@/lib/sheetPairing";
 import { canConfirm, lookupKeys, resolveForm, setVariants, unverifiedCard, type ReviewForm } from "@/lib/scanReview";
 
 const MAX_EDGE = 1600;
@@ -338,7 +339,7 @@ export default function ScanPage() {
         ? { state: "ready" as const, form: formFrom(c.result.candidate), candidate: c.result.candidate, model: `${c.result.provider} · ${c.result.model}`, confidence: c.result.candidate.confidence }
         : "box" in (c as object)
           ? { state: "ready" as const, form: blank, model: "geometry", confidence: (c as { box?: { score?: number } }).box?.score }
-          : { state: "error" as const, form: blank, error: c.error }),
+          : { state: "error" as const, form: blank, error: "error" in c ? c.error : "the scan gave no readable answer" }),
     });
     const images = files.filter((f) => f.type.startsWith("image/"));
     let done = 0;
@@ -382,7 +383,7 @@ export default function ScanPage() {
     // each sheet by its cards' side field, pair fronts-groups with backs-groups
     // by player-name overlap, and merge with orientation voting.
     const fileOf = (res: { name: string }): File | undefined => fileRef.current.get(res.name);
-    const nameOf = (f: ReviewForm) => f.player_names.toLowerCase().replace(/[^a-z ]/g, "").split(" / ")[0].trim();
+    const nameOf = (f: ReviewForm) => nameKey(f.player_names);
     const built = new Map<number, Item[]>();
     for (const res of sheetResults) {
       const cards: Item[] = await Promise.all(res.r.cards.map(async (c) => {
@@ -482,6 +483,54 @@ export default function ScanPage() {
         }
       }
       if (note) setMsg(note);
+      return;
+    }
+    // Model replies (mode auto - phone photos): there are no measured boxes, so
+    // the pair_sheets path above cannot run. The pairing trusts ONLY the player
+    // names the reads found - the model's side field is noise. The merge fills
+    // only empty fields, so a wrong pair is a no-op, not a corruption.
+    if (sheetResults.length >= 2) {
+      const groups = sheetResults.map((sr) => ({
+        id: sr.id,
+        names: (built.get(sr.id) ?? []).filter((c) => c.state === "ready").map((c) => nameOf(c.form)),
+      }));
+      const taken = new Set<number>();
+      let pairNote = "";
+      for (let fi = 0; fi < groups.length; fi++) {
+        if (taken.has(fi)) continue;
+        const pick = pickPartner(groups, fi, taken);
+        if (!pick) {
+          const readyCount = (built.get(sheetResults[fi].id) ?? []).filter((c) => c.state === "ready").length;
+          pairNote = pairNote || sheetResults[fi].r.note
+            || `Read ${readyCount} card(s). The matching backs photo has not been dropped yet.`;
+          continue;
+        }
+        taken.add(pick.frontIdx);
+        taken.add(pick.backIdx);
+        const fres = sheetResults[pick.frontIdx], bres = sheetResults[pick.backIdx];
+        const fcards = built.get(fres.id) ?? [];
+        const bcards = built.get(bres.id) ?? [];
+        const readyByIndex = new Map(bcards.filter((c) => c.state === "ready").map((c) => [c.index ?? 0, c]));
+        const fcardIds = new Set(fcards.map((c) => c.id));
+        const backIds = new Set(bcards.map((c) => c.id));
+        let mergedCount = 0;
+        const mergedRows = fcards.map((f, at) => {
+          const back = readyByIndex.get(pick.mapping[at] + 1) as Item | undefined;
+          if (!back) return f;
+          mergedCount++;
+          resolutions.current[f.id] = null;
+          return { ...f, form: fillEmptyFields(f.form, back.form), preview2: back.preview, reviewed: false, pick: undefined };
+        });
+        // the built rows already replaced their placeholders (flatMap above):
+        // remove every row of both groups and append the merged rows
+        setItems((cur) => {
+          const kept = cur.filter((i) => !backIds.has(i.id) && !fcardIds.has(i.id));
+          return [...kept, ...mergedRows];
+        });
+        pairNote = `Merged the backs into ${mergedCount} front(s) by player name.`
+          + (mergedCount < fcards.length ? ` (${fcards.length - mergedCount} row(s) had no readable back.)` : "");
+      }
+      if (pairNote) setMsg(pairNote);
       return;
     }
     } catch (e) {
