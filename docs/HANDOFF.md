@@ -2,6 +2,19 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-12-14 · Claude Sonnet 5.5 · Feature B lots (claim C012), review fixes
+Status: In progress (app side built, tested, committed; INCOMPLETE: the MCP tools and the live migration)
+Branch / PR: ovn/featB-lots, no PR yet.
+What changed:
+- Condition rule (review item): eBay's graded condition (2750) needs grader AND grade descriptors, so a lot is graded only when every member has the same grader and the same grade (`isUniformGradedLot` in `lib/lots.ts`). Same grader with different grades is now UNGRADED (4000 + card-condition descriptor), no lone grader descriptor. Aspects follow: `Graded: Yes` plus `Professional Grader`/`Grade` only for a uniform graded lot. New tests check every payload carries either the (27501, 27502) pair or the single 40001 descriptor, and that `item.condition` matches. This is checked against the descriptor rules recorded in `docs/condition-validation.md`, NOT against a live publish (the same residual as singles: LIKE_NEW + grader/grade descriptors has never been publish-tested).
+- Earlier in this branch: migration `0011_lots.sql`, `lib/lots.ts`, `lib/lotDraft.ts`, `/api/lots*`, `/lots` page, "List as a lot" on the inventory page, `createDraft` refuses a card in a lot.
+Evidence: `npm test` 141/141, `npm run typecheck` clean, `npm run build` succeeds (routes `/lots`, `/api/lots`, `/api/lots/[id]`, `/publish`, `/sold` present). All three ran in a scratch copy with a fresh `npm install`, because this checkout's `node_modules/.bin` is a read-only mount (EROFS); the build needs the two NEXT_PUBLIC_SUPABASE_* values from `.env.example`. The new pages were compiled, never opened in a browser or against a database.
+Open issues / next step (NOT done):
+- MCP tools `ebay_draft_lot`, `ebay_publish_lot`, `ebay_mark_lot_sold` are NOT implemented. They belong in `~/harness/nfl-mcp/draft_card.py`, outside this checkout and a live service. The app routes do the same job through the user's own eBay token but are not a substitute for the brief's MCP requirement. After writing them, restart the nfl-mcp unit and check health.
+- `0011_lots.sql` is NOT applied: this session had no permission to use the Supabase tools. It is additive (2 tables, 1 nullable column, indexes, RLS, 1 trigger). Until it is applied the lot UI and routes fail on missing tables. Verify afterwards: tables `lots`, `lot_cards`, column `cards.lot_id`, trigger `listings_refuse_lot_card`.
+- Lot price is sent as USD on EBAY_US like singles; the account sells in EUR (C012 r1 3.6). Feature A's sold-import should recognise `lot-` SKUs via `isLotSku` and call `markLotSold`.
+Anything Dennis must do: apply `0011_lots.sql`; have the harness side add the three MCP tools; the first real publish of a lot is the only test of the condition descriptors (publishing needs your go).
+
 ## 2026-12-05 · Claude Sonnet 5.5 · fix round 3 (Fable review #2)
 Status: In progress (all 11 fixes coded; npm test 106/106 and typecheck green; `next build` could NOT run here)
 Branch / PR: fix/round3, no PR yet.

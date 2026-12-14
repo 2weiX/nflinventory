@@ -11,7 +11,7 @@ export const CATEGORY_ID = "261328"; // Sports Trading Card Singles
 export const MARKETPLACE = "EBAY_US";
 export const DRAFTS_URL = "https://www.ebay.com/sh/lst/drafts";
 
-export type CardRow = CardDraft & { id: string };
+export type CardRow = CardDraft & { id: string; lot_id?: string | null };
 
 // --- condition ------------------------------------------------------------------------------------
 // eBay's trading-card condition system: graded cards use condition 2750 (enum LIKE_NEW) with grader and
@@ -128,7 +128,7 @@ const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", 
 
 // --- errors and retry -----------------------------------------------------------------------------------
 
-export type DraftErrorCode = "not_configured" | "not_connected" | "not_found" | "no_price" | "no_grade" | "ebay_error" | "save_failed";
+export type DraftErrorCode = "not_configured" | "not_connected" | "not_found" | "no_price" | "no_grade" | "ebay_error" | "save_failed" | "in_lot";
 
 export class DraftError extends Error {
   code: DraftErrorCode;
@@ -189,6 +189,7 @@ export async function createDraft(cardId: string, userId: string, deps: Deps): P
   if (error) throw new DraftError("save_failed", error.message);
   if (!card) throw new DraftError("not_found", "Card not found.");
   const c = card as CardRow;
+  if (c.lot_id) throw new DraftError("in_lot", "This card is part of a lot. Cancel the lot (or sell it) before listing the card on its own.");
 
   const { data: tok } = await deps.db.from("ebay_tokens").select("refresh_token_enc").eq("user_id", userId).maybeSingle();
   if (!tok) throw new DraftError("not_connected", "Connect your eBay account first.");

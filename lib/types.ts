@@ -8,6 +8,7 @@ export type Card = CardDraft & {
   created_at: string;
   updated_at: string;
   import_batch_id: string | null;
+  lot_id?: string | null;
 };
 
 export type Sale = {

@@ -13,6 +13,7 @@ const NAV = [
   { href: "/entry", label: "Quick entry" },
   { href: "/scan", label: "Scan cards" },
   { href: "/import", label: "Import" },
+  { href: "/lots", label: "Lots" },
   { href: "/sales", label: "Sales & profit" },
   { href: "/ebay", label: "eBay" },
 ];
