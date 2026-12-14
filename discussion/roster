@@ -6,7 +6,7 @@
 # the challenger rides numes' $0 :free tier, research runs on GLM flash (pennies).
 
 researcher:  bin/hermes-round.sh   model=z-ai/glm-5.3-flash
-challenger:  bin/numes-round.sh    model=moonshotai/kimi-k3.1-pro:free
+# numes rail down 2026-12-14: challenger:  bin/numes-round.sh    model=moonshotai/kimi-k3.1-pro:free
 adjudicator: bin/claude-round.sh   model=claude-sonnet-5-5
 proposer:    bin/hermes-round.sh   model=z-ai/glm-5.3-flash
 
@@ -14,4 +14,4 @@ proposer:    bin/hermes-round.sh   model=z-ai/glm-5.3-flash
 operator:    (interactive)         model=claude-opus-5
 auxiliary:   (interactive)         model=claude-haiku-5-5
 
-opponent:    bin/chatgpt-round.sh   model=openai/gpt-6.1-sol
+challenger:  bin/chatgpt-round.sh   model=openai/gpt-6.1-sol

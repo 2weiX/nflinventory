@@ -6482,3 +6482,123 @@ STATUS open  falsifier: falsifier: if the SoldList cannot be matched to cards (S
 [0m
 [91m[1mError: [0mno provider is available
 agent failed, stopping
+[08:59] round 1/6  role=challenger  via bin/numes-round.sh
+TASK  C011-feature-a-ebay-sales-import-getmyebaysel   role=challenger  round=2
+CLAIM Feature-A eBay sales import: GetMyeBaySelling SoldList via the IAF token populates the inventory with sold cards
+STATUS open  falsifier: falsifier: if the SoldList cannot be matched to cards (SKU nfl-<cardid> or title) such that every sold item creates-or-updates a card row marked sold with the sale price and date, and unknown listings create NEW rows per the owner ruling 2026-12-13, the feature is not built
+[0m
+> build · moonshotai/kimi-k3.1-pro:free
+[0m
+[91m[1mError: [0mno provider is available
+agent failed, stopping
+[09:01] round 1/6  role=challenger  via bin/chatgpt-round.sh
+TASK  C011-feature-a-ebay-sales-import-getmyebaysel   role=challenger  round=2
+CLAIM Feature-A eBay sales import: GetMyeBaySelling SoldList via the IAF token populates the inventory with sold cards
+STATUS open  falsifier: falsifier: if the SoldList cannot be matched to cards (SKU nfl-<cardid> or title) such that every sold item creates-or-updates a card row marked sold with the sale price and date, and unknown listings create NEW rows per the owner ruling 2026-12-13, the feature is not built
+[0m
+> build · openai/gpt-6.1-sol
+[0m
+[0m→ [0mRead AGENTS.md
+[0m→ [0mRead discussion/claims/C011-feature-a-ebay-sales-import-getmyebaysel
+[0m→ [0mRead discussion/roster
+[0m→ [0mRead bin/sync
+[0m
+[0m$ [0mgit status --short
+M discussion/roster
+ M discussion/rounds/2026-12-14-harness-nflinv.log
+[0m
+[0m✗ [0mRead discussion/AGENTS.md failed
+[91m[1mError: [0mFile not found: /home/dennis/nflinventory/discussion/AGENTS.md
+[0m
+[0m$ [0mgit log --oneline -10
+347a85c discussion: housekeeping
+1bae2db discussion: housekeeping
+bae4459 discussion: round on C015-housekeeping-4-untracked-discussion-logs
+addfa5c discussion: housekeeping
+5968ec5 discussion: round on C014-open-issue-batch-audit-residue-43-45-46-
+f18e30a discussion: housekeeping
+139382d discussion: round on C013-scan-reliability-the-2026-12-13-22-50-ru
+50c7430 discussion: housekeeping
+17756f7 discussion: round on C012-feature-b-lots-select-n-cards-list-as-on
+3c33891 discussion: round on C011-feature-a-ebay-sales-import-getmyebaysel
+[0m
+[0m$ [0mgit diff -- discussion/roster discussion/rounds/2026-12-14-harness-nflinv.log
+diff --git a/discussion/roster b/discussion/roster
+index 4a8ba31..ccfb120 100644
+--- a/discussion/roster
++++ b/discussion/roster
+@@ -6,7 +6,7 @@
+ # the challenger rides numes' $0 :free tier, research runs on GLM flash (pennies).
+ 
+ researcher:  bin/hermes-round.sh   model=z-ai/glm-5.3-flash
+-challenger:  bin/numes-round.sh    model=moonshotai/kimi-k3.1-pro:free
++# numes rail down 2026-12-14: challenger:  bin/numes-round.sh    model=moonshotai/kimi-k3.1-pro:free
+ adjudicator: bin/claude-round.sh   model=claude-sonnet-5-5
+ proposer:    bin/hermes-round.sh   model=z-ai/glm-5.3-flash
+ 
+@@ -14,4 +14,4 @@ proposer:    bin/hermes-round.sh   model=z-ai/glm-5.3-flash
+ operator:    (interactive)         model=claude-opus-5
+ auxiliary:   (interactive)         model=claude-haiku-5-5
+ 
+-opponent:    bin/chatgpt-round.sh   model=openai/gpt-6.1-sol
++challenger:  bin/chatgpt-round.sh   model=openai/gpt-6.1-sol
+diff --git a/discussion/rounds/2026-12-14-harness-nflinv.log b/discussion/rounds/2026-12-14-harness-nflinv.log
+index 471deb2..f4cb84b 100644
+--- a/discussion/rounds/2026-12-14-harness-nflinv.log
++++ b/discussion/rounds/2026-12-14-harness-nflinv.log
+@@ -6482,3 +6482,30 @@ STATUS open  falsifier: falsifier: if the SoldList cannot be matched to cards (S
+ [0m
+ [91m[1mError: [0mno provider is available
+ agent failed, stopping
++[08:59] round 1/6  role=challenger  via bin/numes-round.sh
++TASK  C011-feature-a-ebay-sales-import-getmyebaysel   role=challenger  round=2
++CLAIM Feature-A eBay sales import: GetMyeBaySelling SoldList via the IAF token populates the inventory with sold cards
++STATUS open  falsifier: falsifier: if the SoldList cannot be matched to cards (SKU nfl-<cardid> or title) such that every sold item creates-or-updates a card row marked sold with the sale price and date, and unknown listings create NEW rows per the owner ruling 2026-12-13, the feature is not built
++[0m
++> build · moonshotai/kimi-k3.1-pro:free
++[0m
++[91m[1mError: [0mno provider is available
++agent failed, stopping
++[09:01] round 1/6  role=challenger  via bin/chatgpt-round.sh
++TASK  C011-feature-a-ebay-sales-import-getmyebaysel   role=challenger  round=2
++CLAIM Feature-A eBay sales import: GetMyeBaySelling SoldList via the IAF token populates the inventory with sold cards
++STATUS open  falsifier: falsifier: if the SoldList cannot be matched to cards (SKU nfl-<cardid> or title) such that every sold item creates-or-updates a card row marked sold with the sale price and date, and unknown listings create NEW rows per the owner ruling 2026-12-13, the feature is not built
++[0m
++> build · openai/gpt-6.1-sol
++[0m
++[0m→ [0mRead AGENTS.md
++[0m→ [0mRead discussion/claims/C011-feature-a-ebay-sales-import-getmyebaysel
++[0m→ [0mRead discussion/roster
++[0m→ [0mRead bin/sync
++[0m
++[0m$ [0mgit status --short
++M discussion/roster
++ M discussion/rounds/2026-12-14-harness-nflinv.log
++[0m
++[0m✗ [0mRead discussion/AGENTS.md failed
++[91m[1mError: [0mFile not found: /home/dennis/nflinventory/discussion/AGENTS.md
+[0m
+[0m→ [0mRead discussion/claims/C011-feature-a-ebay-sales-import-getmyebaysel/r01-research--harness-nflinv.md
+[0m→ [0mRead discussion/claims/C011-feature-a-ebay-sales-import-getmyebaysel/claim.md
+The independence check passes: round 1 was written by `z-ai/glm-5.3-flash`; I’m `openai/gpt-6.1-sol`. I’ll use the required `gpt-6-1-sol` filename tag and focus the challenge on gaps in the existing evidence, without repeating the live probe.
+[0m→ [0mRead docs/overnight-2026-12-14.md
+[0m→ [0mRead bin/gate-independence[90m [limit=180][0m
+[0m✱ [0mGlob "**/*ebay*"[90m 7 matches[0m
+[0m✱ [0mGrep "title|match|sold"[90m in lib · 11 matches[0m
+[0m→ [0mRead supabase/migrations/0001_init.sql
+[0m% [0mPatch 1 file
+[0m
+[0m$ [0mgit status --short
+M discussion/roster
+ M discussion/rounds/2026-12-14-harness-nflinv.log
+?? discussion/claims/C011-feature-a-ebay-sales-import-getmyebaysel/r02-challenge--gpt-6-1-sol.md
+[0m
+[0m$ [0mgit diff --stat
+discussion/roster                               |   4 +-
+ discussion/rounds/2026-12-14-harness-nflinv.log | 105 ++++++++++++++++++++++++
+ 2 files changed, 107 insertions(+), 2 deletions(-)
+[0m
+[0m$ [0mpython3 bin/gate-independence discussion/claims/C011-feature-a-ebay-sales-import-getmyebaysel/r02-challenge--gpt-6-1-sol.md
+(no output)
+[0m
+The challenge is written and passes the independence gate. Its strongest objections concern sale-line identity, ambiguous physical-card matches, the unresolved review branch, and monetary mapping. I’m running `bin/sync` now; the script also stages the existing harness roster and running log changes.

@@ -8,7 +8,7 @@ does not exist in public sources - that is a result, not a to-do.
 | Claim | Status | Verdict | Conf. | Rounds |
 |---|---|---|---|---|
 | [.claude .claude](claims/.claude/claim.md) | open | - | - | 0 |
-| [C011 Feature-A eBay sales import: GetMyeBaySelling SoldList via the IAF token populates the inventory with sold cards](claims/C011-feature-a-ebay-sales-import-getmyebaysel/claim.md) | open | - | unknown | 1 |
+| [C011 Feature-A eBay sales import: GetMyeBaySelling SoldList via the IAF token populates the inventory with sold cards](claims/C011-feature-a-ebay-sales-import-getmyebaysel/claim.md) | open | - | unknown | 2 |
 | [C012 Feature-B lots: select N cards, list as one lot listing, lot sale marks every member card sold](claims/C012-feature-b-lots-select-n-cards-list-as-on/claim.md) | open | - | unknown | 1 |
 | [C013 Scan reliability: the 2026-12-13 22:50 run failed all 12 crops with the generic unreadable message on NEW scans; the cause is invisible](claims/C013-scan-reliability-the-2026-12-13-22-50-ru/claim.md) | open | - | unknown | 1 |
 | [C014 Open-issue batch: audit residue #43 #45 #46 #48 #40 and functional gaps #38 #37 #42 from the GitHub tracker](claims/C014-open-issue-batch-audit-residue-43-45-46-/claim.md) | open | - | unknown | 1 |
