@@ -219,6 +219,29 @@ export function harnessScanFromEnv(env: Env, f: typeof fetch = fetch): HarnessSc
   };
 }
 
+/** pair_sheets reads box/words/chars/ocr_deep per card plus the sheet's dpi and
+ * pixel shape, and its reference contract says the inputs come WITHOUT image_b64
+ * (scanref_pair.py). The crop images are the bulk of a geometry reply: two whole
+ * sheets in one pair request blew past the ~4.5 MB request cap, the edge killed
+ * the request with a bare non-JSON reply, and the client showed "Pairing failed."
+ * while read_pair never ran. Keep only what the tool reads, in the original card
+ * order (the tool pairs by array position and returns 1-based positions). */
+export function slimSheetForPair(sheet: { cards?: SheetCard[]; mode?: string; dpi?: number; width?: number; height?: number }): Record<string, unknown> {
+  return {
+    ...(sheet.mode ? { mode: sheet.mode } : {}),
+    ...(sheet.dpi ? { dpi: sheet.dpi } : {}),
+    ...(sheet.width ? { width: sheet.width } : {}),
+    ...(sheet.height ? { height: sheet.height } : {}),
+    cards: (sheet.cards ?? []).map((c) => ({
+      ...(c.index !== undefined ? { index: c.index } : {}),
+      ...(("box" in c && (c as { box?: unknown }).box) ? { box: (c as { box: unknown }).box } : {}),
+      ...(("words" in c && (c as { words?: unknown }).words) ? { words: (c as { words: unknown }).words } : {}),
+      ...(("chars" in c && (c as { chars?: unknown }).chars) ? { chars: (c as { chars: unknown }).chars } : {}),
+      ...(("ocr_deep" in c && (c as { ocr_deep?: unknown }).ocr_deep) ? { ocr_deep: (c as { ocr_deep: unknown }).ocr_deep } : {}),
+    })),
+  };
+}
+
 /** A whole-batch reader failure (every crop dead in the CLI) gets one distinct message that
  * names the shared cause and the retry count, instead of N identical per-card lines. */
 export function batchFailureNote(b: { crops?: number; cause?: string; retries?: number } | undefined, cardCount: number): string | undefined {
@@ -327,6 +350,13 @@ export async function handleScan(
     }
   }
   if (body && body.pair && typeof body.pair === "object") {
+    // A pair body carries two locate_sheet replies: if a caller sends them with the
+    // crop images still in, the body can exceed the ~4.5 MB request cap - the edge
+    // would kill it with a bare non-JSON reply before this code ever runs, so this
+    // guard only catches callers that slipped under the cap with a still-bloated body.
+    if (JSON.stringify(body).length > 4_000_000) {
+      return { status: 413, json: { error: "The pair request is too large: send the sheets without their crop images (slimSheetForPair)." } };
+    }
     const env = deps.env ?? process.env;
     const pair = deps.harnessPair
       ?? (env.HARNESS_SCAN_URL && env.NFL_MCP_TOKEN ? harnessPairFromEnv(env, deps.fetch ?? fetch) : null);

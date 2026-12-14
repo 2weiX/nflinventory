@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { setKey, type CacheRow, type Resolution } from "@/lib/entry";
 import type { CardCandidate } from "@/lib/cardScan";
-import type { SheetScanResult } from "@/lib/scanHandler";
+import { slimSheetForPair, type SheetScanResult } from "@/lib/scanHandler";
 import { nameKey, namesByIndex, pairFrontsWithBacks, pickPartner, rowByIndex } from "@/lib/sheetPairing";
 import { canConfirm, lookupKeys, resolveForm, setVariants, unverifiedCard, type ReviewForm } from "@/lib/scanReview";
 
@@ -412,13 +412,19 @@ export default function ScanPage() {
       Array.isArray(r.cards) && r.cards.length > 0 && "box" in (r.cards[0] as object);
     if (sheetResults.length >= 2 && sheetResults.every((sr) => geometryReply(sr.r))) {
       const pairBody = async (sa: { r: SheetScanResult }, sb: { r: SheetScanResult }) => {
+        // pair_sheets reads box/words/chars/ocr_deep + the sheet's dpi and shape,
+        // and its reference contract says the inputs come WITHOUT image_b64.
+        // The crop images are the bulk of a geometry reply: sending both sheets
+        // whole was blowing past the ~4.5 MB request cap, the edge killed the
+        // request with a bare non-JSON reply, and the client showed "Pairing
+        // failed." while read_pair never ran (all rows stayed field-less).
         const res = await fetch("/api/scan", {
           method: "POST",
           headers: { "content-type": "application/json", authorization: `Bearer ${await token()}` },
-          body: JSON.stringify({ pair: { sheet_a: sa.r, sheet_b: sb.r } }),
+          body: JSON.stringify({ pair: { sheet_a: slimSheetForPair(sa.r), sheet_b: slimSheetForPair(sb.r) } }),
         });
         const json = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(json.error ?? "Pairing failed.");
+        if (!res.ok) throw new Error(json.error ?? `Pairing failed (HTTP ${res.status}).`);
         return json as { front: "a" | "b" | null; pairs: { front_index: number; back_index: number;
           front_turns_ccw: number; back_turns_ccw: number; front_orientation_source: string; flags: string[] }[];
           unpaired_front: number[]; unpaired_back: number[]; note?: string };
