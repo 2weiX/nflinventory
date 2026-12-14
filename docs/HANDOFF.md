@@ -11,10 +11,21 @@ What changed:
 Evidence (tests, build, manual checks): `npm test` 115/115 and `npm run typecheck` clean, run on a `git archive HEAD` copy in `$TMPDIR` with the main checkout's `node_modules` linked. In the worktree itself `node_modules` is a busy mount, `npm install` fails (EROFS on `.bin` symlinks) and `papaparse` is missing, so `cardScan`/`entry` tests fail there for environment reasons only. `test_scan_reliability.py` needs `pytest`, which is not installed here, so the Python tests were NOT run. The nfl-mcp endpoint answers on 127.0.0.1:8742 (HTTP 401, auth required), but its process is not visible from this sandbox and there is no systemd user bus, so I could not restart it. `scan_sheet.py` was edited at 07:34 and the service may still hold the old code; `scan_diag.log` last lines show `retries=0 causes=-`, which does not prove the new path ran. `npm run build` not run (known `.vscode` permission problem).
 Open issues / next step: restart the nfl-mcp service on the harness, then run one scan with a forced reader failure (or `python -m pytest test_scan_reliability.py`) and check that the reply has `batch_failure` and the diag log shows a non-empty `causes=`. Then open the PR and ship per AGENTS.md.
 Anything Dennis must do: restart the nfl-mcp service (or tell me the restart command and grant access to it); install `pytest` for the harness Python tests.
+## 2026-12-14 · Claude Sonnet 5.5 · C015 housekeeping (review fixes)
+Status: Done
+Branch / PR: ovn/housekeeping
+What changed:
+- Discussion logs: `git status --untracked-files=all discussion` is empty; all 25 files in `discussion/rounds/` are tracked.
+- Branches: no local `fix/*`, `story/*` or `revert/*` branches remain. `origin/story/comp-price` is merged into main. `origin/story/merge-policy` is merged too: `git cherry origin/main origin/story/merge-policy` shows its one commit (f28b0c8) as already in main, squashed as 246828e (#2). Remotes kept as the brief says.
+- HANDOFF: the round-2/3 entries read "Done (merged to main as 02d5cc8 / c08a986)", branch "deleted", and the stale "apply migration 0006 BEFORE merging" line is marked historical/resolved. They were corrected in place, not only superseded.
+- docs/condition-validation.md residual (#36): still OPEN. Verified on 2026-12-13: condition 4000 + CARD_CONDITION descriptor accepted at inventory-item PUT (204) and offer POST (201). NOT verified: LIKE_NEW (2750) with GRADER/GRADE descriptors through publish (publish needs photos). Nothing has been published, so no outcome exists to record. When the first real publish runs, record it in that file; if eBay rejects the descriptors, fix `draft_card._condition_for` per the error.
+Evidence (tests, build, manual checks): the earlier 2 failures (lib/cardScan.test.ts, lib/entry.test.ts) were not code bugs: `papaparse` was missing because `node_modules` in this worktree is a read-only mount, so `npm install` fails. In a clean copy (`git archive HEAD` into $TMPDIR, `npm ci`): `npm test` 113 tests, 113 pass, 0 fail; `npm run typecheck` clean; `npm run build` succeeds when the `.env.example` public Supabase vars are set (without them the prerender of /_not-found throws by design in lib/supabase.ts).
+Open issues / next step: none for housekeeping; #36 stays open until the first real publish.
+Anything Dennis must do: nothing.
 
 ## 2026-12-05 · Claude Sonnet 5.5 · fix round 3 (Fable review #2)
-Status: In progress (all 11 fixes coded; npm test 106/106 and typecheck green; `next build` could NOT run here)
-Branch / PR: fix/round3, no PR yet.
+Status: Done (merged to main as c08a986; later builds ran on Vercel)
+Branch / PR: fix/round3, merged in c08a986; the local branch is deleted.
 What changed:
 - #3 `/auth/reset` is exempt from the AuthGate redirect, the Loading screen and the nav bar (`isPublicPath` in `lib/authHash.ts`). Login and reset pages read the Supabase error hash (`authHashError`) and say "The link expired or was already used - request a new one."
 - #4 `loadAllCards` orders by `created_at` then `id`. #5 `.order("id")` on the entry route's cache read and the scan page's cache read.
@@ -24,12 +35,12 @@ What changed:
 - #14 SalesBox refuses a second sale, checks the status update error and deletes the just-inserted sale on failure. #15 sales page pages `.range` + `.order("id")`.
 - #19 account-deletion route answers 503 when `failed` is non-empty; failed public-key lookups are cached per kid for 10 min (max 500 kids). #21 `dollarsToCents` strings must match `^\d+(\.\d{1,2})?$` after stripping `$`, commas, spaces; `value_source` capped at 200.
 Evidence (tests, build, manual checks): `npm test` 106 pass, `npm run typecheck` clean. New tests: authHash, handleScan splitter failure, cliCall timeout not retried, dollarsToCents strict cases, valueSource cap. `npm run build` fails in this sandbox before and after my changes (Turbopack gets "Permission denied" reading `.vscode`, a masked device node; webpack fails on `/home/dennis/package.json`), so the build is unverified here. Not tested: the auth hash handling in a browser, SalesBox, sales paging, deletion route (no component/route harness).
-Open issues / next step: run `npm run build` in a normal checkout, then PR and ship. Migrations untouched (0008 runs separately).
+Open issues / next step: none; the fixes are in main (the build ran on Vercel). Migrations untouched (0008 runs separately).
 Anything Dennis must do: in the Supabase dashboard enable "secure password change" (review #8).
 
 ## 2026-12-04 · Claude Sonnet 5.5 · fix round 2 (Fable full-repo review)
-Status: In progress (all 8 fixes coded and tested; `next build` could NOT run here; migration 0006 written, NOT applied; no PR)
-Branch / PR: fix/round2, no PR yet.
+Status: Done (merged to main as 02d5cc8; migration 0006 is in the repo)
+Branch / PR: fix/round2, merged in 02d5cc8; the local branch is deleted.
 What changed:
 - #1 sheet grid: the scan page has a 1-4 rows x 1-4 columns selector (default 3x2) shown in sheet mode; rows/cols travel in the request (JSON or multipart), `gridDim()` validates whole numbers 1..4 (else 400), and `splitSheet` always passes `--rows/--cols` to split_sheet.py.
 - #2 size_ok/refined: `split_sheet.py` already printed both per record (no Python change); `splitSheet` now reads `size_ok` into each crop. The handler does not scan a crop with neither `size_ok` nor `refined`: it comes back as `{error: "no card found", no_card: true}`. Zero usable cards is now a 200 `{sheet: true, cards: [...], note: "No cards were found..."}` (was a 503 fallback to single-card), so the page shows it. The 12-card cap now counts only scanned crops.
@@ -40,7 +51,7 @@ What changed:
 - #7 entry/scan: migration `0006_checklist_cache_year_brand_key.sql` adds generated columns `card_key`, `year`, `brand` to `checklist_cache` (computed from card_no / set_label, so the harness filling the cache changes nothing). `cardFromResolution` carries year/brand (cache column, else `parseSetLabel`) and ORs in the scan's rookie/auto/patch flags (the scan page sends them with the choice; the route ignores non-booleans). Scan resolution with no parallel read and >1 version of that number returns `review` with a "Parallel unconfirmed" note (mass entry keeps "no hint = base"). Both prefilters (scan page, /api/entry) query `card_key` with `cardKey()`.
 - #8 `update_card` / `add_card`: a new or changed estimate/comp inserts a `card_values` row (source = optional `value_source`, default `mcp`), best-effort (a failed insert never fails the card write). Both fields changed = two rows with the same source (the table has no field column).
 Evidence: `npm test` 102/102 (new tests for each fix, incl. a never-settling fake exec for the race timer); `npm run typecheck` clean; `detached` + `killSignal` checked at runtime with a real `sleep`. `npm run build` fails here only on `.vscode` permission denied (as in earlier entries).
-Open issues / next step: apply migration 0006 BEFORE merging (the scan page and /api/entry now filter on `card_key`; without the column they error). It is additive (generated columns, no UPDATE) but untested against a real Postgres: the regexes (lookahead, `\s`) are standard but check the `year`/`brand`/`card_key` values on a few rows after applying. Run `npm run build` where `.vscode` is readable. A live CLI scan with the scoped tools is still untried: confirm the CLI honours `Read(//tmp/...)` path syntax on this harness (the tmpdir there must be /tmp, else the pattern follows `os.tmpdir()`).
+Open issues / next step: (historical, resolved: the fixes are in main) apply migration 0006 BEFORE merging (the scan page and /api/entry now filter on `card_key`; without the column they error). It is additive (generated columns, no UPDATE) but untested against a real Postgres: the regexes (lookahead, `\s`) are standard but check the `year`/`brand`/`card_key` values on a few rows after applying. Run `npm run build` where `.vscode` is readable. A live CLI scan with the scoped tools is still untried: confirm the CLI honours `Read(//tmp/...)` path syntax on this harness (the tmpdir there must be /tmp, else the pattern follows `os.tmpdir()`).
 Anything Dennis must do: nothing new; the migration above is the one step before merge.
 
 ## 2026-12-03 · Claude Sonnet 5.5 · S15c wiring: sheet photo -> N candidates in the review queue
