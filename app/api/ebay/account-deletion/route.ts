@@ -29,11 +29,31 @@ export async function GET(req: Request) {
   return json({ challengeResponse: challengeResponse(code, token, endpointUrl(req)) });
 }
 
+/** A failed erase is a legal duty left undone: beyond the log, ping DELETION_ALERT_WEBHOOK (Slack/ntfy style, text body) if set. */
+async function alertFailure(target: { userId: string | null; username: string | null }, failed: string[]) {
+  const hook = process.env.DELETION_ALERT_WEBHOOK;
+  if (!hook) return;
+  try {
+    await fetch(hook, {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: `nflinventory: eBay account-deletion erase FAILED for ${target.username ?? target.userId ?? "unknown"}: ${failed.join("; ").slice(0, 300)}`,
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch (e) {
+    console.error("eBay account deletion: alert webhook failed", e instanceof Error ? e.message : e);
+  }
+}
+
 async function erase(target: { userId: string | null; username: string | null }) {
   const db = adminClient();
-  if (!db) return { erased: 0, failed: ["SUPABASE_SECRET_KEY or NEXT_PUBLIC_SUPABASE_URL is missing: nothing was erased"] };
-  const result = await eraseEbayData(db, target);
-  if (result.failed.length) console.error("eBay account deletion: erase failed", result.failed);
+  const result = db
+    ? await eraseEbayData(db, target)
+    : { erased: 0, failed: ["SUPABASE_SECRET_KEY or NEXT_PUBLIC_SUPABASE_URL is missing: nothing was erased"] };
+  if (result.failed.length) {
+    console.error("eBay account deletion: erase failed", result.failed);
+    await alertFailure(target, result.failed);
+  }
   return result;
 }
 

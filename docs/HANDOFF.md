@@ -2,6 +2,24 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-12-14 11:00 · Claude Sonnet 5.5 · C014 review-rejection follow-up
+Status: In progress. The C014 batch is NOT complete: no PR merged, no issue closed or API-verified, migration 0013 NOT applied.
+Branch / PR: ovn/open-issues (no PR).
+What changed:
+- #44 OAuth: `lib/ebayAuth.ts` derives per-purpose keys with HKDF ("token" at rest, "state" in the OAuth round trip). `decrypt` still falls back to the old SHA-256 key for stored refresh tokens, so live rows keep working. The state blob no longer opens as a token blob and vice versa.
+- #44 account deletion: a failed erase (including a missing SUPABASE_SECRET_KEY) now also POSTs a text alert to `DELETION_ALERT_WEBHOOK` when that env var is set. The route still answers 503 so eBay retries.
+- Tests: key-purpose separation and legacy-token decrypt (ebayDraft.test.ts); a signed deletion notice whose erase fails answers 503 and fires the webhook (routes.test.ts, real ECDSA key).
+Evidence: `npm test` 172 pass, 0 fail; `node node_modules/typescript/bin/tsc --noEmit` clean.
+Still open, and why:
+- Migration 0013: the Supabase connector was denied in this session, so I could not apply or verify it. AGENTS.md allows an agent to apply it (it only changes column defaults, so it is additive). Apply it with the Supabase MCP or SQL editor, then check: `select table_name, column_default from information_schema.columns where table_schema='public' and column_name='user_id'`.
+- GitHub: there is no `gh` and no token here, so I can't open or merge a PR, close issues, or verify them through the API. The claim's falsifier (named issues closed, fixes merged, verified by API) is therefore not met.
+- #38: the harness-side caller (reads the football MCP `checklist` tool, calls `fill_checklist` with Dennis's token) and the app's refresh button are not built. The football output shape and the token are only on the harness.
+- #42: the reference workflow needs Dennis's cowork scan-6 summary text.
+- #46 not done: concurrent createDraft, ebayFetch timeout firing, scan save/duplicate path, subprocess test with EXIF/blank fixtures.
+- #44 not done: moving the Supabase JWT out of the OAuth state into a server-side nonce row. Today the state is AES-GCM encrypted (eBay logs see ciphertext) and bound to the browser by the nonce cookie. A nonce table is a schema change and needs Dennis's decision.
+- #48 scoped out explicitly: #10 (lives in the harness MCP, outside this repo), #17 (composite FKs only matter once sign-ups open; they are off), #18 (PKCE changes a browser auth flow I cannot test here). #2, #11 (file only), #22, #23, #24, #25 are done as in the 09:30 entry.
+Anything Dennis must do: apply 0013; give a session a GitHub token (or run the merge and issue closes yourself); paste the #42 text; decide #38's caller and the OAuth nonce table.
+
 ## 2026-12-14 09:30 · Claude Sonnet 5.5 · C014/C015 open-issue batch + housekeeping (review round 2)
 Status: In progress. Code, tests and clean-checkout build are green; NOT merged and NO issue closed, because this sandbox has no `gh` and no GitHub token (the REST API answers unauthenticated reads only).
 Branch / PR: ovn/open-issues (pushed, no PR). It merges cleanly into main. The sibling branches (scan-reliability, featA, featB) conflict with it in docs/HANDOFF.md and a few lines of scanHandler.ts / lib/types.ts / lib/ebayDraft.ts: whoever merges second resolves those.

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildAspects, buildInventoryItem, buildOffer, conditionFor, createDraft, DraftError, ebayFetch, skuFor } from "./ebayDraft.ts";
+import { createCipheriv, createHash, randomBytes } from "node:crypto";
 import { decrypt, encrypt, makeState, readState, safeReturnPath } from "./ebayAuth.ts";
 import { challengeResponse, eraseEbayData } from "./ebayDeletion.ts";
 import { ebayTitle } from "./format.ts";
@@ -227,6 +228,18 @@ test("token encryption round-trips and rejects the wrong key", () => {
   assert.ok(!blob.includes("refresh-token"));
   assert.equal(decrypt(blob, SECRET), "refresh-token");
   assert.throws(() => decrypt(blob, "other-key"));
+});
+
+test("per-purpose keys: a token blob does not open as state, and pre-HKDF token rows still decrypt", () => {
+  const blob = encrypt("refresh-token", SECRET);
+  assert.throws(() => decrypt(blob, SECRET, "state"));
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", createHash("sha256").update(SECRET).digest(), iv);
+  const data = Buffer.concat([c.update("old-token", "utf8"), c.final()]);
+  const legacy = [iv, c.getAuthTag(), data].map((b) => b.toString("base64url")).join(".");
+  assert.equal(decrypt(legacy, SECRET), "old-token");
+  assert.throws(() => decrypt(legacy, SECRET, "state"));
+  assert.equal(readState(encrypt(JSON.stringify({ at: "j", ret: "/", exp: 9e12 }), SECRET), SECRET, 1), null);
 });
 
 test("oauth state: round-trip, expiry, tamper, open-redirect guard", () => {

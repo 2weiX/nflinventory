@@ -1,7 +1,7 @@
 // eBay OAuth (user-token flow) helpers for S11. Server-only: never import from client code.
 // Refresh tokens are stored AES-256-GCM encrypted; the key comes from EBAY_TOKEN_ENCRYPTION_KEY.
 
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from "node:crypto";
 
 export type EbayEnv = Record<string, string | undefined>;
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
@@ -32,22 +32,36 @@ export function authorizeUrl(c: EbayConfig, state: string): string {
 
 // --- encryption -------------------------------------------------------------------------------
 
-const keyFrom = (secret: string) => createHash("sha256").update(secret).digest();
+/** Pre-HKDF key (plain SHA-256 of the secret): only used to read rows stored before per-purpose keys. */
+const legacyKey = (secret: string) => createHash("sha256").update(secret).digest();
+/** One key per purpose ("token" at rest, "state" in the OAuth round trip), so a blob from one cannot open the other. */
+const keyFor = (secret: string, purpose: string) =>
+  Buffer.from(hkdfSync("sha256", secret, "nflinventory-ebay-v1", purpose, 32));
+
+export type KeyPurpose = "token" | "state";
 
 /** AES-256-GCM, output `base64url(iv).base64url(tag).base64url(ciphertext)`. */
-export function encrypt(plain: string, secret: string): string {
+export function encrypt(plain: string, secret: string, purpose: KeyPurpose = "token"): string {
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", keyFrom(secret), iv);
+  const cipher = createCipheriv("aes-256-gcm", keyFor(secret, purpose), iv);
   const data = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
   return [iv, cipher.getAuthTag(), data].map((b) => b.toString("base64url")).join(".");
 }
 
-export function decrypt(blob: string, secret: string): string {
+export function decrypt(blob: string, secret: string, purpose: KeyPurpose = "token"): string {
   const [iv, tag, data] = blob.split(".").map((p) => Buffer.from(p, "base64url"));
   if (!iv || !tag || !data) throw new Error("malformed ciphertext");
-  const d = createDecipheriv("aes-256-gcm", keyFrom(secret), iv);
-  d.setAuthTag(tag);
-  return Buffer.concat([d.update(data), d.final()]).toString("utf8");
+  const open = (key: Buffer) => {
+    const d = createDecipheriv("aes-256-gcm", key, iv);
+    d.setAuthTag(tag);
+    return Buffer.concat([d.update(data), d.final()]).toString("utf8");
+  };
+  try {
+    return open(keyFor(secret, purpose));
+  } catch (e) {
+    if (purpose !== "token") throw e; // only stored refresh tokens predate HKDF
+    return open(legacyKey(secret));
+  }
 }
 
 // --- state: carries the user's Supabase access token through the eBay round trip ------------------
@@ -61,12 +75,12 @@ export const newNonce = () => randomBytes(16).toString("base64url");
 
 export function makeState(accessToken: string, ret: string, secret: string, now = Date.now(), nonce?: string): string {
   const s: OAuthState = { at: accessToken, ret: safeReturnPath(ret), exp: now + 15 * 60_000, nonce };
-  return encrypt(JSON.stringify(s), secret);
+  return encrypt(JSON.stringify(s), secret, "state");
 }
 
 export function readState(state: string, secret: string, now = Date.now()): OAuthState | null {
   try {
-    const s = JSON.parse(decrypt(state, secret)) as OAuthState;
+    const s = JSON.parse(decrypt(state, secret, "state")) as OAuthState;
     return s.exp > now && typeof s.at === "string" ? { ...s, ret: safeReturnPath(s.ret) } : null;
   } catch {
     return null;

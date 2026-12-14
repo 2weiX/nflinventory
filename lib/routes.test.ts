@@ -296,3 +296,30 @@ test("comps route: a comps row fetched under a minute ago is returned as cached 
     assert.ok(!seen.some((s) => s.includes("cc.test")), "the MCP was not called");
   } finally { delete process.env.CC_MCP_URL; }
 });
+
+test("account-deletion POST: a signed notice whose erase fails answers 503 and pings the alert webhook", async () => {
+  const { createSign, generateKeyPairSync } = await import("node:crypto");
+  const { POST } = await import("../app/api/ebay/account-deletion/route.ts");
+  const body = JSON.stringify({ notification: { data: { userId: "ebay-u", username: "seller" } } });
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const signature = createSign("sha1").update(body).sign(privateKey, "base64");
+  const header = Buffer.from(JSON.stringify({ alg: "ecdsa", kid: "kid-route-alert", signature, digest: "SHA1" })).toString("base64");
+  const pem = publicKey.export({ type: "spki", format: "pem" }) as string;
+  const alerts: string[] = [];
+  handlers.push(
+    (u) => (u.pathname.endsWith("/oauth2/token") ? j({ access_token: "app" }) : undefined),
+    (u) => (u.pathname.includes("/public_key/kid-route-alert") ? j({ key: pem, digest: "SHA1" }) : undefined),
+    (u, init) => (u.origin === "https://alert.test" ? (alerts.push(String(init?.body)), new Response("ok")) : undefined),
+  );
+  const saved = { ...process.env };
+  Object.assign(process.env, { EBAY_CLIENT_ID: "id", EBAY_CLIENT_SECRET: "sec", EBAY_RUNAME: "ru", DELETION_ALERT_WEBHOOK: "https://alert.test/hook" });
+  delete process.env.SUPABASE_SECRET_KEY; // no admin client: the erase cannot run
+  try {
+    const r = await POST(post("https://app.test/api/ebay/account-deletion", body, { "x-ebay-signature": header }));
+    assert.equal(r.status, 503);
+    assert.equal(alerts.length, 1);
+    assert.match(alerts[0], /erase FAILED for seller/);
+  } finally {
+    process.env = saved;
+  }
+});
