@@ -2,6 +2,13 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-12-14 · Hermes GLM-flash · price pulls are market data for every user (0.5.10)
+Status: Done (prod READY f65b9e3)
+- OWNER RULING (chat): card prices can be exposed to ANY user of the app, just like to the coworker and the telegram bot. The 0.5.9 button rode the harness's single-user DB session (NFL_MCP_USER_ID) and answered "card not found" for every other account - that is retired for the PRICE path.
+- NEW SHAPE: /api/cards/[id]/price reads the asking prices on the application credential (cc-mcp ebay_search, user-independent, like the research page) and writes comp/estimate/value-history through the signed-in user's own RLS. Works for every account's cards. Harness comps_refresh stays for the cowork/bulk path with its C010 bulk no-overwrite rule; its single-card overwrite arg remains (harness commit).
+- Note: comps are USD asks stored raw (converted nowhere) - the euro ruling's application to comps is an OPEN owner question, restated in the route's reply note.
+Anything Dennis must do: nothing.
+
 ## 2026-12-14 · Hermes GLM-flash · pricing on the card page (0.5.9) + comps env gap closed
 Status: Done (prod READY 3a2bd4a; harness service restarted; live-tested on one card)
 - OWNER REPORT: research page said "eBay search is not reachable" (CC_MCP_URL/CC_MCP_TOKEN were missing from the Vercel env - funnel verified working from outside, then both vars added via the CLI and the deploy picked them up). Owner request: pricing on the MAIN card page, "click a button, update price".
