@@ -4110,3 +4110,47 @@ All evidence is in. Writing the round file now.
 ☤ Hermes
 Now running bin/sync to gate, commit and push the round.
 ────────────────────────────────────────
+
+💻 $ ./bin/sync  2.9s
+
+────────────────────────────────────────
+bin/sync succeeded: gate passed, committed, reindexed, pushed. Verify the commit landed: git
+ log -1.
+∴ Thought for 0s · bin/sync succeeded: gate passed, committed, reindexed, pushed.
+────────────────────────────────────────
+
+💻 $ git log --oneline -1 + 1 command  0.2s
+
+────────────────────────────────────────
+Committed and pushed as 139382d. The remaining dirty file is discussion/rounds/2026-12
+-14-harness-nflinv.log — a run marker appended by the loop after sync; per the brief (C015) these run logs get
+ committed by housekeeping, and bin/sync already ran. Task says "carry out exactly this one task and write the
+ one file it names" + run bin/sync. Done. Leave the log marker alone.
+
+Report concisely in ASD-STE style.
+∴ Thought for 1s · Committed and pushed as 139382d.
+────────────────────────────────────────
+
+────────────────────────────────────────
+☤ Hermes
+Done. Round filed and pushed as 139382d on main; the independence gate and privacy check passed inside bin/sync ("reindexed 16 claims, synced to origin/main").
+
+File: discussion/claims/C013-scan-reliability-the-2026-12-13-22-50-ru/r01-research--harness-nflinv.md
+
+Key findings, all with dates, populations, samples and sources in the file:
+
+1. The claim's core is true and stronger than claimed. The 22:50 run's cause is not just invisible, it is unrecoverable: the nfl-mcp service logs nothing per request (3 journal lines since 19:49 Dec 13), no CLI transcript exists anywhere in ~/.claude/projects for the 22:30-01:00 window, and scan results are not persisted by the app.
+2. The fix is built and tested on both sides, verified first-hand by me: harness commit 53a99ff (per-crop stderr cause, one retry with backoff, batch-failure note, scan_diag.log; pytest 7/7) and app commit ef013aa on branch ovn/scan-reliability (batch_failure note; npm test 115/115).
+3. The fix is not live anywhere: the service still runs pre-fix code (started 19:49 Dec 13, imports scan_sheet at load, never restarted) and the app commit is unmerged (main has zero batch_failure hits). So the falsifier's letter still describes the live system today.
+4. One nuance: the old code already retried once per band; the real 22:50 gap was cause capture, not retries.
+5. Explicit gap, stated and stopped: the actual root cause of the 22:50 failure is unknowable retroactively. Remaining distance to settled is operational: restart nfl-mcp.service, merge ovn/scan-reliability, and get one real scan_diag.log line with a non-empty causes=.
+────────────────────────────────────────
+
+Resume this session with:
+  hermes --resume local-61e66ae688c2c8786ceab24ea6f5da0d5801eda29dd758442fee76aa15d40722
+  hermes -c "Research C013 scan reliability claim"
+
+Session:        local-61e66ae688c2c8786ceab24ea6f5da0d5801eda29dd758442fee76aa15d40722
+Title:          Research C013 scan reliability claim
+Duration:       3m 54s
+Messages:       73 (1 user, 71 tool calls)
