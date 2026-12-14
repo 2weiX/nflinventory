@@ -14,6 +14,8 @@ export async function GET(req: Request) {
     connected: Boolean(row),
     ebay_username: row?.ebay_username ?? null,
     ebay_user_id: row?.ebay_user_id ?? null,
-    connected_at: row?.refresh_expires_at ?? null,
+    connected_at: row?.refresh_expires_at ?? null, // legacy name: this is the expiry, not the connect time
+    refresh_expires_at: row?.refresh_expires_at ?? null,
+    expires_in_days: row?.refresh_expires_at ? Math.floor((Date.parse(row.refresh_expires_at as string) - Date.now()) / 86_400_000) : null,
   });
 }

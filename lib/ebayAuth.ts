@@ -96,8 +96,18 @@ export function safeReturnPath(p: string | null | undefined): string {
 
 export type TokenResult = { accessToken: string; refreshToken?: string; refreshExpiresIn?: number };
 
+/** `permanent` = eBay refused the grant itself (invalid_grant & co): reconnecting is the only fix. Anything else may pass. */
+export class TokenError extends Error {
+  permanent: boolean;
+  constructor(message: string, permanent: boolean) {
+    super(message);
+    this.permanent = permanent;
+  }
+}
+
 async function tokenRequest(c: EbayConfig, body: Record<string, string>, f: FetchLike): Promise<TokenResult> {
   const res = await f(`${apiBase(c)}/identity/v1/oauth2/token`, {
+    signal: AbortSignal.timeout(20_000),
     method: "POST",
     headers: {
       "content-type": "application/x-www-form-urlencoded",
@@ -107,7 +117,8 @@ async function tokenRequest(c: EbayConfig, body: Record<string, string>, f: Fetc
   });
   const j = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok || typeof j.access_token !== "string") {
-    throw new Error(`eBay sign-in failed: ${String(j.error_description ?? j.error ?? res.status)}`);
+    const permanent = res.status >= 400 && res.status < 500 && res.status !== 429 && /invalid_grant|invalid_scope|unauthorized_client/.test(String(j.error));
+    throw new TokenError(`eBay sign-in failed: ${String(j.error_description ?? j.error ?? res.status)}`, permanent);
   }
   return {
     accessToken: j.access_token,

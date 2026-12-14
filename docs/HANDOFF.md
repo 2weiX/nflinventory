@@ -2,6 +2,19 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-12-14 14:00 · Claude Sonnet 5.5 · C014 review-rejection follow-up 2
+Status: In progress. Still NOT done: migration 0013 not applied, no PR merged, no issue closed.
+Branch / PR: ovn/open-issues (no PR).
+What changed:
+- #44: refresh failures are split: `TokenError.permanent` (invalid_grant/invalid_scope/unauthorized_client on a 4xx) says "reconnect"; a timeout or eBay 5xx now says "temporarily unavailable" (503) and no longer sends the user through consent. The token call has a 20 s timeout. `/api/ebay/status` returns `expires_in_days`; the eBay page warns under 30 days and no longer mislabels the expiry as "since". Marketplace/currency/category v1 limits documented in ebayDraft.ts.
+- #46: concurrent `createDraft` for one card is single-flighted (test: one POST, one row); a fired ebayFetch timeout is tested; refresh-failure wording tests; Python subprocess fixtures (blank sheet, EXIF-rotated, missing file). Fixed a real failure: the corpus CLI test only worked from tools/cropsheet (relative script path).
+Evidence: `npm test` 175 pass/0 fail; `tsc --noEmit` clean; `npm run test:db` rls.sql PASSED + 240 parity; `python -m unittest test_split` (venv) 13 OK, and discover from the repo root OK.
+Not done and why:
+- Migration 0013: the Supabase connector refused permission again (list_migrations denied), so it is neither applied nor verified. I did not look for another route to the database.
+- GitHub: no `gh` and no token in this session; unauthenticated API is read-only. No PR, merge or issue close, so the claim's falsifier is not met.
+- #38 caller + refresh button: the football MCP output shape and Dennis's token exist only on the harness. #42 needs Dennis's cowork scan-6 summary. #44 server-side OAuth nonce row: a flow redesign I can't test without eBay. #46 scan save/duplicate path still untested.
+Anything Dennis must do: grant the Supabase connector (or apply 0013 yourself) and verify with `select table_name, column_default from information_schema.columns where table_schema='public' and column_name='user_id'`; open/merge the PR and close #37 #40 #44 #45 with a token; paste the #42 text; decide #38's caller and the OAuth nonce table.
+
 ## 2026-12-14 11:00 · Claude Sonnet 5.5 · C014 review-rejection follow-up
 Status: In progress. The C014 batch is NOT complete: no PR merged, no issue closed or API-verified, migration 0013 NOT applied.
 Branch / PR: ovn/open-issues (no PR).

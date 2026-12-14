@@ -5,7 +5,7 @@ import { supabase } from "@/lib/supabase";
 
 const authHeader = async () => ({ authorization: `Bearer ${(await supabase.auth.getSession()).data.session?.access_token ?? ""}` });
 
-type Conn = { connected: boolean; ebay_username?: string; ebay_user_id?: string; connected_at?: string };
+type Conn = { connected: boolean; ebay_username?: string; ebay_user_id?: string; connected_at?: string; expires_in_days?: number | null };
 
 export default function EbayPage() {
   const [conn, setConn] = useState<Conn | null>(null);
@@ -57,8 +57,15 @@ export default function EbayPage() {
           <>
             <p className="text-sm text-emerald-700">
               Connected as <span className="font-semibold">{conn.ebay_username ?? conn.ebay_user_id}</span>
-              {conn.connected_at ? ` · since ${new Date(conn.connected_at).toLocaleDateString()}` : ""}
+              {conn.connected_at ? ` · grant valid until ${new Date(conn.connected_at).toLocaleDateString()}` : ""}
             </p>
+            {conn.expires_in_days != null && conn.expires_in_days < 30 && (
+              <p className="text-sm text-amber-700">
+                {conn.expires_in_days < 0
+                  ? "The eBay grant has expired. Reconnect now."
+                  : `The eBay grant expires in ${conn.expires_in_days} day(s). Reconnect before then.`}
+              </p>
+            )}
             <button className="btn" disabled={f} onClick={connect}>
               Reconnect (new consent)
             </button>

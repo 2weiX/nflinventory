@@ -303,3 +303,48 @@ test("erase: a failed delete is reported, the other still runs", async () => {
   assert.equal(r.erased, 0);
   assert.deepEqual(deletes, ["listings", "ebay_tokens"]);
 });
+
+test("concurrent createDraft for one card makes one offer and one listings row", async () => {
+  const { db, inserts } = fakeDb({ card, token: true, existing: null });
+  const calls: { url: string; method: string }[] = [];
+  const base = mockEbay(calls);
+  const slow = async (url: string, init?: RequestInit) => (await new Promise((r) => setTimeout(r, 5)), base(url, init));
+  const [a, b] = await Promise.all([
+    createDraft(card.id, "u1", { db, env, fetch: slow }),
+    createDraft(card.id, "u1", { db, env, fetch: slow }),
+  ]);
+  assert.equal(a.offerId, b.offerId);
+  assert.equal(inserts.length, 1);
+  assert.equal(calls.filter((c) => c.method === "POST" && c.url.endsWith("/offer")).length, 1);
+  // the guard is released afterwards: a later call runs again
+  await createDraft(card.id, "u1", { db, env, fetch: slow });
+  assert.equal(inserts.length, 2);
+});
+
+test("ebayFetch: a hung eBay call is aborted by its timeout signal", async () => {
+  const f = (_u: string, init?: RequestInit) =>
+    new Promise<Response>((_res, rej) => {
+      const fail = () => rej(new DOMException("timed out", "TimeoutError"));
+      if (init?.signal?.aborted) fail();
+      else init?.signal?.addEventListener("abort", fail);
+    });
+  const realTimeout = AbortSignal.timeout;
+  AbortSignal.timeout = () => AbortSignal.abort(new DOMException("timed out", "TimeoutError")); // fire at once instead of waiting 20 s
+  try {
+    await assert.rejects(ebayFetch("https://x", {}, f as never, async () => {}), /timed out/);
+  } finally {
+    AbortSignal.timeout = realTimeout;
+  }
+});
+
+test("refresh: a refused grant says reconnect; a transient eBay failure does not", async () => {
+  const mk = (status: number, body: string) => async (url: string) =>
+    url.includes("/oauth2/token") ? new Response(body, { status }) : new Response("{}", { status: 404 });
+  const run = (f: (u: string) => Promise<Response>) => {
+    const { db } = fakeDb({ card, token: true, existing: null });
+    return createDraft(card.id, "u1", { db, env, fetch: f as never, sleep: async () => {} });
+  };
+  await assert.rejects(run(mk(400, '{"error":"invalid_grant"}')), (e: unknown) => e instanceof DraftError && e.code === "not_connected" && /expired/.test(e.message));
+  await assert.rejects(run(mk(503, "{}")), (e: unknown) => e instanceof DraftError && e.code === "ebay_error" && /temporarily/.test(e.message));
+  await assert.rejects(run(async () => { throw new Error("socket hang up"); }), (e: unknown) => e instanceof DraftError && e.code === "ebay_error");
+});

@@ -147,13 +147,64 @@ class CorpusTests(unittest.TestCase):
             out = os.path.join(td, "crops")
             import subprocess
             venv_py = sys.executable  # the interpreter running this test (the service venv)
-            r = subprocess.run([venv_py, "split_sheet.py", path, "-o", out, "--rows", "3",
+            r = subprocess.run([venv_py, os.path.join(os.path.dirname(os.path.abspath(__file__)), "split_sheet.py"), path, "-o", out, "--rows", "3",
                                 "--cols", "2", "--refine"],
                                capture_output=True, text=True, timeout=180)
             recs = json.loads(r.stdout)
             self.assertEqual(len(recs), 6)
             self.assertTrue(any(rec["size_ok"] for rec in recs))
             self.assertEqual(len(glob.glob(os.path.join(out, "card_*.jpg"))), 6)
+
+
+class SubprocessFixtureTests(unittest.TestCase):
+    """The real CLI on synthetic fixtures the corpus does not cover (#46)."""
+
+    def run_cli(self, img_path, out, *extra):
+        import subprocess
+        here = os.path.dirname(os.path.abspath(__file__))
+        return subprocess.run([sys.executable, os.path.join(here, "split_sheet.py"), img_path, "-o", out,
+                               "--rows", "3", "--cols", "2", "--refine", *extra],
+                              capture_output=True, text=True, timeout=180)
+
+    def test_blank_sheet_yields_no_usable_card(self):
+        import tempfile
+        import cv2
+        with tempfile.TemporaryDirectory() as td:
+            p = os.path.join(td, "blank.jpg")
+            cv2.imwrite(p, np.full((600, 800, 3), 255, np.uint8))
+            r = self.run_cli(p, os.path.join(td, "o"))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            recs = json.loads(r.stdout)
+            self.assertEqual(len(recs), 6)
+            self.assertFalse(any(rec["size_ok"] or rec["refined"] for rec in recs))
+
+    def test_exif_rotated_sheet_is_read_upright(self):
+        import tempfile
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow not installed")
+        with tempfile.TemporaryDirectory() as td:
+            p = os.path.join(td, "rot.jpg")
+            im = Image.fromarray(np.full((400, 600, 3), 255, np.uint8))  # landscape pixels
+            exif = Image.Exif()
+            exif[0x0112] = 6  # displayed rotated 90 degrees: the upright image is portrait
+            im.save(p, exif=exif)
+            r = self.run_cli(p, os.path.join(td, "o"))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            recs = json.loads(r.stdout)
+            self.assertEqual(len(recs), 6)
+            xmax = max(rec["bbox"][0] + rec["bbox"][2] for rec in recs)
+            ymax = max(rec["bbox"][1] + rec["bbox"][3] for rec in recs)
+            self.assertLessEqual(xmax, 400, "boxes follow the EXIF-rotated (portrait) frame")
+            self.assertGreater(ymax, 400)
+
+    def test_missing_file_fails_cleanly(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            r = self.run_cli(os.path.join(td, "nope.jpg"), os.path.join(td, "o"))
+            self.assertNotEqual(r.returncode, 0)
+            self.assertNotIn("Traceback", r.stdout)
 
 
 if __name__ == "__main__":

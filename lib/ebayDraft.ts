@@ -4,10 +4,11 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ebayTitle } from "./format.ts";
-import { apiBase, decrypt, ebayConfig, refreshAccessToken, type EbayEnv, type FetchLike } from "./ebayAuth.ts";
+import { apiBase, decrypt, ebayConfig, refreshAccessToken, TokenError, type EbayEnv, type FetchLike } from "./ebayAuth.ts";
 import type { CardDraft } from "./importer.ts";
 
 export const CATEGORY_ID = "261328"; // Sports Trading Card Singles
+// v1 is deliberately US-only: marketplace, currency (USD, see buildOffer) and category are fixed, not per-card settings.
 export const MARKETPLACE = "EBAY_US";
 export const DRAFTS_URL = "https://www.ebay.com/sh/lst/drafts";
 
@@ -196,7 +197,20 @@ export type DraftResult = { offerId: string; listingId: string | null; sku: stri
 
 type Deps = { db: SupabaseClient; env: EbayEnv; fetch?: FetchLike; sleep?: Sleep };
 
-export async function createDraft(cardId: string, userId: string, deps: Deps): Promise<DraftResult> {
+const inflight = new Map<string, Promise<DraftResult>>();
+
+/** One draft at a time per card: a double click (or a retry racing the first call) shares the first call's result
+ *  instead of probing, creating and saving twice. Within one server instance; eBay itself refuses a second offer per SKU. */
+export function createDraft(cardId: string, userId: string, deps: Deps): Promise<DraftResult> {
+  const key = `${userId}:${cardId}`;
+  const running = inflight.get(key);
+  if (running) return running;
+  const p = createDraftOnce(cardId, userId, deps).finally(() => inflight.delete(key));
+  inflight.set(key, p);
+  return p;
+}
+
+async function createDraftOnce(cardId: string, userId: string, deps: Deps): Promise<DraftResult> {
   const f = deps.fetch ?? fetch;
   const cfg = ebayConfig(deps.env);
   const secret = deps.env.EBAY_TOKEN_ENCRYPTION_KEY;
@@ -219,8 +233,10 @@ export async function createDraft(cardId: string, userId: string, deps: Deps): P
     if (accessToken) return accessToken;
     try {
       accessToken = (await refreshAccessToken(cfg, decrypt(tok.refresh_token_enc as string, secret), f)).accessToken;
-    } catch {
-      throw new DraftError("not_connected", "Your eBay connection expired. Connect your eBay account again.");
+    } catch (e) {
+      // Only a refused grant means "reconnect"; a timeout or eBay 5xx should not send the user through consent.
+      if (e instanceof TokenError && e.permanent) throw new DraftError("not_connected", "Your eBay connection expired. Connect your eBay account again.");
+      throw new DraftError("ebay_error", "eBay sign-in is temporarily unavailable. Try again in a minute.", 503);
     }
     return accessToken;
   };
