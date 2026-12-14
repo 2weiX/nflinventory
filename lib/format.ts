@@ -3,12 +3,33 @@ export const money = (cents: number | null | undefined) =>
     ? "—"
     : (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
 
+/** Strict dollars-to-cents parser for the UI edge. Accepts "12", "12.5", "12.50", ".5", "$12.50" and a
+ * single European decimal group "12,50" (comma + exactly 2 digits, no dot). Everything else is null:
+ * a blank string, a negative, more than 2 decimals, any comma next to a dot ("1,250.00"), thousands
+ * commas ("1,250"), letters. A null here is a refusal, never "no price" - see moneyField. */
 export const toCents = (v: string): number | null => {
-  const s = v.replace(/[^0-9.-]/g, "");
+  let s = v.trim();
+  if (s.startsWith("$")) s = s.slice(1).trim();
   if (!s) return null;
-  const n = Number(s);
-  return Number.isFinite(n) ? Math.round(n * 100) : null;
+  if (s.includes(",")) {
+    if (s.includes(".") || !/^\d+,\d{2}$/.test(s)) return null;
+    s = s.replace(",", ".");
+  }
+  if (!/^(\d+(\.\d{1,2})?|\.\d{1,2})$/.test(s)) return null;
+  const [whole, frac = ""] = s.split(".");
+  const cents = Number(whole || "0") * 100 + Number(frac.padEnd(2, "0"));
+  return Number.isSafeInteger(cents) ? cents : null;
 };
+
+/** An optional money field: blank is "no value" (cents null), anything toCents rejects is `bad`, and the
+ * caller must refuse the save with MONEY_HINT instead of storing it. */
+export const moneyField = (v: string): { cents: number | null; bad: boolean } => {
+  if (v.trim() === "") return { cents: null, bad: false };
+  const cents = toCents(v);
+  return { cents, bad: cents === null };
+};
+
+export const MONEY_HINT = "Enter a price like 12.50";
 
 export const centsToInput = (c: number | null | undefined) => (c === null || c === undefined ? "" : (c / 100).toFixed(2));
 

@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { handleScan, handleSheet, harnessScanFromEnv, type HarnessScan, type ScanDeps, type ScanReply, type SheetScanResult } from "./scanHandler.ts";
+import { handleScan, handleSheet, harnessPairFromEnv, harnessReadPairFromEnv, harnessScanFromEnv, type HarnessScan, type ScanDeps, type ScanReply, type SheetScanResult } from "./scanHandler.ts";
 type Deps = ScanDeps;
 describe("S15d: the harness fallback", () => {
   const baseBody = {
@@ -198,44 +198,110 @@ describe("geometry replies ride through the seam (WP3/WP4)", () => {
   });
 });
 
-describe("the read_pair route leg (WP6)", () => {
-  const deps = (harnessReadPair?: ScanDeps["harnessReadPair"], env: Record<string, string | undefined> = {}): Deps => ({
+describe("the read_pair route leg (WP6) drives the shipped adapters", () => {
+  const harnessEnv = { HARNESS_SCAN_URL: "http://harness.invalid", NFL_MCP_TOKEN: "t" };
+  /** A fetch that answers with the harness's JSON-RPC envelope. */
+  const answer = (envelope: unknown) => (async () => new Response(JSON.stringify(envelope), { status: 200 })) as unknown as typeof fetch;
+  const toolResult = (inner: unknown) => ({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: JSON.stringify(inner) }] } });
+  const isErrorResult = (text: string) => ({ jsonrpc: "2.0", id: 1, result: { isError: true, content: [{ type: "text", text }] } });
+  const route = (fetchImpl: typeof fetch, extra: Record<string, unknown> = {}): Deps => ({
     getUser: async () => "user-1",
-    harnessReadPair,
-    env,
+    env: harnessEnv,
+    fetch: fetchImpl,
+    ...extra,
   } as Deps);
-  const body = (front = "f", back = "b") => ({ read_pair: { front_b64: front, back_b64: back } });
+  const readBody = async () => ({ read_pair: { front_b64: "f", back_b64: "b" } });
+  const pairBody = async () => ({ pair: { sheet_a: {}, sheet_b: {} } });
 
   it("a failed back read reaches the client VERBATIM and never as 'unavailable'", async () => {
-    // the owner's message 'the model did not return a readable answer for that
-    // card' rides the read_pair reply (candidate: null + the harness error).
-    // It must survive verbatim - and it must NOT carry the unavailable flag:
-    // that flag licenses the client's one-card fallback, which would scan a
-    // six-card sheet through the single-card prompt into one hallucinated row.
-    const rp = async () => ({ candidate: null, error: "the model did not return a readable answer for that card", front_read: null });
-    const { status, json } = await handleScan(`Bearer t`, async () => body(), deps(rp as never));
+    // the owner's message rides the read_pair reply (candidate: null + a STRING error).
+    // It must survive verbatim - and it must NOT carry the unavailable flag: that
+    // flag licenses the client's one-card fallback, which would scan a six-card
+    // sheet through the single-card prompt into one hallucinated row.
+    const msg = "the model did not return a readable answer for that card";
+    const { status, json } = await handleScan("Bearer t", readBody,
+      route(answer(toolResult({ candidate: null, error: msg, front_read: null }))));
     assert.equal(status, 200);
     const r = json as { candidate?: unknown; error: string; unavailable?: true };
-    assert.equal(r.error, "the model did not return a readable answer for that card");
+    assert.equal(r.error, msg);
     assert.equal(r.candidate, null);
-    assert.equal(r.unavailable, undefined, "a reader failure must not license the single-card fallback");
+    assert.equal(r.unavailable, undefined);
+  });
+
+  it("a JSON-RPC envelope error (string or object) surfaces the harness's own text, never 'read_pair failed'", async () => {
+    for (const error of ["token budget exhausted", { code: -32000, message: "token budget exhausted" }]) {
+      const { status, json } = await handleScan("Bearer t", readBody, route(answer({ jsonrpc: "2.0", id: 1, error })));
+      assert.equal(status, 502);
+      const text = (json as { error: string }).error;
+      assert.match(text, /token budget exhausted/);
+      assert.doesNotMatch(text, /read_pair failed/);
+    }
+  });
+
+  it("result.isError surfaces its prose verbatim instead of 'unreadable JSON'", async () => {
+    const { status, json } = await handleScan("Bearer t", readBody, route(answer(isErrorResult("the Claude CLI is not logged in"))));
+    assert.equal(status, 502);
+    assert.match((json as { error: string }).error, /the Claude CLI is not logged in/);
+    assert.doesNotMatch((json as { error: string }).error, /unreadable JSON/);
+  });
+
+  it("a string error on a reply with no candidate key keeps the harness's text", async () => {
+    const rp = harnessReadPairFromEnv(harnessEnv, answer(toolResult({ error: "front crop is blank" })));
+    await assert.rejects(rp("f", "b"), /front crop is blank/);
   });
 
   it("a transport failure names the cause as a plain 502", async () => {
-    const rp = async () => { throw new Error("harness answered 500"); };
-    const { status, json } = await handleScan(`Bearer t`, async () => body(), deps(rp as never));
+    const failing = (async () => { throw new Error("harness answered 500"); }) as unknown as typeof fetch;
+    const { status, json } = await handleScan("Bearer t", readBody, route(failing));
     assert.equal(status, 502);
     assert.match((json as { error: string }).error, /harness answered 500/);
   });
 
   it("not configured stays a 503 WITH the unavailable flag", async () => {
-    const { status, json } = await handleScan(`Bearer t`, async () => body(), deps(undefined, {}));
+    const { status, json } = await handleScan("Bearer t", readBody, { getUser: async () => "user-1", env: {} } as Deps);
     assert.equal(status, 503);
     assert.equal((json as { unavailable?: true }).unavailable, true);
   });
 
   it("missing crop images are a 400", async () => {
-    const { status } = await handleScan(`Bearer t`, async () => ({ read_pair: { front_b64: "f", back_b64: "" } }), deps(async () => ({}) as never));
+    const { status } = await handleScan("Bearer t", async () => ({ read_pair: { front_b64: "f", back_b64: "" } }), route(answer(toolResult({}))));
     assert.equal(status, 400);
+  });
+
+  it("pair_sheets: string error, envelope error and isError all keep the harness's text", async () => {
+    for (const [envelope, want] of [
+      [toolResult({ error: "sheets are not from one scan" }), /sheets are not from one scan/],
+      [{ jsonrpc: "2.0", id: 1, error: "pairing is down" }, /pairing is down/],
+      [{ jsonrpc: "2.0", id: 1, error: { message: "pairing is down" } }, /pairing is down/],
+      [isErrorResult("pairing is down"), /pairing is down/],
+    ] as const) {
+      const { status, json } = await handleScan("Bearer t", pairBody, route(answer(envelope)));
+      assert.equal(status, 502);
+      assert.match((json as { error: string }).error, want);
+      assert.doesNotMatch((json as { error: string }).error, /pair_sheets failed/);
+    }
+  });
+
+  it("pair_sheets: a good reply passes through", async () => {
+    const reply = { front: "a", pairs: [], unpaired_front: [], unpaired_back: [] };
+    const out = await harnessPairFromEnv(harnessEnv, answer(toolResult(reply)))({}, {});
+    assert.deepEqual(out, reply);
+  });
+});
+
+describe("the hint is capped at 300 characters (harness contract)", () => {
+  it("truncates a long hint before any scan path sees it", async () => {
+    const seen: string[] = [];
+    const scan = (async (input: { hint?: string }) => { seen.push(input.hint ?? ""); return { candidate: {}, provider: "cli", model: "m" }; }) as unknown as ScanDeps["scan"];
+    const long = "x".repeat(900);
+    // single-card path: scanCard is the real one here, so assert on the sheet path's harness call instead
+    const calls: (string | undefined)[] = [];
+    const harnessScan: HarnessScan = async (_i, _m, opts) => { calls.push(opts?.hint); return { sheet: true, skipped: 0, cards: [] }; };
+    const deps = { getUser: async () => "user-hint", env: {}, harnessScan, scan,
+      splitSheet: async () => ({ ok: false, reason: "unavailable", message: "no crop service" }) } as Deps;
+    const { status } = await handleScan("Bearer t", async () => ({ image_b64: Buffer.from("x").toString("base64"), media_type: "image/jpeg", sheet: true, hint: long }), deps);
+    assert.equal(status, 200);
+    assert.equal(calls[0]?.length, 300);
+    assert.equal(seen.length, 0);
   });
 });

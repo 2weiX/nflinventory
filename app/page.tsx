@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { centsToInput, download, money, toCents, toCsv, variantLabel } from "@/lib/format";
+import { centsToInput, download, MONEY_HINT, money, toCents, toCsv, variantLabel } from "@/lib/format";
 import { STATUS_LABEL, STATUS_STYLE, type Card, type Status } from "@/lib/types";
 
 type SortKey = "estimate" | "player" | "number" | "newest";
@@ -100,7 +100,7 @@ export default function InventoryPage() {
     const answer = window.prompt(`List ${picked.length} cards as ONE eBay lot. Lot price in dollars:`, suggested ? centsToInput(suggested) : "");
     if (answer === null) return;
     const cents = toCents(answer);
-    if (!cents || cents <= 0) return alert("Enter the lot price as a positive amount, for example 120.00.");
+    if (!cents || cents <= 0) return alert(`${MONEY_HINT}, for example 120.00 (a positive amount).`);
     setLotBusy(true);
     setLotMsg(null);
     try {

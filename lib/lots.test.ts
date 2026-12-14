@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DraftError, createDraft } from "./ebayDraft.ts";
+import { activeListingBlock, lotMemberBlock } from "./lotGuard.ts";
 import { encrypt } from "./ebayAuth.ts";
 import { buildLotInventoryItem, buildLotOffer, cancelLot, createLotDraft, markLotSold, publishLot } from "./lotDraft.ts";
 import {
@@ -369,4 +370,61 @@ test("lotMcp: tools are called by name with dollars, cents come back from dollar
   assert.equal(sent[1].name, "ebay_mark_lot_sold");
   await assert.rejects(callLotTool(env, "ebay_publish_lot", {}, mk({ error: "this lot is already sold" })), /already sold/);
   await assert.rejects(callLotTool({}, "x", {}), (e: unknown) => e instanceof DraftError && e.code === "not_configured");
+});
+
+// --- Fix 7: lot guards on the app side ---------------------------------------------------------------------------
+
+test("activeListingBlock / lotMemberBlock: plain-words refusals", () => {
+  assert.equal(activeListingBlock({ player_names: "A", card_number: "1" }, []), null);
+  assert.equal(activeListingBlock({ player_names: "A", card_number: "1" }, [{ status: "ended" }, { status: "sold" }]), null);
+  for (const status of ["draft", "active"]) assert.match(activeListingBlock({ player_names: "A", card_number: "1" }, [{ status }])!, /A #1 cannot go in a lot.*live eBay listing/);
+  assert.equal(lotMemberBlock(null, "draft"), null);
+  assert.equal(lotMemberBlock("L", "sold"), null);
+  assert.equal(lotMemberBlock("L", null), null);
+  for (const st of ["draft", "listed"]) assert.match(lotMemberBlock("L", st)!, /part of a live lot.*Mark the lot sold/);
+});
+
+test("createLotDraft: a card with an active individual eBay draft is refused, nothing written or sent", async () => {
+  const { db, tables } = memDb({ cards: seedCards(3), ebay_tokens: [tokenRow] });
+  const ids = tables.cards.map((c) => c.id as string);
+  tables.listings.push({ card_id: ids[1], status: "draft", channel: "ebay" });
+  const calls: Call[] = [];
+  await assert.rejects(createLotDraft(ids, 5000, "u1", { db, env, fetch: ebay(calls), newId }), (e: unknown) => e instanceof DraftError && e.code === "in_lot" && /Player 2 #102 cannot go in a lot.*live eBay listing/.test(e.message));
+  assert.equal(tables.lots.length, 0);
+  assert.ok(tables.cards.every((c) => !c.lot_id));
+  assert.equal(calls.filter((c) => !c.url.includes("/oauth2/")).length, 0);
+});
+
+test("createLotDraft: an ended or sold listing row does not block the lot", async () => {
+  const { db, tables } = memDb({ cards: seedCards(2), ebay_tokens: [tokenRow] });
+  const ids = tables.cards.map((c) => c.id as string);
+  tables.listings.push({ card_id: ids[0], status: "ended" }, { card_id: ids[1], status: "sold" });
+  const r = await createLotDraft(ids, 5000, "u1", { db, env, fetch: ebay([]), newId });
+  assert.equal(r.offerId, "OFFER-9");
+});
+
+test("markLotSold: a member that already has a sale row is skipped and reported, not sold twice", async () => {
+  const { db, tables } = await draftedLot(3, 9000);
+  tables.sales.push({ card_id: tables.cards[0].id, notes: null, price_cents: 1234 }); // sold on its own earlier
+  const r = await markLotSold(newId(), { db });
+  assert.deepEqual(r.skipped, [tables.cards[0].id]);
+  assert.match(r.note ?? "", /1 card\(s\) already had a sale/);
+  assert.equal(tables.sales.filter((x) => x.card_id === tables.cards[0].id).length, 1);
+  assert.equal(tables.sales.length, 3); // 1 pre-existing + 2 fresh
+  assert.equal(r.cards, 3);
+});
+
+// --- Fix 8: lotMcp validates the harness reply ---------------------------------------------------------------------------
+
+test("lotMcp: a reply missing lot_id / offer_id / total throws a plain DraftError, never 'undefined' or NaN", async () => {
+  const { draftLotViaMcp, markLotSoldViaMcp } = await import("./lotMcp.ts");
+  const reply = (payload: unknown): typeof fetch => (async () => new Response(JSON.stringify({ result: { content: [{ text: JSON.stringify(payload) }] } }), { status: 200 })) as unknown as typeof fetch;
+  const env = { HARNESS_SCAN_URL: "http://h/mcp", NFL_MCP_TOKEN: "t" };
+  const isDraftError = (e: unknown) => e instanceof DraftError && !/undefined|NaN/.test(e.message);
+  await assert.rejects(draftLotViaMcp(env, ["a", "b"], 100, reply({ offer_id: "O", sku: "s", title: "t" })), isDraftError);
+  await assert.rejects(draftLotViaMcp(env, ["a", "b"], 100, reply({ lot_id: "L", sku: "s", title: "t" })), isDraftError);
+  await assert.rejects(markLotSoldViaMcp(env, "L", undefined, reply({ cards: 3 })), isDraftError);
+  await assert.rejects(markLotSoldViaMcp(env, "L", undefined, reply({ total: "100.00" })), isDraftError);
+  const ok = await markLotSoldViaMcp(env, "L", undefined, reply({ cards: 3, total: 100, note: "1 card(s) skipped" }));
+  assert.deepEqual([ok.cards, ok.totalCents, ok.note], [3, 10000, "1 card(s) skipped"]);
 });

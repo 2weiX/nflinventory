@@ -4,10 +4,12 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { centsToInput, ebayTitle, money, toCents } from "@/lib/format";
+import { centsToInput, ebayTitle, MONEY_HINT, money, moneyField } from "@/lib/format";
 import { STATUS_LABEL, type Card, type Channel, type Sale, type Status } from "@/lib/types";
 import type { CardDraft } from "@/lib/importer";
 import ValueHistory from "@/components/ValueHistory";
+import { lotMemberBlock } from "@/lib/lotGuard";
+import { duplicateCardRow, saleRollbackMessage } from "@/lib/cardCopy";
 
 const EMPTY: CardDraft = {
   year: 2026, brand: "Topps", set_name: "", subset: null, card_number: "", player_names: "", team: null,
@@ -16,6 +18,14 @@ const EMPTY: CardDraft = {
   comp_cents: null, estimate_cents: null, list_price_cents: null, status: "in_stock", ebay_epid: null, ebay_catalog_title: null,
   ebay_reference_ids: null, price_source_url: null, notes: null,
 };
+
+/** The plain-words refusal when this card sits in a live lot (draft or listed), else null. */
+async function liveLotBlock(lotId: string | null | undefined): Promise<string | null> {
+  if (!lotId) return null;
+  const { data, error } = await supabase.from("lots").select("status").eq("id", lotId).maybeSingle();
+  if (error) return `Could not check the card's lot: ${error.message}`;
+  return lotMemberBlock(lotId, (data as { status: string } | null)?.status);
+}
 
 const nullIfBlank = (v: string) => (v.trim() === "" ? null : v);
 const intOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
@@ -29,6 +39,7 @@ export default function CardPage() {
   const [sales, setSales] = useState<Sale[]>([]);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [loadedStatus, setLoadedStatus] = useState<Status | null>(null); // the status as stored, to spot a status change on save
 
   useEffect(() => {
     if (isNew) return;
@@ -36,6 +47,7 @@ export default function CardPage() {
       if (error) return setMsg(error.message);
       const c = data as Card;
       setCard(c);
+      setLoadedStatus(c.status);
       setMoney({ cost: centsToInput(c.cost_cents), comp: centsToInput(c.comp_cents), estimate: centsToInput(c.estimate_cents), list: centsToInput(c.list_price_cents) });
     });
     supabase.from("sales").select("*").eq("card_id", id).order("sold_at").then(({ data }) => setSales((data as Sale[]) ?? []));
@@ -48,16 +60,23 @@ export default function CardPage() {
   async function save(andNew = false) {
     if (!card) return;
     if (!card.card_number.trim() || !card.player_names.trim()) return setMsg("Card number and player are required.");
+    const cost = moneyField(money_.cost), comp = moneyField(money_.comp), estimate = moneyField(money_.estimate), list = moneyField(money_.list);
+    if (cost.bad || comp.bad || estimate.bad || list.bad) return setMsg(MONEY_HINT);
+    if (!isNew && loadedStatus !== null && card.status !== loadedStatus) {
+      // a lot member that is in a live lot changes status through the lot, never on its own
+      const why = await liveLotBlock((card as Card).lot_id);
+      if (why) return setMsg(why);
+    }
     setSaving(true);
     setMsg(null);
     // lot membership is managed on the lots page only: never write a possibly stale lot_id back
     const { lot_id: _lot, ...rest } = card as Card;
     const row = {
       ...rest,
-      cost_cents: toCents(money_.cost),
-      comp_cents: toCents(money_.comp),
-      estimate_cents: toCents(money_.estimate),
-      list_price_cents: toCents(money_.list),
+      cost_cents: cost.cents,
+      comp_cents: comp.cents,
+      estimate_cents: estimate.cents,
+      list_price_cents: list.cents,
     };
     const res = isNew
       ? await supabase.from("cards").insert(row).select("id").single()
@@ -84,7 +103,8 @@ export default function CardPage() {
 
   async function duplicate() {
     if (!card) return;
-    const { data, error } = await supabase.from("cards").insert({ ...card, lot_id: null }).select("id").single();
+    // a copy is a NEW card: no inherited primary key, owner or timestamps, and never "sold" (it has no sale)
+    const { data, error } = await supabase.from("cards").insert(duplicateCardRow(card as Card)).select("id").single();
     if (error) return setMsg(error.message);
     router.push(`/cards/${data.id}`);
   }
@@ -202,7 +222,7 @@ export default function CardPage() {
           </>
         )}
 
-        {!isNew && <SalesBox cardId={id} cost={card.cost_cents} sales={sales} onChange={(s) => { setSales(s); if (s.length) set("status", "sold"); }} />}
+        {!isNew && <SalesBox cardId={id} lotId={(card as Card).lot_id ?? null} cost={card.cost_cents} sales={sales} onChange={(s) => { setSales(s); if (s.length) set("status", "sold"); }} />}
       </aside>
     </div>
   );
@@ -254,25 +274,30 @@ function EbayDraftButton({ cardId }: { cardId: string }) {
   );
 }
 
-function SalesBox({ cardId, cost, sales, onChange }: { cardId: string; cost: number | null; sales: Sale[]; onChange: (s: Sale[]) => void }) {
+function SalesBox({ cardId, lotId, cost, sales, onChange }: { cardId: string; lotId: string | null; cost: number | null; sales: Sale[]; onChange: (s: Sale[]) => void }) {
   const [form, setForm] = useState({ channel: "ebay" as Channel, price: "", fees: "", shipping: "", date: new Date().toISOString().slice(0, 10) });
   const [err, setErr] = useState<string | null>(null);
 
   async function add() {
-    const price = toCents(form.price);
-    if (price === null) return setErr("Enter the sale price.");
+    const priceF = moneyField(form.price), feesF = moneyField(form.fees), shipF = moneyField(form.shipping);
+    if (priceF.cents === null) return setErr(form.price.trim() === "" ? "Enter the sale price." : MONEY_HINT);
+    if (feesF.bad || shipF.bad) return setErr(MONEY_HINT);
+    const price = priceF.cents;
+    const lotWhy = await liveLotBlock(lotId);
+    if (lotWhy) return setErr(lotWhy);
     const { count, error: countErr } = await supabase.from("sales").select("id", { count: "exact", head: true }).eq("card_id", cardId);
     if (countErr) return setErr(countErr.message);
     if (count) return setErr("This card already has a sale recorded.");
     const { data, error } = await supabase.from("sales").insert({
       card_id: cardId, channel: form.channel, sold_at: form.date, price_cents: price,
-      fees_cents: toCents(form.fees) ?? 0, shipping_cents: toCents(form.shipping) ?? 0,
+      fees_cents: feesF.cents ?? 0, shipping_cents: shipF.cents ?? 0,
     }).select("*").single();
     if (error) return setErr(error.message);
     const { error: statusErr } = await supabase.from("cards").update({ status: "sold" }).eq("id", cardId);
     if (statusErr) {
-      await supabase.from("sales").delete().eq("id", (data as Sale).id); // no sale row on a card that isn't sold
-      return setErr(`Could not mark the card sold: ${statusErr.message}`);
+      // no sale row on a card that isn't sold: check the rollback, a silent failure leaves an orphan sale
+      const { error: rollbackErr } = await supabase.from("sales").delete().eq("id", (data as Sale).id);
+      return setErr(saleRollbackMessage(statusErr.message, rollbackErr?.message ?? null));
     }
     onChange([...sales, data as Sale]);
     setForm({ ...form, price: "", fees: "", shipping: "" });

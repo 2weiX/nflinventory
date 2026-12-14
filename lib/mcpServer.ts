@@ -39,6 +39,7 @@ export async function handleMessage(msg: unknown, db: SupabaseClient): Promise<R
         return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: JSON.stringify(out, null, 2) }], structuredContent: out } };
       } catch (e) {
         // Bad input and database errors are tool results Claude can read and react to, not protocol errors.
+        if (!(e instanceof ToolError)) console.error(`tool ${params.name} failed:`, e); // the generic answer below hides the cause: log it
         const message = e instanceof ToolError ? e.message : "Something went wrong running the tool";
         return { jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text: message }] } };
       }

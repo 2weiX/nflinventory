@@ -55,3 +55,22 @@ test("runSalesSync reads the reply past SSE progress events", async () => {
   const r = await runSalesSync(true, { env, seller: "daiberd", fetch: f });
   assert.equal(r.counts.created, 1);
 });
+
+test("parseSyncReply: a reply without dry_run is refused, never treated as a dry run", () => {
+  const { dry_run: _d, ...noFlag } = reply;
+  assert.throws(() => parseSyncReply(noFlag), /dry run/);
+  assert.equal(parseSyncReply({ ...reply, dry_run: true }).dryRun, true);
+  assert.equal(parseSyncReply({ ...reply, dry_run: false }).dryRun, false);
+});
+
+test("runSalesSync: an SSE stream takes only the reply to OUR request id", async () => {
+  const progress = JSON.stringify({ jsonrpc: "2.0", id: 7, result: { content: [{ type: "text", text: JSON.stringify({ dry_run: true, counts: { created: 99 } }) }] } });
+  const ours = rpc(reply);
+  const sse = `data: ${ours}\n\ndata: ${progress}\n\n`; // a later result-shaped line for ANOTHER id must not win
+  const f = (async () => new Response(sse, { headers: { "content-type": "text/event-stream" } })) as unknown as typeof fetch;
+  const r = await runSalesSync(false, { env, seller: "daiberd", fetch: f });
+  assert.equal(r.counts.created, 1);
+  assert.equal(r.dryRun, false);
+  const onlyOthers = (async () => new Response(`data: ${progress}\n\n`)) as unknown as typeof fetch;
+  await assert.rejects(runSalesSync(false, { env, seller: "daiberd", fetch: onlyOthers }), /unreadable/);
+});

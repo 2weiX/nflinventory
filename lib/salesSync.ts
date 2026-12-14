@@ -27,15 +27,19 @@ export function parseSyncReply(raw: unknown): SyncResult {
   if (!raw || typeof raw !== "object") throw new Error("The harness returned an unreadable reply.");
   const r = raw as Record<string, unknown>;
   if (typeof r.error === "string" && r.error) throw new Error(r.error);
+  // a reply that does not say whether it wrote anything is never treated as a dry run
+  if (typeof r.dry_run !== "boolean") throw new Error("The harness reply did not say whether this was a dry run, so nothing is assumed. Try again.");
   const c = (r.counts && typeof r.counts === "object" ? r.counts : {}) as Record<string, unknown>;
   return {
-    dryRun: r.dry_run !== false,
+    dryRun: r.dry_run,
     counts: { updated: num(c.updated), created: num(c.created), already_imported: num(c.already_imported), review: num(c.review), skipped: num(c.skipped) },
     review: lines(r.review), created: lines(r.created), updated: lines(r.updated),
     earliestSoldAt: typeof r.earliest_sold_at === "string" ? r.earliest_sold_at : null,
     latestSoldAt: typeof r.latest_sold_at === "string" ? r.latest_sold_at : null,
   };
 }
+
+const REQUEST_ID = 1;
 
 export type SyncDeps = { env: Record<string, string | undefined>; seller: string; fetch?: typeof fetch };
 
@@ -49,7 +53,7 @@ export async function runSalesSync(dryRun: boolean, deps: SyncDeps): Promise<Syn
   const res = await f(url, {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}` },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
+    body: JSON.stringify({ jsonrpc: "2.0", id: REQUEST_ID, method: "tools/call",
       params: { name: "ebay_import_sales", arguments: { dry_run: dryRun, seller: deps.seller } } }),
     cache: "no-store",
     signal: AbortSignal.timeout(55_000),
@@ -57,14 +61,14 @@ export async function runSalesSync(dryRun: boolean, deps: SyncDeps): Promise<Syn
   if (!res.ok) throw new Error(`The harness answered ${res.status}.`);
   const text = await res.text();
   // the reply is JSON either raw or as an SSE stream that may carry progress events first:
-  // take the LAST data: line that is a JSON-RPC message with a result or error (id matches ours)
+  // take the LAST data: line that is the JSON-RPC reply to OUR request (same id, result or error)
   let payload = text.trimStart().startsWith("{") ? text : "";
   if (!payload) {
     for (const l of text.split("\n")) {
       if (!l.startsWith("data:")) continue;
       try {
         const m = JSON.parse(l.slice(5));
-        if (m && typeof m === "object" && (m.result || m.error)) payload = l.slice(5);
+        if (m && typeof m === "object" && m.id === REQUEST_ID && (m.result || m.error)) payload = l.slice(5);
       } catch { /* not JSON - keep scanning */ }
     }
   }

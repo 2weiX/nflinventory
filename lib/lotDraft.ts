@@ -6,6 +6,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { apiBase, decrypt, ebayConfig, refreshAccessToken, type EbayEnv, type FetchLike } from "./ebayAuth.ts";
 import { DRAFTS_URL, DraftError, MARKETPLACE, ebayErrorMessage, ebayFetch, type Sleep } from "./ebayDraft.ts";
+import { ACTIVE_LISTING_STATUSES, activeListingBlock } from "./lotGuard.ts";
 import {
   LOT_CATEGORY_ID, MIN_LOT_CARDS, lotAspects, lotBlock, lotCondition, lotDescription, lotSku, lotTitle, soldCascade, type LotCard,
 } from "./lots.ts";
@@ -76,6 +77,18 @@ async function releaseLot(db: SupabaseClient, lotId: string) {
   await db.from("lots").delete().eq("id", lotId);
 }
 
+/** Refuses a member that has its own live eBay listing/draft (the lot would double-list it). Returns the message or null. */
+export async function listingBlockFor(db: SupabaseClient, cards: { id: string; player_names: string; card_number: string }[]): Promise<string | null> {
+  const { data, error } = await db.from("listings").select("card_id, status").in("card_id", cards.map((c) => c.id)).in("status", ACTIVE_LISTING_STATUSES);
+  if (error) throw dbFail("Checking the cards' listings failed", error.message);
+  const rows = (data ?? []) as { card_id: string; status: string | null }[];
+  for (const c of cards) {
+    const why = activeListingBlock(c, rows.filter((r) => r.card_id === c.id));
+    if (why) return why;
+  }
+  return null;
+}
+
 export async function createLotDraft(cardIds: string[], priceCents: number, userId: string, deps: Deps): Promise<LotDraftResult> {
   const ids = [...new Set(cardIds)];
   if (ids.length < MIN_LOT_CARDS) throw new DraftError("not_found", `Pick at least ${MIN_LOT_CARDS} cards for a lot.`);
@@ -91,6 +104,8 @@ export async function createLotDraft(cardIds: string[], priceCents: number, user
     const why = lotBlock(c);
     if (why) throw new DraftError("in_lot", `${c.player_names} #${c.card_number} cannot go in a lot: ${why}.`);
   }
+  const listingWhy = await listingBlockFor(deps.db, cards);
+  if (listingWhy) throw new DraftError("in_lot", listingWhy);
   // validates every member's grade and the price before anything is written
   const item = buildLotInventoryItem(cards);
   const lotId = (deps.newId ?? (() => crypto.randomUUID()))();
@@ -153,7 +168,7 @@ export async function publishLot(lotId: string, userId: string, deps: Deps): Pro
   return { lotId, listingId };
 }
 
-export type LotSoldResult = { lotId: string; cards: number; totalCents: number };
+export type LotSoldResult = { lotId: string; cards: number; totalCents: number; skipped?: string[]; note?: string };
 
 /**
  * A lot sold: every member card becomes sold and gets a sale row (the total split evenly; `priceCents`
@@ -178,7 +193,12 @@ export async function markLotSold(lotId: string, deps: Pick<Deps, "db" | "today"
   const { data: done, error: doneErr } = await db.from("sales").select("card_id").eq("notes", cascade.note).in("card_id", cardIds);
   if (doneErr) throw dbFail("Checking existing sales failed", doneErr.message);
   const have = new Set((done ?? []).map((r) => (r as { card_id: string }).card_id));
-  const fresh = cascade.sales.filter((s) => !have.has(s.card_id));
+  // a member that already has ANY other sale row (sold on its own) must not get a second one
+  const { data: anySales, error: anyErr } = await db.from("sales").select("card_id").in("card_id", cardIds);
+  if (anyErr) throw dbFail("Checking existing sales failed", anyErr.message);
+  const sold = new Set((anySales ?? []).map((r) => (r as { card_id: string }).card_id));
+  const skippedIds = cardIds.filter((id) => sold.has(id) && !have.has(id));
+  const fresh = cascade.sales.filter((s) => !sold.has(s.card_id));
   if (fresh.length) {
     const { error } = await db.from("sales").insert(fresh);
     if (error) throw dbFail("Saving the sales failed", error.message);
@@ -187,7 +207,10 @@ export async function markLotSold(lotId: string, deps: Pick<Deps, "db" | "today"
   if (cardErr) throw dbFail("Marking the cards sold failed", cardErr.message);
   const { error: lotErr } = await db.from("lots").update({ status: "sold", sold_at: new Date().toISOString(), price_cents: total }).eq("id", lotId);
   if (lotErr) throw dbFail("Marking the lot sold failed", lotErr.message);
-  return { lotId, cards: cardIds.length, totalCents: total };
+  return {
+    lotId, cards: cardIds.length, totalCents: total,
+    ...(skippedIds.length ? { skipped: skippedIds, note: `${skippedIds.length} card(s) already had a sale recorded and were not given a second one.` } : {}),
+  };
 }
 
 /** Cancel a lot that is still a draft: remove the eBay offer and item, free the cards, drop the lot. */

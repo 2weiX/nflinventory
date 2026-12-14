@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { centsToInput, money, toCents } from "@/lib/format";
+import { centsToInput, MONEY_HINT, money, toCents } from "@/lib/format";
 
 type Lot = {
   id: string;
@@ -47,7 +47,7 @@ export default function LotsPage() {
       const answer = window.prompt(`Mark this lot sold. Total sale price in dollars (split evenly over ${lot.lot_cards.length} cards):`, centsToInput(lot.price_cents));
       if (answer === null) return;
       const cents = toCents(answer);
-      if (!cents || cents <= 0) return setMsg({ ok: false, text: "Enter the sale price as a positive amount." });
+      if (!cents || cents <= 0) return setMsg({ ok: false, text: `${MONEY_HINT} (a positive amount).` });
       url += "/sold";
       init = { method: "POST", body: JSON.stringify({ price_cents: cents }) };
     } else {
@@ -59,7 +59,7 @@ export default function LotsPage() {
     try {
       const res = await fetch(url, { ...init, headers: await authHeader() });
       const j = await res.json().catch(() => ({}));
-      setMsg(res.ok ? { ok: true, text: what === "sold" ? `Lot sold: ${j.cards} cards marked sold.` : what === "publish" ? "Lot published on eBay." : "Lot cancelled." } : { ok: false, text: j.message ?? "That did not work." });
+      setMsg(res.ok ? { ok: true, text: what === "sold" ? `Lot sold: ${j.cards} cards marked sold.${j.note ? ` ${j.note}` : ""}` : what === "publish" ? "Lot published on eBay." : "Lot cancelled." } : { ok: false, text: j.message ?? "That did not work." });
       await load();
     } finally {
       setBusy(null);

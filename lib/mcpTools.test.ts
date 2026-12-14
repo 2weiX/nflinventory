@@ -235,3 +235,30 @@ test("value_source is capped at 200 characters", async () => {
   assert.equal(valueSource({ value_source: "x".repeat(500) }).length, 200);
   assert.equal(valueSource({}), "mcp");
 });
+
+test("record_sale surfaces a FAILED rollback instead of hiding the orphan sale", async () => {
+  const { db } = fakeDb((c) => {
+    if (c.table === "cards" && op(c, "maybeSingle")) return { data: { id: ID, cost_cents: null, status: "in_stock" } };
+    if (c.table === "sales" && op(c, "insert")) return { data: { id: "s1" } };
+    if (c.table === "cards" && op(c, "update")) return { error: { message: "boom" } };
+    if (c.table === "sales" && op(c, "delete")) return { error: { message: "rls denied" } };
+    return {};
+  });
+  await assert.rejects(callTool("record_sale", { card_id: ID, channel: "show", price: 10 }, db), /sale could not be removed.*rls denied.*s1/);
+});
+
+test("an unexpected tool failure is logged before the generic answer", async () => {
+  const logged: unknown[][] = [];
+  const orig = console.error;
+  console.error = (...a: unknown[]) => { logged.push(a); };
+  try {
+    const { db } = fakeDb(() => { throw new Error("db exploded"); });
+    const r = await handleMessage({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "get_card", arguments: { card_id: ID } } }, db);
+    assert.match((r as { result: { content: { text: string }[] } }).result.content[0].text, /Something went wrong running the tool/);
+  } finally {
+    console.error = orig;
+  }
+  assert.equal(logged.length, 1);
+  assert.match(String(logged[0][0]), /get_card/);
+  assert.match(String((logged[0][1] as Error).message), /db exploded/);
+});

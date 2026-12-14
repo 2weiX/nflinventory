@@ -75,27 +75,44 @@ export type PairReply = {
   unpaired_front: number[]; unpaired_back: number[]; note?: string;
 };
 
+/** The harness's own words for an error: a plain string, or an object with a message. */
+function harnessErrorText(err: unknown, fallback: string): string {
+  if (typeof err === "string") return err.trim() || fallback;
+  if (err && typeof err === "object") {
+    const m = (err as { message?: unknown }).message;
+    if (typeof m === "string" && m.trim()) return m.trim();
+  }
+  return fallback;
+}
+
+/** One JSON-RPC tool call to the harness; returns the tool's parsed JSON result. A transport failure,
+ * a JSON-RPC envelope error (string or object) and result.isError all throw the harness's own text. */
+async function callHarnessTool(env: Env, f: typeof fetch, tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const url = env.HARNESS_SCAN_URL;
+  const token = env.NFL_MCP_TOKEN;
+  if (!url || !token) throw new Error("HARNESS_SCAN_URL or NFL_MCP_TOKEN is not set");
+  const res = await f(`${url.replace(/\/$/, "")}/mcp`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: args } }),
+    signal: AbortSignal.timeout(HARNESS_SCAN_TIMEOUT_MS),
+  });
+  const j = await res.json().catch(() => null) as { result?: { content?: { text?: string }[]; isError?: boolean }; error?: unknown } | null;
+  if (j?.error) throw new Error(harnessErrorText(j.error, `${tool} failed`));
+  const text = j?.result?.content?.[0]?.text;
+  if (j?.result?.isError === true) throw new Error(typeof text === "string" && text.trim() ? text.trim() : `${tool} failed`);
+  if (!res.ok || !text) throw new Error(`${tool} failed: HTTP ${res.status}`);
+  let parsed: unknown;
+  try { parsed = JSON.parse(text); } catch { throw new Error(`${tool} returned unreadable JSON`); }
+  if (!parsed || typeof parsed !== "object") throw new Error(`${tool} returned unreadable JSON`);
+  return parsed as Record<string, unknown>;
+}
+
 export function harnessPairFromEnv(env: Env, f: typeof fetch = fetch) {
   return async (sheetA: unknown, sheetB: unknown): Promise<PairReply> => {
-    const url = env.HARNESS_SCAN_URL;
-    const token = env.NFL_MCP_TOKEN;
-    if (!url || !token) throw new Error("HARNESS_SCAN_URL or NFL_MCP_TOKEN is not set");
-    const res = await f(`${url.replace(/\/$/, "")}/mcp`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
-        params: { name: "pair_sheets", arguments: { sheet_a: sheetA, sheet_b: sheetB } } }),
-      signal: AbortSignal.timeout(HARNESS_SCAN_TIMEOUT_MS),
-    });
-    const j = await res.json().catch(() => null) as { result?: { content?: { text?: string }[] }; error?: unknown } | null;
-    const isError = Boolean((j as { error?: unknown } | null)?.error);
-    const text = j?.result?.content?.[0]?.text;
-    if (!res.ok || isError || !text) throw new Error(isError ? String(j?.error) : `pair_sheets failed: HTTP ${res.status}`);
-    let parsed: unknown;
-    try { parsed = JSON.parse(text); } catch { throw new Error("pair_sheets returned unreadable JSON"); }
-    const r = parsed as Record<string, unknown>;
-    if (r && typeof r === "object" && "error" in r) throw new Error(String((r as { error: { message?: string } }).error?.message ?? "pair_sheets failed"));
-    return parsed as PairReply;
+    const r = await callHarnessTool(env, f, "pair_sheets", { sheet_a: sheetA, sheet_b: sheetB });
+    if (r.error) throw new Error(harnessErrorText(r.error, "pair_sheets failed"));
+    return r as unknown as PairReply;
   };
 }
 
@@ -103,25 +120,10 @@ export function harnessPairFromEnv(env: Env, f: typeof fetch = fetch) {
 /** WP6: read one card pair on the harness (back first, front with context). */
 export function harnessReadPairFromEnv(env: Env, f: typeof fetch = fetch) {
   return async (frontB64: string, backB64: string) => {
-    const url = env.HARNESS_SCAN_URL;
-    const token = env.NFL_MCP_TOKEN;
-    if (!url || !token) throw new Error("HARNESS_SCAN_URL or NFL_MCP_TOKEN is not set");
-    const res = await f(`${url.replace(/\/$/, "")}/mcp`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
-        params: { name: "read_pair", arguments: { front_b64: frontB64, back_b64: backB64 } } }),
-      signal: AbortSignal.timeout(HARNESS_SCAN_TIMEOUT_MS),
-    });
-    const j = await res.json().catch(() => null) as { result?: { content?: { text?: string }[] }; error?: unknown } | null;
-    const isError = Boolean((j as { error?: unknown } | null)?.error);
-    const text = j?.result?.content?.[0]?.text;
-    if (!res.ok || isError || !text) throw new Error(isError ? String(j?.error) : `read_pair failed: HTTP ${res.status}`);
-    let parsed: unknown;
-    try { parsed = JSON.parse(text); } catch { throw new Error("read_pair returned unreadable JSON"); }
-    const r = parsed as Record<string, unknown>;
-    if (r && typeof r === "object" && "error" in r && r.error) throw new Error(String((r as { error: { message?: string } }).error?.message ?? "read_pair failed"));
-    return parsed as { candidate: Record<string, unknown>; flags?: string[]; front_read?: Record<string, unknown> };
+    const r = await callHarnessTool(env, f, "read_pair", { front_b64: frontB64, back_b64: backB64 });
+    // a reader failure on one card rides the reply ({ candidate: null, error }): the client shows it verbatim
+    if (r.error && !("candidate" in r)) throw new Error(harnessErrorText(r.error, "read_pair failed"));
+    return r as unknown as { candidate: Record<string, unknown> | null; error?: string; flags?: string[]; front_read?: Record<string, unknown> | null };
   };
 }
 
@@ -273,6 +275,7 @@ export function gridDim(v: unknown): number | undefined | null {
   return Number.isInteger(n) && n >= 1 && n <= 4 ? n : null;
 }
 
+export const MAX_HINT_CHARS = 300;
 export const MAX_SHEET_CROPS = 12;
 export const MAX_SHEET_BYTES = 40 * 1024 * 1024;
 const SHEET_SCAN_CONCURRENCY = 3;
@@ -306,6 +309,8 @@ export async function handleScan(
     return { status: 429, json: { error: `Too many scans: the limit is ${SCAN_LIMIT} per minute. Wait a moment and try again.` } };
   }
   const body = await readBody();
+  // the harness contract caps the hint at 300 characters: cut it here, once, for every path below
+  if (body && typeof body.hint === "string" && body.hint.length > MAX_HINT_CHARS) body.hint = body.hint.slice(0, MAX_HINT_CHARS);
   if (body && body.read_pair && typeof body.read_pair === "object") {
     const env = deps.env ?? process.env;
     const rp = deps.harnessReadPair

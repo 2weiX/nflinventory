@@ -34,9 +34,16 @@ export async function callLotTool(env: Env, name: string, args: Record<string, u
 
 const dollars = (cents: number) => cents / 100;
 
+/** A reply field that must be a non-empty string; anything else is a plain DraftError, never "undefined". */
+const need = (r: Record<string, unknown>, key: string, what: string): string => {
+  const v = r[key];
+  if (typeof v === "string" && v.trim()) return v;
+  throw new DraftError("ebay_error", `The harness answered without ${what}. Check eBay Seller Hub before trying again.`);
+};
+
 export async function draftLotViaMcp(env: Env, cardIds: string[], priceCents: number, f?: typeof fetch) {
   const r = await callLotTool(env, "ebay_draft_lot", { card_ids: cardIds, price: dollars(priceCents) }, f);
-  return { lotId: String(r.lot_id), offerId: String(r.offer_id), sku: String(r.sku), title: String(r.title) };
+  return { lotId: need(r, "lot_id", "a lot id"), offerId: need(r, "offer_id", "an offer id"), sku: String(r.sku ?? ""), title: String(r.title ?? "") };
 }
 
 export const publishLotViaMcp = async (env: Env, lotId: string, f?: typeof fetch) => {
@@ -46,5 +53,10 @@ export const publishLotViaMcp = async (env: Env, lotId: string, f?: typeof fetch
 
 export const markLotSoldViaMcp = async (env: Env, lotId: string, priceCents?: number, f?: typeof fetch) => {
   const r = await callLotTool(env, "ebay_mark_lot_sold", { lot_id: lotId, ...(priceCents ? { price: dollars(priceCents) } : {}) }, f);
-  return { lotId, cards: Number(r.cards), totalCents: Math.round(Number(r.total) * 100) };
+  const total = typeof r.total === "number" || (typeof r.total === "string" && r.total.trim() !== "") ? Number(r.total) : NaN;
+  const cards = Number(r.cards);
+  if (!Number.isFinite(total) || total < 0) throw new DraftError("ebay_error", "The harness answered without the lot's total. Check the Lots page before trying again.");
+  if (!Number.isInteger(cards) || cards < 0 || r.cards === null || r.cards === undefined) throw new DraftError("ebay_error", "The harness answered without how many cards were marked sold. Check the Lots page before trying again.");
+  // a note from the harness (e.g. members skipped because they already had a sale) rides along to the client
+  return { lotId, cards, totalCents: Math.round(total * 100), ...(typeof r.note === "string" && r.note ? { note: r.note } : {}) };
 };

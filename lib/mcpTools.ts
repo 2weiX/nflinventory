@@ -361,7 +361,9 @@ export const TOOLS: Tool[] = [
       const sale = check<{ id: string; [k: string]: unknown }>(await db.from("sales").insert(row).select("*").single(), "couldn't record the sale");
       const upd = await db.from("cards").update({ status: "sold" }).eq("id", id);
       if (upd.error) {
-        await db.from("sales").delete().eq("id", sale.id); // don't leave a sale on a card that isn't Sold
+        // don't leave a sale on a card that isn't Sold - and say so if the rollback itself failed
+        const undo = await db.from("sales").delete().eq("id", sale.id);
+        if (undo.error) throw new ToolError(`couldn't mark the card sold (${upd.error.message}), and the sale could not be removed either (${undo.error.message}): sale ${sale.id} is still recorded and needs deleting`);
         throw new ToolError(`couldn't mark the card sold, sale not saved: ${upd.error.message}`);
       }
       const profit = row.price_cents! - row.fees_cents - row.shipping_cents - ((card.cost_cents as number | null) ?? 0);

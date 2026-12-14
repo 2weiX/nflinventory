@@ -10,7 +10,7 @@ import { supabase } from "@/lib/supabase";
 import { setKey, type CacheRow, type Resolution } from "@/lib/entry";
 import type { CardCandidate } from "@/lib/cardScan";
 import type { SheetScanResult } from "@/lib/scanHandler";
-import { nameKey, pickPartner } from "@/lib/sheetPairing";
+import { nameKey, namesByIndex, pairFrontsWithBacks, pickPartner, rowByIndex } from "@/lib/sheetPairing";
 import { canConfirm, lookupKeys, resolveForm, setVariants, unverifiedCard, type ReviewForm } from "@/lib/scanReview";
 
 const MAX_EDGE = 1600;
@@ -208,7 +208,7 @@ const FLAGS: { key: "is_rookie" | "is_auto" | "is_patch"; label: string }[] = [
   { key: "is_rookie", label: "Rookie" }, { key: "is_auto", label: "Auto" }, { key: "is_patch", label: "Patch" },
 ];
 
-function Row({ item, onChange, onConfirm, onResolve }: { item: Item; onChange: (p: Partial<Item>) => void; onConfirm: (res: Resolution | null) => void; onResolve: (res: Resolution) => void }) {
+function Row({ item, saving, onChange, onConfirm, onResolve }: { item: Item; saving: boolean; onChange: (p: Partial<Item>) => void; onConfirm: (res: Resolution | null) => void; onResolve: (res: Resolution) => void }) {
   const [res, setRes] = useState<Resolution | null>(null);
   const f = item.form;
   // every field: a merge that touches only team/color must still re-resolve,
@@ -237,7 +237,7 @@ function Row({ item, onChange, onConfirm, onResolve }: { item: Item; onChange: (
 
   const set = (p: Partial<ReviewForm>) => onChange({ form: { ...f, ...p }, reviewed: false, pick: undefined });
   const needPick = res?.kind === "review" && !item.pick;
-  const ok = item.state === "ready" && canConfirm(f) && !needPick && res !== null;
+  const ok = item.state === "ready" && canConfirm(f) && !needPick && res !== null && !saving;
 
   return (
     <div className={`card p-3 ${item.state === "saved" ? "opacity-60" : ""}`}>
@@ -317,6 +317,11 @@ export default function ScanPage() {
   const [scanDpi, setScanDpi] = useState(600);
   const scanDpiRef = useRef(600);
   useEffect(() => { scanDpiRef.current = scanDpi; }, [scanDpi]);
+
+  // ids whose save is in flight: rendered from state so the row's buttons disable while it runs
+  const [saving, setSaving] = useState<ReadonlySet<number>>(new Set());
+  const savingIds = useRef<Set<number>>(new Set()); // the synchronous guard behind the state (a double click lands before a re-render)
+  const [confirmingAll, setConfirmingAll] = useState(false);
 
   const patch = useCallback((id: number, p: Partial<Item>) => setItems((cur) => cur.map((i) => (i.id === id ? { ...i, ...p } : i))), []);
 
@@ -427,8 +432,9 @@ export default function ScanPage() {
           const backSheet = pr.front === "b" ? A : B;
           const frontRows = built.get(frontSheet.id) ?? [];
           const backRows = built.get(backSheet.id) ?? [];
-          const frontOf = (i: number) => frontRows[i - 1];
-          const backOf = (i: number) => backRows[i - 1];
+          // the harness numbers cards by its own index: look the rows up by it, never by array position
+          const frontOf = (i: number) => rowByIndex(frontRows, i);
+          const backOf = (i: number) => rowByIndex(backRows, i);
           const mergedRows: Item[] = [];
           const pairList = pr.pairs.slice();
           const readers = Array.from({ length: Math.min(3, pairList.length) }, async () => {
@@ -490,10 +496,13 @@ export default function ScanPage() {
     // names the reads found - the model's side field is noise. The merge fills
     // only empty fields, so a wrong pair is a no-op, not a corruption.
     if (sheetResults.length >= 2) {
-      const groups = sheetResults.map((sr) => ({
-        id: sr.id,
-        names: (built.get(sr.id) ?? []).filter((c) => c.state === "ready").map((c) => nameOf(c.form)),
-      }));
+      // names are keyed by the reader's card index (a blank slot for every card that did not read),
+      // so the pairing mappings and the merge below speak the same index space
+      const asReady = (c: Item) => ({ index: c.index, ready: c.state === "ready", item: c });
+      const groups = sheetResults.map((sr) => {
+        const rows = (built.get(sr.id) ?? []).map(asReady);
+        return { id: sr.id, names: namesByIndex(rows, (r) => nameOf(r.item.form)), readyCount: rows.filter((r) => r.ready).length };
+      });
       const taken = new Set<number>();
       let pairNote = "";
       for (let fi = 0; fi < groups.length; fi++) {
@@ -510,12 +519,12 @@ export default function ScanPage() {
         const fres = sheetResults[pick.frontIdx], bres = sheetResults[pick.backIdx];
         const fcards = built.get(fres.id) ?? [];
         const bcards = built.get(bres.id) ?? [];
-        const readyByIndex = new Map(bcards.filter((c) => c.state === "ready").map((c) => [c.index ?? 0, c]));
         const fcardIds = new Set(fcards.map((c) => c.id));
         const backIds = new Set(bcards.map((c) => c.id));
         let mergedCount = 0;
-        const mergedRows = fcards.map((f, at) => {
-          const back = readyByIndex.get(pick.mapping[at] + 1) as Item | undefined;
+        const mergedRows = pairFrontsWithBacks(fcards.map(asReady), bcards.map(asReady), pick.mapping).map(({ front, back: backRow }) => {
+          const f = front.item;
+          const back = backRow?.item;
           if (!back) return f;
           mergedCount++;
           resolutions.current[f.id] = null;
@@ -617,6 +626,9 @@ export default function ScanPage() {
   }
 
   async function confirm(item: Item, res: Resolution | null): Promise<string | null> {
+    if (savingIds.current.has(item.id)) return null; // already saving: a second click must not insert the card twice
+    savingIds.current.add(item.id);
+    setSaving(new Set(savingIds.current));
     let cardId: string | null = null;
     try {
       cardId = await save(item, res);
@@ -630,6 +642,9 @@ export default function ScanPage() {
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "Could not save.");
       return null;
+    } finally {
+      savingIds.current.delete(item.id);
+      setSaving(new Set(savingIds.current));
     }
     return cardId;
   }
@@ -639,9 +654,11 @@ export default function ScanPage() {
   async function confirmAll() {
     if (savingRef.current) return; // a second click must not double-insert
     savingRef.current = true;
+    setConfirmingAll(true);
     try {
       let skipped = 0;
       for (const i of reviewed) {
+        if (savingIds.current.has(i.id)) continue; // its own button is already saving it
         const res = resolutions.current[i.id];
         if (res) await confirm(i, res); // a card whose checklist check has not finished is left for its own button
         else skipped++;
@@ -649,6 +666,7 @@ export default function ScanPage() {
       if (skipped) setMsg(`${skipped} reviewed card(s) were still being checked against the checklist - confirm them separately.`);
     } finally {
       savingRef.current = false;
+      setConfirmingAll(false);
     }
   }
 
@@ -675,11 +693,11 @@ export default function ScanPage() {
       {msg && <div className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{msg}</div>}
       <div className="space-y-3">
         {items.map((i) => (
-          <Row key={i.id} item={i} onChange={(p) => patch(i.id, p)} onConfirm={(r) => void confirm(i, r)} onResolve={(r) => { resolutions.current[i.id] = r; }} />
+          <Row key={i.id} item={i} saving={saving.has(i.id)} onChange={(p) => patch(i.id, p)} onConfirm={(r) => void confirm(i, r)} onResolve={(r) => { resolutions.current[i.id] = r; }} />
         ))}
       </div>
       {items.length > 0 && (
-        <button disabled={reviewed.length === 0 || savingRef.current} onClick={confirmAll} className="btn-primary disabled:opacity-40">
+        <button disabled={reviewed.length === 0 || confirmingAll} onClick={confirmAll} className="btn-primary disabled:opacity-40">
           Confirm {reviewed.length} reviewed card{reviewed.length === 1 ? "" : "s"}
         </button>
       )}

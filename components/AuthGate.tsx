@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { isPublicPath } from "@/lib/authHash";
+import { version } from "../package.json"; // single-sourced: the header can never drift from the release
 
 const NAV = [
   { href: "/", label: "Inventory" },
@@ -40,7 +41,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     <div className="min-h-screen">
       <header className="sticky top-0 z-10 border-b border-zinc-200 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-          <Link href="/" className="font-semibold tracking-tight">🏈 NFL Inventory <span className="text-xs font-normal text-zinc-400">v0.5.3</span></Link>
+          <Link href="/" className="font-semibold tracking-tight">🏈 NFL Inventory <span className="text-xs font-normal text-zinc-400">v{version}</span></Link>
           <nav className="flex flex-wrap gap-1 text-sm">
             {NAV.map((n) => {
               const active = n.href === "/" ? pathname === "/" : pathname.startsWith(n.href);
