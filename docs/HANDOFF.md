@@ -2,6 +2,19 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-12-14 · Hermes GLM-flash · scan-stack audit: the owner's failing leg proven, harness observability closed
+Status: Done (harness fix live + verified; app-side tests on this branch)
+Branch / PR: ovn/scan-audit (this branch; harness side committed in ~/harness/nfl-mcp).
+What changed:
+- ENUMERATED: the exact message 'the model did not return a readable answer for that card' reaches the owner from (1) `lib/scanHandler.ts:200` - a harness scan reply card with an error or no candidate (the model path logs these to scan_diag.log; the GEOMETRY path does not), and (2) harness-side `scan_sheet.py` `_cli_scan_band`'s unreadable-answer branch riding a read_pair reply with `candidate: null` - the route answers 200 with the harness's own error and the client surfaces it per row. `lib/cardScan.ts:317` is a DIFFERENT message ('...for that photo') - the anthropic single-card fallback, ruled out.
+- PROVEN failing leg: the scan page ALWAYS sends work_dpi (scanDpi default 600), so scanner photos run the geometry flow (scan_sheet geometry -> pair_sheets -> read_pair) which ran NO model read at scan_sheet and wrote NOTHING to scan_diag.log - the owner's 15:31 failures left no trace. Reproduced live with his exact files (`ebay 1.jpeg` + `ebay.jpeg`, work_dpi 600): geometry, 6 cards each, zero diag entries. His 15:31 scans predated the 15:44 pairing-regression merge, whose seam bug (geometry cards turned into error rows) was the message's source; post-deploy the same flow reads correctly end to end (verified live: pair_sheets + 3 read_pairs -> DeMarcus Lawrence / Keldric Faulk / Mason Taylor).
+- ROOT evidence for the residual 'degenerate reader' flapping: the CLI transcript of a degenerate attempt (15:41) shows the model DID Read the image - and the image was an UPSIDE-DOWN, misframed corner crop. The degenerate answer is the model honestly failing on garbage input, and the old same-input retry degenerated identically.
+- HARNESS fixes (~/harness/nfl-mcp, live since 15:53): `_cli_scan_band` gets a THIRD attempt with the crop rotated 180 degrees in place (the one orientation the aspect guard cannot see; a successful rotated attempt leaves the crop upright in the reply); `read_pair` and the `scan_sheet` geometry branch now write scan_diag.log lines (`mode=read_pair` / `mode=geometry`), verified live. 49/49 pytest.
+- APP side: read_pair route-leg tests (the failed back read reaches the client verbatim, never as `unavailable`; 502 names the cause; not-configured keeps the flag; missing crops 400).
+Evidence: harness pytest 49/49; `npm test` 119/119, typecheck clean, build ok on this branch. Live: read_pair + geometry diag lines in scan_diag.log after the service restart.
+Open issues: the rotation gate (Jev) still mislabels some upside-down crops as upright - the 180-degree third attempt covers the reader, but the crop FRAMING (corner crops) is the geometry rebuild's remaining work (WP7/WP8).
+Anything Dennis must do: nothing; merge ovn/scan-audit when ready (bump 0.5.4 rides it).
+
 ## 2026-12-14 07:45 · Claude Sonnet 5.5 · C013 scan reliability: whole-batch reader failure
 Status: In progress (code and tests done; the running nfl-mcp service NOT restarted, so the fix is not verified live)
 Branch / PR: ovn/scan-reliability (commit ef013aa), no PR yet.

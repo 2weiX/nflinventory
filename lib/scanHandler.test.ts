@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { handleSheet, harnessScanFromEnv, type HarnessScan, type ScanDeps, type ScanReply, type SheetScanResult } from "./scanHandler.ts";
+import { handleScan, handleSheet, harnessScanFromEnv, type HarnessScan, type ScanDeps, type ScanReply, type SheetScanResult } from "./scanHandler.ts";
 type Deps = ScanDeps;
 describe("S15d: the harness fallback", () => {
   const baseBody = {
@@ -195,5 +195,47 @@ describe("geometry replies ride through the seam (WP3/WP4)", () => {
     const out = await scan(Buffer.from("x"), "image/jpeg");
     const card = out.cards[0] as { result?: { candidate: { player_names: string } } };
     assert.equal(card.result?.candidate.player_names, "A B");
+  });
+});
+
+describe("the read_pair route leg (WP6)", () => {
+  const deps = (harnessReadPair?: ScanDeps["harnessReadPair"], env: Record<string, string | undefined> = {}): Deps => ({
+    getUser: async () => "user-1",
+    harnessReadPair,
+    env,
+  } as Deps);
+  const body = (front = "f", back = "b") => ({ read_pair: { front_b64: front, back_b64: back } });
+
+  it("a failed back read reaches the client VERBATIM and never as 'unavailable'", async () => {
+    // the owner's message 'the model did not return a readable answer for that
+    // card' rides the read_pair reply (candidate: null + the harness error).
+    // It must survive verbatim - and it must NOT carry the unavailable flag:
+    // that flag licenses the client's one-card fallback, which would scan a
+    // six-card sheet through the single-card prompt into one hallucinated row.
+    const rp = async () => ({ candidate: null, error: "the model did not return a readable answer for that card", front_read: null });
+    const { status, json } = await handleScan(`Bearer t`, async () => body(), deps(rp as never));
+    assert.equal(status, 200);
+    const r = json as { candidate?: unknown; error: string; unavailable?: true };
+    assert.equal(r.error, "the model did not return a readable answer for that card");
+    assert.equal(r.candidate, null);
+    assert.equal(r.unavailable, undefined, "a reader failure must not license the single-card fallback");
+  });
+
+  it("a transport failure names the cause as a plain 502", async () => {
+    const rp = async () => { throw new Error("harness answered 500"); };
+    const { status, json } = await handleScan(`Bearer t`, async () => body(), deps(rp as never));
+    assert.equal(status, 502);
+    assert.match((json as { error: string }).error, /harness answered 500/);
+  });
+
+  it("not configured stays a 503 WITH the unavailable flag", async () => {
+    const { status, json } = await handleScan(`Bearer t`, async () => body(), deps(undefined, {}));
+    assert.equal(status, 503);
+    assert.equal((json as { unavailable?: true }).unavailable, true);
+  });
+
+  it("missing crop images are a 400", async () => {
+    const { status } = await handleScan(`Bearer t`, async () => ({ read_pair: { front_b64: "f", back_b64: "" } }), deps(async () => ({}) as never));
+    assert.equal(status, 400);
   });
 });
