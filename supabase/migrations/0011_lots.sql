@@ -66,3 +66,10 @@ end $$;
 
 create trigger listings_refuse_lot_card before insert on public.listings
   for each row execute function public.refuse_listing_for_lot_card();
+
+-- The harness MCP role (create_role.sql) was granted the tables that existed then; the lot tools need these two.
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'nfl_mcp') then
+    grant select, insert, update, delete on public.lots, public.lot_cards to nfl_mcp;
+  end if;
+end $$;

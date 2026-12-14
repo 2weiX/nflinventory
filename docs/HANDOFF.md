@@ -2,6 +2,21 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-12-14 · Claude Sonnet 5.5 · Feature B lots (claim C012), reviewer rejection round
+Status: Blocked (code done; migration not applied, service not restarted, no browser/DB checks)
+Branch / PR: ovn/featB-lots, no PR yet.
+What changed:
+- MCP tools `ebay_draft_lot`, `ebay_publish_lot`, `ebay_mark_lot_sold` written in `~/harness/nfl-mcp/draft_card.py`, registered in `nfl_mcp.py`, tests in `~/harness/nfl-mcp/test_lots.py` (8 pass with `~/collectingcards/.venv/bin/python -m pytest`). That repo's changes are UNCOMMITTED. Draft rolls back its DB reservation if eBay refuses.
+- The app's create/publish/sold routes now call those tools through the harness (`lib/lotMcp.ts`, dollars at the edge) instead of doing the eBay work themselves; each route first checks the lot/cards are visible to the signed-in user. Cancel stays app-side. `lib/lotDraft.ts` is kept (its tests still cover the logic).
+- `0011_lots.sql` now also grants the two new tables to the `nfl_mcp` role (the MCP cannot write them otherwise).
+Evidence: `node --test lib/lots.test.ts` 29/29 (incl. a new lotMcp test). Full `npm test`, typecheck and build NOT run: this checkout's node_modules is incomplete and a scratch install was denied.
+Open issues / next step (BLOCKED):
+- Apply `0011_lots.sql` to project ngxfvhlbrhlqarpwavcf: the Supabase tool call was denied in this session. Until it is applied the lot UI and the MCP tools fail on missing tables. Then verify tables, `cards.lot_id`, trigger `listings_refuse_lot_card`, and the nfl_mcp grant.
+- Restart the nfl-mcp service (no unit was visible to me) and check `tools/list` shows the three tools and health is ok.
+- Run the browser and database checks after that (select 2+ cards, List as a lot, /lots, mark sold; trigger refusal). Not done.
+- Noted: `ebay_import_sales` imports `sales_import`, which does not exist in `~/harness/nfl-mcp/`.
+Anything Dennis must do: grant the Supabase/migration access (or apply 0011 yourself), restart nfl-mcp, then the live checks; a real lot publish needs your go.
+
 ## 2026-12-14 · Claude Sonnet 5.5 · Feature B lots (claim C012), review fixes
 Status: In progress (app side built, tested, committed; INCOMPLETE: the MCP tools and the live migration)
 Branch / PR: ovn/featB-lots, no PR yet.

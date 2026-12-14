@@ -352,3 +352,21 @@ test("cancelLot: deletes the eBay offer and item, frees the cards; only a draft 
   await publishLot(newId(), "u1", { db: listed.db, env, fetch: ebay([]) });
   await assert.rejects(cancelLot(newId(), "u1", { db: listed.db, env, fetch: ebay([]) }), /cannot be cancelled/);
 });
+
+test("lotMcp: tools are called by name with dollars, cents come back from dollars", async () => {
+  const { draftLotViaMcp, markLotSoldViaMcp, callLotTool } = await import("./lotMcp.ts");
+  const sent: { name: string; arguments: Record<string, unknown> }[] = [];
+  const mk = (payload: unknown): typeof fetch => (async (_u: unknown, init: { body: string }) => {
+    sent.push(JSON.parse(init.body).params);
+    return new Response(JSON.stringify({ result: { content: [{ text: JSON.stringify(payload) }] } }), { status: 200 });
+  }) as unknown as typeof fetch;
+  const env = { HARNESS_SCAN_URL: "http://h/mcp", NFL_MCP_TOKEN: "t" };
+  const d = await draftLotViaMcp(env, ["a", "b"], 12050, mk({ lot_id: "L", offer_id: "O", sku: "lot-L", title: "T" }));
+  assert.equal(d.lotId, "L");
+  assert.deepEqual(sent[0], { name: "ebay_draft_lot", arguments: { card_ids: ["a", "b"], price: 120.5 } });
+  const s = await markLotSoldViaMcp(env, "L", undefined, mk({ cards: 3, total: "100.00" }));
+  assert.equal(s.totalCents, 10000);
+  assert.equal(sent[1].name, "ebay_mark_lot_sold");
+  await assert.rejects(callLotTool(env, "ebay_publish_lot", {}, mk({ error: "this lot is already sold" })), /already sold/);
+  await assert.rejects(callLotTool({}, "x", {}), (e: unknown) => e instanceof DraftError && e.code === "not_configured");
+});
