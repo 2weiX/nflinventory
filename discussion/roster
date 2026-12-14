@@ -13,3 +13,5 @@ proposer:    bin/hermes-round.sh   model=z-ai/glm-5.3-flash
 # Not a role bin/next hands out: the interactive session that files rounds by hand.
 operator:    (interactive)         model=claude-opus-5
 auxiliary:   (interactive)         model=claude-haiku-5-5
+
+opponent:    bin/chatgpt-round.sh   model=openai/gpt-6.1-sol
