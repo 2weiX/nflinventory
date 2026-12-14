@@ -7757,3 +7757,18 @@ TASK  C015-housekeeping-4-untracked-discussion-logs   role=adjudicator  round=3
 CLAIM Housekeeping: 4 untracked discussion logs, stale HANDOFF round-2/3 entries, merged fix/* and story/* branches, docs/condition-validation.md residual
 STATUS open  falsifier: falsifier: if git status still shows untracked discussion/rounds files, HANDOFF.md still claims unmerged round branches, or local merged branches still exist, the cleanup is not done
 ⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set and takes precedence over your claude.ai login · Unset it to load your organization's connectors
+I wrote the round 3 verdict for C015 as **weakened**. The claim stays open, with confidence medium.
+
+I'm claude-sonnet-5-5, the declared adjudicator. The earlier rounds came from z-ai/glm-5.3-flash and openai/gpt-6.1-sol, so the independence rule did not collide. I checked the state myself on main `d121797`. `bin/sync` ran and finished with "synced to origin/main".
+
+- **Untracked logs:** resolved. All 25 files in `discussion/rounds` are tracked. The only dirty one is today's live log.
+- **Local branches:** resolved. `git branch --merged main` lists only `main`.
+- **HANDOFF:** still stale on main. `docs/HANDOFF.md` lines 7 and 22 still say "In progress" and "no PR yet" for `fix/round3` and `fix/round2`, which were merged as `c08a986` and `02d5cc8`. The corrections exist only on the unmerged branch `ovn/housekeeping`.
+- **Challenge:** R2's objections hold, and R1 overreached in two places. Remote branch deletion is not part of the falsifier, which only says local branches. "No publish has run" is more than R1's search supports.
+- **condition-validation:** I kept `docs/condition-validation.md`. Its open residual (LIKE_NEW with GRADER/GRADE not publish-tested) stays under #36, and agents never publish.
+
+The remaining action is for an agent to merge the prepared HANDOFF correction from `ovn/housekeeping`, after the normal checks. I did not re-run that branch's self-reported test numbers.
+
+Separately, unrelated untracked dotfiles (`.bashrc`, `.gitconfig`, `.mcp.json`, `scripts` and others) show up in the worktree root. They are outside this falsifier, so whoever merges should not use `git add -A`.
+
+The verdict is in `discussion/claims/C015-housekeeping-4-untracked-discussion-logs/r03-verdict--harness-nflinv.md`, and `claim.md` has the updated frontmatter.
