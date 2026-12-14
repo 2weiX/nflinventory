@@ -2,6 +2,15 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-12-14 · Hermes GLM-flash · pricing on the card page (0.5.9) + comps env gap closed
+Status: Done (prod READY 3a2bd4a; harness service restarted; live-tested on one card)
+- OWNER REPORT: research page said "eBay search is not reachable" (CC_MCP_URL/CC_MCP_TOKEN were missing from the Vercel env - funnel verified working from outside, then both vars added via the CLI and the deploy picked them up). Owner request: pricing on the MAIN card page, "click a button, update price".
+- NEW: card page "Update price from eBay" -> POST /api/cards/[id]/price -> harness comps_refresh {card_id, overwrite:true}. overwrite (single card only) = the owner's explicit click: fetched median replaces the stored comp, an empty estimate gets filled, card_values logs source "comps". Bulk path keeps the C010 no-overwrite rule. The research page keeps the per-comp "use as comp / est." buttons (0.5.8) and now reaches the MCP.
+- LIVE-CAUGHT: the second comps_refresh of any card crashed with UniqueViolation on ebay_comps_cache_pkey - fixed with on-conflict upsert (harness commit, service restarted). Live verification: Ashton Jeanty #100, stored 1999 cents, current median 1999 from 38 asks, delta 0.
+- RULES: the harness MCP serves ONE configured user (NFL_MCP_USER_ID); a card from another account answers "card not found" from the button - the research page path (cc-mcp ebay_search) is user-independent. Values are euro; eBay asks are USD converted at display only - NOTE: comps_refresh stores the RAW USD median in cents; the euro ruling does NOT yet convert comp prices. Open question for the owner: convert comps at the fx seam or keep raw?
+Anything Dennis must do: hard-refresh a card page and try the button (header must read 0.5.9).
+
+
 ## 2026-12-14 · Hermes GLM-flash · scan fix: the pair request was over the edge cap (0.5.7), from the owner's PDF report
 Status: Done (merged to main as c91138c; Vercel production READY on it; header shows 0.5.7)
 Symptom (owner's PDF printout, 22:43): two geometry sheets (ebay 1.jpeg 6 backs, ebay.jpeg 5 fronts), every row "geometry · NN% sure" with ALL fields empty, "Pairing failed." at the top, no read, no checklist match, no rotation.
