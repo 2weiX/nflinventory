@@ -7705,3 +7705,13 @@ TASK  C012-feature-b-lots-select-n-cards-list-as-on   role=adjudicator  round=3
 CLAIM Feature-B lots: select N cards, list as one lot listing, lot sale marks every member card sold
 STATUS open  falsifier: falsifier: if the UI cannot turn a multi-card selection into a single eBay listing with a fitting headline and description, or a lot's sale does not mark all member cards sold while they are in_lot (and unlistable individually), the feature is not built
 ⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set and takes precedence over your claude.ai login · Unset it to load your organization's connectors
+I wrote the round 3 verdict for C012 as **open** (confidence medium) and ran `bin/sync`, which reindexed and synced to origin/main. The gate raised no objection, and my model (claude-sonnet-5-5) didn't collide with either earlier round. The verdict is in `r03-verdict--harness-nflinv.md`, and `claim.md` now has round 3 and confidence medium.
+
+- **Not built, but feasible:** no lot state exists anywhere in `supabase/`, `lib/` or `app/` (migrations stop at 0010). Nothing refutes the claim.
+- **Research round (r01) arithmetic:** r01 says the probe title is 66 characters, but I counted 69, so it was off by 3. Each player costs about 15 characters, not 11, so a 7-card title would run to about 129 characters, far over eBay's 80-character limit. r01's conclusion about the title still holds.
+- **Challenger's arithmetic:** r02's cent-split point is right. Splitting 1,000 cents three ways at 333 each loses a cent.
+- **r01's "proven live" claim:** weakened. The probes only created unpublished drafts, and publishing is forbidden here, so real publishability is untested.
+- **r02's objections:** I upheld O2, O3, O4 and O5. O6 (currency) I upheld in part.
+- **Both sides partly wrong:** r01 on the title length, "proven live" and the "convert" wording. r02 was only slightly wrong in treating draft acceptance as weak evidence.
+- **Left unresolved:** production publishability, and the choice between an `in_lot` status value and a `lot_id` column. The owner's ruling and the brief disagree on that second one.
+- **Build criteria:** the verdict lists five acceptance criteria for the lot story, covering exclusive membership, an 80-character title builder, an atomic sale cascade with an exact cent split, a reservation protocol, and explicit currency with per-card grades.
