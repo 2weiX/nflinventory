@@ -158,3 +158,42 @@ describe("C013: reader failures are visible", () => {
     assert.equal((out.cards[0] as { error: string }).error, "reader failed: boom");
   });
 });
+
+describe("geometry replies ride through the seam (WP3/WP4)", () => {
+  const rpc = (inner: unknown) => async () =>
+    new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: JSON.stringify(inner) }] } }), { status: 200 });
+  const env = { HARNESS_SCAN_URL: "http://harness.invalid/mcp", NFL_MCP_TOKEN: "t" };
+
+  it("a geometry card keeps its measured box and never becomes an error row", async () => {
+    // regression 2026-12-14: the seam turned every geometry card (no candidate)
+    // into an error row and dropped the box, so the page's pair_sheets path
+    // (which gates on cards[0].box) never fired - fronts/backs stayed separate
+    // and no measured rotation ever ran.
+    const box = { cx: 100, cy: 200, w: 300, h: 400, angle: -5, score: 8.02 };
+    const scan = harnessScanFromEnv(env, rpc({
+      mode: "geometry", dpi: 600, width: 2089, height: 2882,
+      cards: [{ index: 1, box, words: [["a"]], chars: [3, 2, 1, 4], ocr_deep: { turns: 2, sure: true }, flags: [], image_b64: "crop" }],
+    }) as unknown as typeof fetch);
+    const out = await scan(Buffer.from("x"), "image/jpeg");
+    const card = out.cards[0] as { box?: unknown; geometry?: boolean; error?: string; image_b64?: string };
+    assert.equal(card.error, undefined, "a geometry card must not be an error row");
+    assert.deepEqual(card.box, box);
+    assert.equal(card.geometry, true);
+    assert.equal(card.image_b64, "crop");
+    // pair_sheets needs the work copy's dpi + shape on the sheet reply
+    assert.equal(out.dpi, 600);
+    assert.equal(out.width, 2089);
+    assert.equal(out.height, 2882);
+    assert.equal(out.mode, "geometry");
+  });
+
+  it("a model card with a box AND a candidate still reads as a result row", async () => {
+    const scan = harnessScanFromEnv(env, rpc({
+      provider: "cli", model: "m",
+      cards: [{ index: 1, box: { cx: 1, cy: 1, w: 2, h: 3, angle: 0, score: 1 }, candidate: { player_names: "A B" } }],
+    }) as unknown as typeof fetch);
+    const out = await scan(Buffer.from("x"), "image/jpeg");
+    const card = out.cards[0] as { result?: { candidate: { player_names: string } } };
+    assert.equal(card.result?.candidate.player_names, "A B");
+  });
+});
