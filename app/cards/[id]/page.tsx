@@ -236,6 +236,8 @@ type DraftState =
 
 function EbayDraftButton({ cardId }: { cardId: string }) {
   const [state, setState] = useState<DraftState>({ kind: "idle" });
+  const [releaseMsg, setReleaseMsg] = useState<string | null>(null);
+  const [releasing, setReleasing] = useState(false);
   const authHeader = async () => ({ authorization: `Bearer ${(await supabase.auth.getSession()).data.session?.access_token ?? ""}` });
 
   async function create() {
@@ -244,6 +246,18 @@ function EbayDraftButton({ cardId }: { cardId: string }) {
     const j = await res.json().catch(() => ({}));
     if (res.ok) return setState({ kind: "done", draftsUrl: j.draftsUrl, already: !!j.already });
     setState(j.error === "not_connected" ? { kind: "connect" } : { kind: "error", message: j.message ?? "Could not create the draft." });
+  }
+
+  async function release() {
+    setReleasing(true);
+    setReleaseMsg(null);
+    try {
+      const res = await fetch("/api/ebay/draft", { method: "DELETE", headers: { ...(await authHeader()), "content-type": "application/json" }, body: JSON.stringify({ card_id: cardId }) });
+      const j = await res.json().catch(() => ({}));
+      setReleaseMsg(res.ok ? "Draft released. The card can go in a lot again." : (j.message ?? "Could not release the draft."));
+    } finally {
+      setReleasing(false);
+    }
   }
 
   async function connect() {
@@ -258,6 +272,10 @@ function EbayDraftButton({ cardId }: { cardId: string }) {
       <button className="btn w-full justify-center" disabled={state.kind === "working"} onClick={create}>
         {state.kind === "working" ? "Creating draft…" : "Create eBay draft"}
       </button>
+      <button className="text-xs text-zinc-500 underline" disabled={releasing} onClick={release}>
+        {releasing ? "Releasing draft…" : "Release draft"}
+      </button>
+      {releaseMsg && <p className="text-xs text-zinc-600">{releaseMsg}</p>}
       {state.kind === "done" && (
         <p className="text-xs text-emerald-700">
           {state.already ? "A draft already exists for this card. " : "Draft created. "}

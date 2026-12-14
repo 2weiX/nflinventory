@@ -377,7 +377,7 @@ test("lotMcp: tools are called by name with dollars, cents come back from dollar
 test("activeListingBlock / lotMemberBlock: plain-words refusals", () => {
   assert.equal(activeListingBlock({ player_names: "A", card_number: "1" }, []), null);
   assert.equal(activeListingBlock({ player_names: "A", card_number: "1" }, [{ status: "ended" }, { status: "sold" }]), null);
-  for (const status of ["draft", "active"]) assert.match(activeListingBlock({ player_names: "A", card_number: "1" }, [{ status }])!, /A #1 cannot go in a lot.*live eBay listing/);
+  for (const status of ["draft", "active"]) assert.match(activeListingBlock({ player_names: "A", card_number: "1" }, [{ status }])!, /A #1 cannot go in a lot.*has its own eBay draft/);
   assert.equal(lotMemberBlock(null, "draft"), null);
   assert.equal(lotMemberBlock("L", "sold"), null);
   assert.equal(lotMemberBlock("L", null), null);
@@ -389,7 +389,7 @@ test("createLotDraft: a card with an active individual eBay draft is refused, no
   const ids = tables.cards.map((c) => c.id as string);
   tables.listings.push({ card_id: ids[1], status: "draft", channel: "ebay" });
   const calls: Call[] = [];
-  await assert.rejects(createLotDraft(ids, 5000, "u1", { db, env, fetch: ebay(calls), newId }), (e: unknown) => e instanceof DraftError && e.code === "in_lot" && /Player 2 #102 cannot go in a lot.*live eBay listing/.test(e.message));
+  await assert.rejects(createLotDraft(ids, 5000, "u1", { db, env, fetch: ebay(calls), newId }), (e: unknown) => e instanceof DraftError && e.code === "in_lot" && /Player 2 #102 cannot go in a lot.*has its own eBay draft/.test(e.message));
   assert.equal(tables.lots.length, 0);
   assert.ok(tables.cards.every((c) => !c.lot_id));
   assert.equal(calls.filter((c) => !c.url.includes("/oauth2/")).length, 0);

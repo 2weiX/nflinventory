@@ -176,7 +176,6 @@ export async function ebayFetch(url: string, init: RequestInit, f: FetchLike, sl
 // --- orchestration --------------------------------------------------------------------------------------
 
 export type DraftResult = { offerId: string; listingId: string | null; sku: string; draftsUrl: string; already: boolean };
-
 type Deps = { db: SupabaseClient; env: EbayEnv; fetch?: FetchLike; sleep?: Sleep };
 
 export async function createDraft(cardId: string, userId: string, deps: Deps): Promise<DraftResult> {
@@ -236,4 +235,51 @@ export async function createDraft(cardId: string, userId: string, deps: Deps): P
     .single();
   if (saveErr) throw new DraftError("save_failed", `The eBay draft exists (offer ${offerId}) but saving it here failed: ${saveErr.message}`);
   return { offerId, listingId: row.id as string, sku, draftsUrl: DRAFTS_URL, already: false };
+}
+
+export type ReleaseResult = { released: true; ebayOfferDeleted: boolean };
+
+/** S11 lifecycle: release a card's UNPUBLISHED draft. The local listings row is only
+ * deleted after eBay's side is accounted for: a GET that 404s proves the offer is gone
+ * (a Seller-Hub-deleted draft), a live UNPUBLISHED offer is deleted on eBay first, and a
+ * PUBLISHED offer is refused - that one is ended in Seller Hub, not here. A card with no
+ * eBay connection is refused rather than blindly deleting the local row. */
+export async function releaseDraft(cardId: string, userId: string, deps: Deps): Promise<ReleaseResult> {
+  const f = deps.fetch ?? fetch;
+  const cfg = ebayConfig(deps.env);
+  const secret = deps.env.EBAY_TOKEN_ENCRYPTION_KEY;
+  if (!cfg || !secret) throw new DraftError("not_configured", "eBay is not configured on the server (missing EBAY_* settings).");
+
+  const { data: row } = await deps.db.from("listings").select("id, external_id").eq("card_id", cardId).eq("channel", "ebay").eq("status", "draft").limit(1).maybeSingle();
+  if (!row) throw new DraftError("not_found", "This card has no eBay draft to release.");
+
+  const { data: tok } = await deps.db.from("ebay_tokens").select("refresh_token_enc").eq("user_id", userId).maybeSingle();
+  if (!tok) throw new DraftError("not_connected", "Connect your eBay account first.");
+
+  let access: string;
+  try {
+    access = (await refreshAccessToken(cfg, decrypt(tok.refresh_token_enc as string, secret), f)).accessToken;
+  } catch {
+    throw new DraftError("not_connected", "Your eBay connection expired. Connect your eBay account again.");
+  }
+  const headers = { authorization: `Bearer ${access}`, "content-language": "en-US" };
+  const base = `${apiBase(cfg)}/sell/inventory/v1`;
+  const offerId = row.external_id as string;
+  let ebayOfferDeleted = false;
+  if (offerId) {
+    const probe = await f(`${base}/offer/${encodeURIComponent(offerId)}`, { method: "GET", headers });
+    if (probe.status !== 404) {
+      if (!probe.ok) throw new DraftError("ebay_error", ebayErrorMessage(probe.status, await probe.json().catch(() => null)));
+      const offer = (await probe.json().catch(() => null)) as { status?: string } | null;
+      if (offer?.status === "PUBLISHED") throw new DraftError("ebay_error", "This draft is already live on eBay. End it in Seller Hub first; then this release cleans up the local row.");
+      const del = await f(`${base}/offer/${encodeURIComponent(offerId)}`, { method: "DELETE", headers });
+      if (del.status !== 204 && del.status !== 404) throw new DraftError("ebay_error", ebayErrorMessage(del.status, await del.json().catch(() => null)));
+      ebayOfferDeleted = true;
+    } else {
+      ebayOfferDeleted = true; // already gone on eBay
+    }
+  }
+  const { error: delErr } = await deps.db.from("listings").delete().eq("id", row.id as string);
+  if (delErr) throw new DraftError("save_failed", `The eBay offer is gone, but deleting the local draft row failed: ${delErr.message}`);
+  return { released: true, ebayOfferDeleted };
 }

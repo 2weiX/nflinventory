@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { buildAspects, buildInventoryItem, buildOffer, conditionFor, createDraft, DraftError, ebayFetch, skuFor } from "./ebayDraft.ts";
+import { buildAspects, buildInventoryItem, buildOffer, conditionFor, createDraft, DraftError, ebayFetch, releaseDraft, skuFor } from "./ebayDraft.ts";
 import { decrypt, encrypt, makeState, readState, safeReturnPath } from "./ebayAuth.ts";
 import { challengeResponse, eraseEbayData } from "./ebayDeletion.ts";
 import { ebayTitle } from "./format.ts";
@@ -104,11 +104,13 @@ test("eBay validation errors are quoted, not retried", async () => {
 
 function fakeDb(opts: { card?: unknown; token?: boolean; existing?: unknown }) {
   const inserts: { table: string; row: unknown }[] = [];
+  const deletes: { table: string; id?: string }[] = [];
   const db = {
     from(table: string) {
       const b: Record<string, unknown> = {};
       for (const m of ["select", "eq", "limit"]) b[m] = () => b;
       b.insert = (row: unknown) => (inserts.push({ table, row }), b);
+      b.delete = () => b;
       const one = () => {
         if (table === "cards") return { data: opts.card ?? null, error: null };
         if (table === "ebay_tokens") return { data: opts.token ? { refresh_token_enc: encrypt("refresh-1", SECRET) } : null, error: null };
@@ -117,10 +119,16 @@ function fakeDb(opts: { card?: unknown; token?: boolean; existing?: unknown }) {
       };
       b.maybeSingle = async () => one();
       b.single = async () => ({ data: { id: "L1" }, error: null });
+      // the delete().eq("id", ...) chain resolves as a thenable, like the real client
+      b.then = (res: (v: unknown) => void) => {
+        if (table === "listings" && typeof b.id === "string") deletes.push({ table, id: b.id });
+        res({ error: null });
+      };
+      b.eq = (col: string, val: unknown) => { if (col === "id" && typeof val === "string") b.id = val; return b; };
       return b;
     },
   } as unknown as SupabaseClient;
-  return { db, inserts };
+  return { db, inserts, deletes };
 }
 
 function mockEbay(calls: { url: string; method: string; body?: string }[]) {
@@ -166,6 +174,56 @@ test("a card that already has a draft does not create a second one", async () =>
   assert.deepEqual([r.offerId, r.already], ["OLD", true]);
   assert.equal(calls.length, 0);
   assert.equal(inserts.length, 0);
+});
+
+// --- releaseDraft -----------------------------------------------------------------------------------
+
+test("release: an offer still live (unpublished) is deleted on eBay, then the local row", async () => {
+  const { db, deletes } = fakeDb({ token: true, existing: { id: "L9", external_id: "OFFER-7" } });
+  const calls: { url: string; method: string }[] = [];
+  const f = async (url: string, init?: RequestInit) => {
+    calls.push({ url, method: init?.method ?? "GET" });
+    if (url.includes("/oauth2/token")) return new Response('{"access_token":"at"}', { status: 200 });
+    if (url.endsWith("/offer/OFFER-7") && (init?.method ?? "GET") === "GET") return new Response('{"offerId":"OFFER-7","status":"UNPUBLISHED"}', { status: 200 });
+    if (url.endsWith("/offer/OFFER-7") && init?.method === "DELETE") return new Response(null, { status: 204 });
+    return new Response("{}", { status: 404 });
+  };
+  const r = await releaseDraft(card.id, "u1", { db, env, fetch: f });
+  assert.deepEqual(r, { released: true, ebayOfferDeleted: true });
+  assert.ok(calls.some((c) => c.method === "DELETE" && c.url.endsWith("/offer/OFFER-7")));
+  assert.deepEqual(deletes, [{ table: "listings", id: "L9" }]);
+});
+
+test("release: an offer already gone on eBay (Seller-Hub-deleted draft) cleans up locally only", async () => {
+  const { db, deletes } = fakeDb({ token: true, existing: { id: "L9", external_id: "OFFER-7" } });
+  const calls: { url: string; method: string }[] = [];
+  const f = async (url: string, init?: RequestInit) => {
+    calls.push({ url, method: init?.method ?? "GET" });
+    if (url.includes("/oauth2/token")) return new Response('{"access_token":"at"}', { status: 200 });
+    return new Response("{}", { status: 404 }); // the GET offer 404s
+  };
+  const r = await releaseDraft(card.id, "u1", { db, env, fetch: f });
+  assert.deepEqual(r, { released: true, ebayOfferDeleted: true });
+  assert.ok(!calls.some((c) => c.method === "DELETE")); // nothing to delete on eBay
+  assert.deepEqual(deletes, [{ table: "listings", id: "L9" }]);
+});
+
+test("release: a PUBLISHED offer is refused and nothing is deleted anywhere", async () => {
+  const { db, deletes } = fakeDb({ token: true, existing: { id: "L9", external_id: "OFFER-7" } });
+  const f = async (url: string, init?: RequestInit) => {
+    if (url.includes("/oauth2/token")) return new Response('{"access_token":"at"}', { status: 200 });
+    return new Response('{"offerId":"OFFER-7","status":"PUBLISHED"}', { status: 200 });
+  };
+  await assert.rejects(releaseDraft(card.id, "u1", { db, env, fetch: f }), (e: unknown) => e instanceof DraftError && /already live on eBay/.test(e.message));
+  assert.equal(deletes.length, 0);
+});
+
+test("release: no draft row or no eBay connection is refused without deleting anything", async () => {
+  const none = fakeDb({ token: true, existing: false }); // false = no listings row (null falls back to a row in the fake)
+  await assert.rejects(releaseDraft(card.id, "u1", { db: none.db, env, fetch: mockEbay([]) }), (e: unknown) => e instanceof DraftError && e.code === "not_found");
+  const noTok = fakeDb({ token: false, existing: { id: "L9", external_id: "OFF" } });
+  await assert.rejects(releaseDraft(card.id, "u1", { db: noTok.db, env, fetch: mockEbay([]) }), (e: unknown) => e instanceof DraftError && e.code === "not_connected");
+  assert.equal(none.deletes.length + noTok.deletes.length, 0);
 });
 
 // --- crypto / state / deletion challenge ------------------------------------------------------------

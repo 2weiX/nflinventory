@@ -10,13 +10,13 @@ export function activeListingBlock(
   listings: { status: string | null }[],
 ): string | null {
   return listings.some((l) => l.status !== null && ACTIVE_LISTING_STATUSES.includes(l.status))
-    ? `${c.player_names} #${c.card_number} cannot go in a lot: it has its own live eBay listing or draft. End or cancel that first.`
+    ? `${c.player_names} #${c.card_number} cannot go in a lot: it has its own eBay draft. Use "Release draft" on its card page first (a Seller-Hub-deleted draft releases cleanly).`
     : null;
 }
 
-/** A card in a live lot (draft or listed) sells through the lot's mark-sold, never individually. */
+/** A card in a live lot (draft or listed) sells through the lot's mark-sold; its status cannot change on its own. */
 export function lotMemberBlock(lotId: string | null | undefined, lotStatus: string | null | undefined): string | null {
   return lotId && (lotStatus === "draft" || lotStatus === "listed")
-    ? "This card is part of a live lot. Mark the lot sold on the Lots page; a lot member is never sold or changed on its own."
+    ? "This card is part of a live lot. Mark the lot sold on the Lots page; a lot member cannot be sold or have its status changed on its own."
     : null;
 }

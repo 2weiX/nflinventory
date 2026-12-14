@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { money, toCents } from "@/lib/format";
+import { money, moneyField, MONEY_HINT } from "@/lib/format";
 import { checkManualValue, sortHistory, sourceLabel, type CardValue } from "@/lib/values";
 
 /** Value history for one card (date, value, source) plus a form to record a manual value. */
@@ -21,8 +21,9 @@ export default function ValueHistory({ cardId, onRecorded }: { cardId: string; o
   useEffect(() => { load(); }, [load]);
 
   async function record() {
-    const cents = toCents(price);
+    const { cents, bad } = moneyField(price);
     const v = checkManualValue(cents, source);
+    if (bad) return setErr(MONEY_HINT);
     if (!v.ok || cents === null) return setErr(v.ok ? "Enter a price." : v.error);
     const ins = await supabase.from("card_values").insert({ card_id: cardId, value_cents: cents, source: v.source });
     if (ins.error) return setErr(ins.error.message);
