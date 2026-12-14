@@ -6439,3 +6439,37 @@ All evidence is in hand and cross-checked. Writing the round file:
 ☤ Hermes
 File written. Now running bin/sync as instructed:
 ────────────────────────────────────────
+
+💻 $ bin/sync  2.9s
+💻 $ git log --oneline -2 + 1 command  0.1s
+
+────────────────────────────────────────
+Sync succeeded: committed bae4459 and pushed to origin/main. The modified log is today
+'s live session log, still being appended by the loop — expected.
+
+Report in STE style, brief.
+∴ Thought for 0s · Sync succeeded: committed bae4459 and pushed to origin/main.
+────────────────────────────────────────
+
+────────────────────────────────────────
+☤ Hermes
+Done. Round written and synced to origin/main as bae4459.
+
+Findings (all first-party repo state, read 2026-12-14 at main addfa5c; no external sources, so no commercial-interest flags):
+
+- 4 untracked logs — resolved. The 4 logs (2026-12-10 to 12-13, each written 04:00 by the loop cron) were committed in d946b65 (2026-12-13 22:55), the same commit that filed this claim. Repo now has 0 untracked files.
+- Stale HANDOFF entries — still true on main. docs/HANDOFF.md:7 and :22 say "fix/round3 / fix/round2, no PR yet", but both branches merged as 02d5cc8 (2026-12-04 19:07) and c08a986 (2026-12-05 13:42). The corrected entries already exist unmerged on branch ovn/housekeeping (33b8b79/94dc0b4, 2026-12-14 08:17) — their diff verified, their test numbers not re-run by me.
+- Merged branches — mostly clean. No local fix/* or story/* branches exist. Remote origin/story/comp-price is merged and still exists; origin/story/merge-policy is patch-equivalent to main's squash 246828e and still exists. Deletion is a decision, not a fact gap. Adjacent: origin/docs/board-issues and docs/project-board are NOT merged.
+- condition-validation.md residual — real and open. LIKE_NEW (2750) + GRADER/GRADE descriptors were never publish-tested; no publish outcome exists anywhere in the repo yet. It gates S11 and S15 (docs/STORIES.md:44,48).
+
+Falsifier: one of three conditions still true (HANDOFF text), so cleanup is not fully done — the live residue is only the HANDOFF wording, and its fix is waiting on the ovn/housekeeping merge.
+────────────────────────────────────────
+
+Resume this session with:
+  hermes --resume local-070b50a5a559ad381738413a77f6eedf28be2694ffb2e419dad2f9b89a91cf91
+  hermes -c "C015 housekeeping research round 1"
+
+Session:        local-070b50a5a559ad381738413a77f6eedf28be2694ffb2e419dad2f9b89a91cf91
+Title:          C015 housekeeping research round 1
+Duration:       1m 13s
+Messages:       32 (1 user, 30 tool calls)
