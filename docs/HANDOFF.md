@@ -2,6 +2,12 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-12-14 · Claude (Sonnet 5.5) · C011 Feature A: reviewer rejection follow-up
+Status: Blocked (migration 0012 not applied, services not restarted, no live preview)
+Done: full suite 118/118 and `tsc --noEmit` clean, run in a writable copy of HEAD (this worktree's node_modules is read-only and incomplete, which is why two tests failed to load here: papaparse missing). Harness changes committed: ~/ebay-mcp 661c779, ~/harness 159bab7 (only my files; unrelated dirty files left alone).
+Not done, and why: Supabase MCP calls are denied in this session, so 0012 is NOT applied and the sync still fails on every call until it is. No systemd user bus here, so ebay-mcp (8748) and nfl-mcp (8744) are NOT restarted; both answer but run the old code until restarted. No live dry-run, so GetOrders parsing, counts and date range are unverified; the 60-day SoldList / ~90-day GetOrders limit is from API docs, not a probe. The two independent review rounds and the end-to-end check were not run.
+Anything Dennis must do: apply 0012 (additive); `systemctl --user restart ebay-mcp nfl-mcp` and health-check; run Preview on the Sales page and compare to Seller Hub; then the review rounds and merge.
+
 ## 2026-12-14 · Claude (Sonnet 5.5) · C011 Feature A: eBay sales import (review fixes)
 Status: In progress (code fixed and tested; NOT shippable until 0012 is applied and the services restarted)
 Branch / PR: ovn/featA-sales-import (no PR yet)
