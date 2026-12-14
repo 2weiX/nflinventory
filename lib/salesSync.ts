@@ -35,19 +35,20 @@ export function parseSyncReply(raw: unknown): SyncResult {
   };
 }
 
-export type SyncDeps = { env: Record<string, string | undefined>; fetch?: typeof fetch };
+export type SyncDeps = { env: Record<string, string | undefined>; seller: string; fetch?: typeof fetch };
 
 /** Runs the harness tool. `dryRun` previews without writing. */
 export async function runSalesSync(dryRun: boolean, deps: SyncDeps): Promise<SyncResult> {
   const url = deps.env.HARNESS_SCAN_URL;
   const token = deps.env.NFL_MCP_TOKEN;
   if (!url || !token) throw new Error("HARNESS_SCAN_URL or NFL_MCP_TOKEN is not set");
+  if (!deps.seller) throw new Error("No eBay seller is connected.");
   const f = deps.fetch ?? fetch;
   const res = await f(url, {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}` },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
-      params: { name: "ebay_import_sales", arguments: { dry_run: dryRun } } }),
+      params: { name: "ebay_import_sales", arguments: { dry_run: dryRun, seller: deps.seller } } }),
     cache: "no-store",
     signal: AbortSignal.timeout(55_000),
   });

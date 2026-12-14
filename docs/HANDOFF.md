@@ -2,15 +2,15 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
-## 2026-12-14 · Claude (Sonnet 5.5) · C011 Feature A: eBay sales import
-Status: In progress (code done and tested; migration 0012 NOT applied, MCP services NOT restarted)
+## 2026-12-14 · Claude (Sonnet 5.5) · C011 Feature A: eBay sales import (review fixes)
+Status: In progress (code fixed and tested; NOT shippable until 0012 is applied and the services restarted)
 Branch / PR: ovn/featA-sales-import (no PR yet)
-What changed: `supabase/migrations/0012_sales_import.sql` (sales.source, ebay_item_id, ebay_transaction_id + unique index; additive).
-App: `lib/salesSync.ts` (+test), `POST /api/ebay/sales-sync` (?preview=1 = dry run), Sales page "Preview eBay sales" / "Sync eBay sales" with counts and the review list, card detail marks imported sales. Harness side (outside this repo): `~/ebay-mcp/sales_import.py` (SoldList XML parse, title parse, scoring, idempotent run_import), tools `ebay_sold` + `ebay_import_sales` in ebay_mcp.py, `ebay_import_sales` in nfl_mcp.py/draft_card.py (the app calls this one), tests `test_sales_import.py`.
-Rules chosen: price = item price (TransactionPrice, else TotalPrice minus buyer-paid shipping/handling; tax stays in, noted on the sale); sold date = owner's Europe/Berlin day; quantity>1 sales and weak/ambiguous title matches go to review, never guessed; cards already bound to another eBay sale are never re-matched; a hand-recorded eBay sale of the same card is stamped, not doubled; SoldList reaches back 60 days only (API cap), so "no date limit" backfill needs an eBay CSV.
-Evidence: sales-import python tests 12 OK; test_ebay_mcp.py OK; nfl-mcp pytest 27 pass; salesSync node tests 4 pass; tsc shows no errors in new files (worktree has no node_modules, @types/react missing, so full typecheck/npm test not run; cardScan/entry tests need papaparse). The live SoldList XML shape was NOT probed (tool permission denied): the parser follows the eBay docs and is tolerant, verify with a dry run.
-Open issues / next step: apply 0012, restart ebay-mcp and nfl-mcp units, run a dry run from the Sales page, then merge.
-Anything Dennis must do: apply migration 0012 (Supabase MCP apply_migration was not permitted here); restart the two services. Note C012 also plans a 0011 migration; 0012 was chosen to avoid the clash.
+What changed: supabase/migrations/0012_sales_import.sql (additive); lib/salesSync.ts (+test), POST /api/ebay/sales-sync, Sales page sync action, card detail. Harness side (outside repo): ~/ebay-mcp/sales_import.py, ebay_mcp.py, ~/harness/nfl-mcp/draft_card.py.
+Review fixes: (1) seller binding: the route reads the caller's own ebay_tokens.ebay_username (RLS) and sends it as `seller`; the harness (draft_card.own_seller, and ebay_mcp.import_sales for the standalone service) resolves the seller from the authenticated user's own grant and refuses any other seller or a user with no grant. It no longer falls back to "alphabetically first grant". (2) Full checks run in a writable copy ($TMPDIR, since this worktree's node_modules is read-only): npm test 118/118, tsc --noEmit clean. Python: nfl-mcp 29 pass (incl. new test_own_seller.py), ebay-mcp 14 pass.
+Backfill: eBay's Trading SoldList is capped at 60 days by the API itself, and GetOrders/Fulfillment reach ~90 days; nothing older is exposed by any API this token can call. So "everything eBay still has" via API = SoldList now. Older sales need an eBay Seller Hub CSV export (Reports > Downloads, Orders), which is not built; the UI says the window is 60 days. Needs Dennis's decision whether to build the CSV import as its own story.
+Evidence NOT obtained: migration 0012 not applied (Supabase MCP calls were denied here); services not restarted (no systemd bus in the sandbox); the live SoldList response was not probed (the eBay trading_api tool was denied), so the parser is validated against the documented shape only.
+Open issues / next step: apply 0012, restart ebay-mcp and nfl-mcp (user units), then run "Preview eBay sales" on the Sales page, check the parsed counts against Seller Hub, then sync and merge. Note C012 plans 0011; 0012 chosen to avoid the clash.
+Anything Dennis must do: apply 0012; restart the two services and health-check them; decide on the CSV backfill.
 
 ## 2026-12-05 · Claude Sonnet 5.5 · fix round 3 (Fable review #2)
 Status: In progress (all 11 fixes coded; npm test 106/106 and typecheck green; `next build` could NOT run here)

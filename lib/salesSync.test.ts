@@ -27,18 +27,23 @@ test("parseSyncReply surfaces an error reply and refuses junk", () => {
 test("runSalesSync posts the tool call with dry_run and the bearer token", async () => {
   let seen: { url: string; init: RequestInit } | null = null;
   const f = (async (url: string, init: RequestInit) => { seen = { url, init }; return new Response(rpc(reply)); }) as unknown as typeof fetch;
-  const r = await runSalesSync(true, { env, fetch: f });
+  const r = await runSalesSync(true, { env, seller: "daiberd", fetch: f });
   assert.equal(r.counts.updated, 2);
   const body = JSON.parse(String(seen!.init.body));
   assert.equal(body.params.name, "ebay_import_sales");
   assert.equal(body.params.arguments.dry_run, true);
+  assert.equal(body.params.arguments.seller, "daiberd");
   assert.equal((seen!.init.headers as Record<string, string>).authorization, "Bearer tok");
 });
 
 test("runSalesSync fails readably: missing env, HTTP error, tool error", async () => {
-  await assert.rejects(runSalesSync(true, { env: {} }), /not set/);
+  await assert.rejects(runSalesSync(true, { env: {}, seller: "daiberd" }), /not set/);
   const f500 = (async () => new Response("x", { status: 500 })) as unknown as typeof fetch;
-  await assert.rejects(runSalesSync(true, { env, fetch: f500 }), /500/);
+  await assert.rejects(runSalesSync(true, { env, seller: "daiberd", fetch: f500 }), /500/);
   const ferr = (async () => new Response(rpc({ error: "no eBay OAuth grant stored" }))) as unknown as typeof fetch;
-  await assert.rejects(runSalesSync(false, { env, fetch: ferr }), /no eBay OAuth grant/);
+  await assert.rejects(runSalesSync(false, { env, seller: "daiberd", fetch: ferr }), /no eBay OAuth grant/);
+});
+
+test("runSalesSync refuses to run without a bound seller", async () => {
+  await assert.rejects(runSalesSync(true, { env, seller: "" }), /No eBay seller/);
 });
