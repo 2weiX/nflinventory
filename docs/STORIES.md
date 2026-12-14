@@ -310,6 +310,53 @@ the app. What he wants instead is a **mass-entry grid that emulates his Google S
 - [ ] After every submit: a summary line - N cards created, N matched to the platform, N in review, N unverified - and the review list is one click, not a wall.
 - [ ] The cache records which set version it came from (the MCP's checklist date) so a stale cache is visible; a refresh button re-pulls one set.
 
+## S19 · The card-page pricing panel 🔜 P1 (owner request, issues #56 #57 #58)
+
+*As Dennis, I click one pricing button on a card and see one honest number story: the last
+SOLD price the platform knows, the platform's stored ESTIMATE (its two methods and provenance),
+the three current eBay ASKS, and the PSA 10 (or its estimate) - and the button writes the
+right one into the card's price, in euro.*
+
+Consolidates the redundant buttons (#58) and makes the platform's estimate science visible
+(#57) and the raw/PSA10 data on the card view (#56). The price source is market data for
+every user (ruling of 14 Dec, price route). Sources in priority order:
+
+- [ ] **Sold price (last resort today, real source when access lands):** eBay sold data has no
+      first-party path (Marketplace Insights closed); the sold layer comes from the SCP
+      nightly aggregates or ReefAPI/130point when wired. Until then the panel says "no sold
+      price on file" rather than showing an ask as a sale.
+- [ ] **Platform stored estimate:** the cc price database's `price_estimate` (two methods,
+      tier-median and ladder-derivation; never mixed with real comps) via the cc-mcp `pc`
+      tool - the app card resolves to a cc product by line-slug + year (the room-stats
+      ingest pattern), the variant by card number + parallel. Display: the stored estimate,
+      with the alt estimate beside it only where they differ by more than 2x (Option 3).
+- [ ] **Live eBay asks:** the existing comps route (last 3 asks, converted to EUR).
+- [ ] **PSA 10:** the graded column the cc data carries (G9/PSA10 per variant), else
+      "no PSA 10 on file" - never interpolated silently.
+- [ ] **The write:** exact-card asks -> comp; anything weaker -> estimate only; the cc
+      estimate fills estimate_cents with source "cc-estimate" when eBay has nothing at all.
+      All values in EUR at the daily rate (0.5.11 shape).
+- [ ] One button, one panel on the card page; the research page keeps the deep view. The
+      redundant second button goes away.
+- [ ] Tests: tier ladder, EUR conversion, estimate-vs-comp write rules, cc pc reply parsing.
+
+---
+
+## S20 · Save stays on the card view 🔜 P2 (owner request, issue #54)
+
+*As Dennis, I edit a card, hit save, and stay on the card - the save applies and the view
+stays; I navigate away myself.*
+
+- [ ] The card page's save keeps the current card mounted: apply the row, refresh the state
+      in place, show "Saved." - no redirect to the inventory list. "Save & add another" keeps
+      its existing behavior (that is the next-card flow, by design).
+- [ ] A stale-row guard: if another user changed the card meanwhile, the save surfaces the
+      conflict instead of silently overwriting.
+- [ ] Tests: save-no-redirect, the add-another redirect preserved.
+
+---
+
+
 ## S18 · Magic-link sign-in and password reset 🔜 P1 (owner request, issue #47)
 
 *As Dennis, I enter only my email and get a link that signs me in - and if I forget the
