@@ -2,6 +2,13 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-12-14 · Hermes GLM-flash · comps in EUR + the estimate ladder (0.5.11)
+Status: Done (prod READY b8b6cca)
+- CURRENCY: comps are now recorded AND shown in EUR. The price route and the research comps route convert the fetched USD asks at the daily reference rate (lib/fx usdToEurCents, half-up like the harness's Decimal; rate + date named in every reply); the rate is refused, never guessed (503 with a plain message).
+- ESTIMATES (owner request): the price button walks a ladder - exact card -> set (player + set + year, any parallel/number) -> player + year. The first tier with asks wins; an exact match writes comp_cents (estimate only if empty); a relaxed match writes estimate_cents ONLY, never comp_cents, and the value-history source says comps-set / comps-player so the audit trail shows it is not a comp for the exact card. The button's message names the tier and the query. Exhausted ladder = a plain "no asking prices even relaxed" error.
+- Both routes cache the converted comps in ebay_comps_cache, so the research page and the card button show the same numbers.
+Anything Dennis must do: nothing.
+
 ## 2026-12-14 · Hermes GLM-flash · price pulls are market data for every user (0.5.10)
 Status: Done (prod READY f65b9e3)
 - OWNER RULING (chat): card prices can be exposed to ANY user of the app, just like to the coworker and the telegram bot. The 0.5.9 button rode the harness's single-user DB session (NFL_MCP_USER_ID) and answered "card not found" for every other account - that is retired for the PRICE path.
