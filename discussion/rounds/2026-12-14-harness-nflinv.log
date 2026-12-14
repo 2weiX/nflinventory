@@ -7620,3 +7620,55 @@ Wrote [r02-challenge--gpt-6-1-sol.md](discussion/claims/C014-open-issue-batch-au
 
 Independence check passed. `bin/sync` was blocked by the privacy gate flagging a test-fixture number in the harness-generated log. Nothing was committed or pushed.
 sync failed, stopping
+[09:08] round 1/8  role=challenger  via bin/chatgpt-round.sh
+TASK  C015-housekeeping-4-untracked-discussion-logs   role=challenger  round=2
+CLAIM Housekeeping: 4 untracked discussion logs, stale HANDOFF round-2/3 entries, merged fix/* and story/* branches, docs/condition-validation.md residual
+STATUS open  falsifier: falsifier: if git status still shows untracked discussion/rounds files, HANDOFF.md still claims unmerged round branches, or local merged branches still exist, the cleanup is not done
+[0m
+> build · openai/gpt-6.1-sol
+[0m
+[0m→ [0mRead AGENTS.md
+[0m→ [0mRead discussion/claims/C015-housekeeping-4-untracked-discussion-logs
+[0m→ [0mRead discussion/roster
+[0m→ [0mRead bin/sync
+[0m→ [0mRead bin/chatgpt-round.sh
+[0m→ [0mRead discussion/claims/C015-housekeeping-4-untracked-discussion-logs/r01-research--harness-nflinv.md
+[0m→ [0mRead discussion/claims/C015-housekeeping-4-untracked-discussion-logs/claim.md
+[0m
+[0m$ [0mgit status --short && git diff && git log --oneline -10
+M discussion/rounds/2026-12-14-harness-nflinv.log
+diff --git a/discussion/rounds/2026-12-14-harness-nflinv.log b/discussion/rounds/2026-12-14-harness-nflinv.log
+index b192d97..7e55b36 100644
+--- a/discussion/rounds/2026-12-14-harness-nflinv.log
++++ b/discussion/rounds/2026-12-14-harness-nflinv.log
+@@ -7620,3 +7620,17 @@ Wrote [r02-challenge--gpt-6-1-sol.md](discussion/claims/C014-open-issue-batch-au
+ 
+ Independence check passed. `bin/sync` was blocked by the privacy gate flagging a test-fixture number in the harness-generated log. Nothing was committed or pushed.
+ sync failed, stopping
++[09:08] round 1/8  role=challenger  via bin/chatgpt-round.sh
++TASK  C015-housekeeping-4-untracked-discussion-logs   role=challenger  round=2
++CLAIM Housekeeping: 4 untracked discussion logs, stale HANDOFF round-2/3 entries, merged fix/* and story/* branches, docs/condition-validation.md residual
++STATUS open  falsifier: falsifier: if git status still shows untracked discussion/rounds files, HANDOFF.md still claims unmerged round branches, or local merged branches still exist, the cleanup is not done
++[0m
++> build · openai/gpt-6.1-sol
++[0m
++[0m→ [0mRead AGENTS.md
++[0m→ [0mRead discussion/claims/C015-housekeeping-4-untracked-discussion-logs
++[0m→ [0mRead discussion/roster
++[0m→ [0mRead bin/sync
++[0m→ [0mRead bin/chatgpt-round.sh
++[0m→ [0mRead discussion/claims/C015-housekeeping-4-untracked-discussion-logs/r01-research--harness-nflinv.md
++[0m→ [0mRead discussion/claims/C015-housekeeping-4-untracked-discussion-logs/claim.md
+8cf1298 discussion: round on C014-open-issue-batch-audit-residue-43-45-46-
+8961cd9 discussion: housekeeping
+b308442 discussion: round on C013-scan-reliability-the-2026-12-13-22-50-ru
+2b2d5c5 discussion: housekeeping
+01ddd94 discussion: round on C012-feature-b-lots-select-n-cards-list-as-on
+adac791 discussion: housekeeping
+e5ff568 discussion: round on C011-feature-a-ebay-sales-import-getmyebaysel
+347a85c discussion: housekeeping
+1bae2db discussion: housekeeping
+bae4459 discussion: round on C015-housekeeping-4-untracked-discussion-logs
+[0m
+[0m% [0mPatch 1 file
+The prior round already establishes that the four logs are tracked and the local branches are gone. I’ll focus the challenge on the remaining scope and evidence gaps, using the binding filename tag `gpt-6-1-sol`.
