@@ -7731,3 +7731,8 @@ The verdict file is `discussion/claims/C013-scan-reliability-the-2026-12-13-22-5
 - **Settle condition:** merge the app branch, restart nfl-mcp, run one injected CLI failure, and confirm the per-crop cause, the batch note and a `causes=` line in `scan_diag.log`.
 
 I didn't re-run pytest or npm; those counts are R1's. The harness fix was co-authored by Claude Sonnet 5.5. I disclosed that in the verdict, since it's a commit rather than a round on this claim.
+[09:12] round 5/8  role=adjudicator  via bin/claude-round.sh
+TASK  C014-open-issue-batch-audit-residue-43-45-46-   role=adjudicator  round=3
+CLAIM Open-issue batch: audit residue #43 #45 #46 #48 #40 and functional gaps #38 #37 #42 from the GitHub tracker
+STATUS open  falsifier: falsifier: if the named issues remain open on GitHub after the wave (verified by the API), with fixes merged and tests added per each issue's own description, the batch is not done
+⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set and takes precedence over your claude.ai login · Unset it to load your organization's connectors
