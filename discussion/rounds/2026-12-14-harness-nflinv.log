@@ -7715,3 +7715,8 @@ I wrote the round 3 verdict for C012 as **open** (confidence medium) and ran `bi
 - **Both sides partly wrong:** r01 on the title length, "proven live" and the "convert" wording. r02 was only slightly wrong in treating draft acceptance as weak evidence.
 - **Left unresolved:** production publishability, and the choice between an `in_lot` status value and a `lot_id` column. The owner's ruling and the brief disagree on that second one.
 - **Build criteria:** the verdict lists five acceptance criteria for the lot story, covering exclusive membership, an 80-character title builder, an atomic sale cascade with an exact cent split, a reservation protocol, and explicit currency with per-card grades.
+[09:11] round 4/8  role=adjudicator  via bin/claude-round.sh
+TASK  C013-scan-reliability-the-2026-12-13-22-50-ru   role=adjudicator  round=3
+CLAIM Scan reliability: the 2026-12-13 22:50 run failed all 12 crops with the generic unreadable message on NEW scans; the cause is invisible
+STATUS open  falsifier: falsifier: if a whole-batch CLI failure still reports the generic message without the per-crop CLI stderr, a retry policy, and a diagnostics log entry naming the cause, the fix is not built
+⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set and takes precedence over your claude.ai login · Unset it to load your organization's connectors
