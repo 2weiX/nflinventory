@@ -98,11 +98,13 @@ export async function createLotDraft(cardIds: string[], priceCents: number, user
   const offer = buildLotOffer(cards, sku, priceCents, deps.env);
 
   // Reserve first, so a second click or the single-card path cannot grab a member while eBay is called.
+  // The claim re-checks the lot membership AND the status: a card that sold between the read and the
+  // claim is not swept in (the count mismatch below frees the lot again).
   const { error: lotErr } = await deps.db.from("lots").insert({
     id: lotId, user_id: userId, title: item.product.title, description: item.product.description, price_cents: priceCents, status: "draft", ebay_sku: sku,
   });
   if (lotErr) throw dbFail("Saving the lot failed", lotErr.message);
-  const { data: claimed, error: claimErr } = await deps.db.from("cards").update({ lot_id: lotId }).in("id", ids).is("lot_id", null).select("id");
+  const { data: claimed, error: claimErr } = await deps.db.from("cards").update({ lot_id: lotId }).in("id", ids).is("lot_id", null).eq("status", "in_stock").select("id");
   if (claimErr || (claimed ?? []).length !== ids.length) {
     await releaseLot(deps.db, lotId);
     if (claimErr) throw dbFail("Reserving the cards failed", claimErr.message);

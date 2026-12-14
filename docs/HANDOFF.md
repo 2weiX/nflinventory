@@ -2,6 +2,21 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-12-14 · Hermes GLM-flash · Feature B lots (claim C012), finish + review fix round
+Status: Code complete and reviewed (ONE owner step left: apply the migration)
+Branch / PR: ovn/featB-lots (pushed, NOT merged to main).
+What changed:
+- The three MCP tools are live on the harness (`ebay_draft_lot`, `ebay_publish_lot`, `ebay_mark_lot_sold` in `~/harness/nfl-mcp/draft_card.py`, registered in `nfl_mcp.py`, committed in the harness repo). nfl-mcp restarted; `tools/list` shows 21 tools with all three lot tools.
+- Fixes from the independent GLM-flash review of the changed files (verdict fix; BLOCKER/HIGH all addressed):
+  B2 `ebay_draft_from_card` now refuses a card whose lot is draft/listed (the listings trigger never fired on that path). H2 `draft_lot`/`publish_lot` bind the seller via `own_seller` (a named seller must be the caller's own grant). H1 composite FK: `lot_cards (lot_id, user_id) -> lots (id, user_id)` - a member row can never attach to another user's lot. H3 partial unique index `sales (card_id, notes) where notes like 'lot:%'` - a double mark-sold is now a loud failure, not duplicate sale rows. M1 the lot claim re-checks `status = 'in_stock'` (harness and app) so a card that sold between read and claim is not swept in. M2 non-numeric grades no longer crash `uniform_graded_lot` (unparseable grade = not a uniform graded lot) and a member with a grade but no grader is refused. L3 `publish_lot` reports an honest error when the post-publish save fails; L2 trigger also fires on `update of card_id`.
+- `ebay_draft_lot` now attaches every member card's stored photos (funnel URLs, the `draft_from_card` pattern) - the single-item lot previously shipped with no images, which eBay refuses to publish.
+Evidence: harness `~/collectingcards/.venv/bin/python -m pytest test_nfl_mcp.py test_lots.py test_own_seller.py test_scan_reliability.py` 45/45; app `npm test` 142/142, `npm run typecheck` clean, `npm run build` succeeds.
+Deployment invariant (review finding B1, by design): the harness MCP acts as ONE configured user (`NFL_MCP_USER_ID`). The lot routes only behave for the signed-in user whose UUID that is; a mismatch fails safely (the RLS claim verify rolls the lot back with 'one of the cards was put in another lot') - never silently. The route's RLS pre-check stays as the second lock.
+Open issues / next step:
+- `0011_lots.sql` is NOT applied (no SQL path to project ngxfvhlbrhlqarpwavcf from the harness; the env `SUPABASE_*` keys belong to a different project). Until it is, every lot call fails on missing tables. It is additive and safe to paste as-is; verify `lots`, `lot_cards`, `cards.lot_id`, the trigger, and the nfl_mcp grant afterwards. Publishing a lot on real eBay needs the owner's go.
+- Feature A's `ebay_import_sales` (already on harness main) imports `sales_import`, which does not exist in `~/harness/nfl-mcp/` - that tool crashes if called. Not this branch's file; flagged for the Feature A owner.
+Anything Dennis must do: paste `supabase/migrations/0011_lots.sql` into the Supabase SQL editor; the first real lot publish needs your go.
+
 ## 2026-12-14 · Claude Sonnet 5.5 · Feature B lots (claim C012), reviewer rejection round
 Status: Blocked (code done; migration not applied, service not restarted, no browser/DB checks)
 Branch / PR: ovn/featB-lots, no PR yet.

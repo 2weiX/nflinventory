@@ -16,7 +16,10 @@ create table public.lots (
   ebay_offer_id text,
   ebay_item_id text,
   created_at timestamptz not null default now(),
-  sold_at timestamptz
+  sold_at timestamptz,
+  -- the (id, user_id) pair lets lot_cards reference the lot AND its owner together,
+  -- so a member row can never be attached to another user's lot
+  constraint lots_id_user_key unique (id, user_id)
 );
 create index lots_user_status_idx on public.lots (user_id, status);
 
@@ -24,7 +27,9 @@ create table public.lot_cards (
   lot_id uuid not null references public.lots(id) on delete cascade,
   card_id uuid not null references public.cards(id) on delete cascade,
   user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
-  unique (lot_id, card_id)
+  unique (lot_id, card_id),
+  -- the composite pair: a member row can only ever reference a lot the same user owns
+  foreign key (lot_id, user_id) references public.lots (id, user_id) on delete cascade
 );
 create index lot_cards_card_idx on public.lot_cards (card_id);
 
@@ -49,8 +54,9 @@ create policy "own rows" on public.lot_cards for all to authenticated
             nullif(current_setting('request.jwt.claim.sub', true), ''),
             nullif(current_setting('request.jwt.claims', true), '')::jsonb->>'sub')::uuid));
 
--- The refusal that holds for every writer (app, MCP, SQL): no individual listing row for a card whose
--- lot is still live. Lives in the database because a UI check alone leaves the MCP path open.
+-- The refusal that holds for every writer that touches the listings table (app lib, MCP inventory
+-- writes, SQL): no individual listing row for a card whose lot is still live. The MCP single-card
+-- draft path keeps its own refusal inside draft_from_card (it writes eBay offers, not listings rows).
 create function public.refuse_listing_for_lot_card() returns trigger
 language plpgsql set search_path = '' as $$
 begin
@@ -64,8 +70,13 @@ begin
   return new;
 end $$;
 
-create trigger listings_refuse_lot_card before insert on public.listings
+create trigger listings_refuse_lot_card before insert or update of card_id on public.listings
   for each row execute function public.refuse_listing_for_lot_card();
+
+-- A lot sale's per-card allocation rows are unique per card: a double mark-sold (two clicks, two
+-- services) cannot insert the second set, the unique index turns the race into a loud failure.
+create unique index sales_lot_note_unique on public.sales (card_id, notes)
+  where notes like 'lot:%';
 
 -- The harness MCP role (create_role.sql) was granted the tables that existed then; the lot tools need these two.
 do $$ begin
