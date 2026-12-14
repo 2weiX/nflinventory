@@ -2,6 +2,16 @@
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).
 
+## 2026-12-14 · Claude (Sonnet 5.5) · C011 Feature A: eBay sales import
+Status: In progress (code done and tested; migration 0012 NOT applied, MCP services NOT restarted)
+Branch / PR: ovn/featA-sales-import (no PR yet)
+What changed: `supabase/migrations/0012_sales_import.sql` (sales.source, ebay_item_id, ebay_transaction_id + unique index; additive).
+App: `lib/salesSync.ts` (+test), `POST /api/ebay/sales-sync` (?preview=1 = dry run), Sales page "Preview eBay sales" / "Sync eBay sales" with counts and the review list, card detail marks imported sales. Harness side (outside this repo): `~/ebay-mcp/sales_import.py` (SoldList XML parse, title parse, scoring, idempotent run_import), tools `ebay_sold` + `ebay_import_sales` in ebay_mcp.py, `ebay_import_sales` in nfl_mcp.py/draft_card.py (the app calls this one), tests `test_sales_import.py`.
+Rules chosen: price = item price (TransactionPrice, else TotalPrice minus buyer-paid shipping/handling; tax stays in, noted on the sale); sold date = owner's Europe/Berlin day; quantity>1 sales and weak/ambiguous title matches go to review, never guessed; cards already bound to another eBay sale are never re-matched; a hand-recorded eBay sale of the same card is stamped, not doubled; SoldList reaches back 60 days only (API cap), so "no date limit" backfill needs an eBay CSV.
+Evidence: sales-import python tests 12 OK; test_ebay_mcp.py OK; nfl-mcp pytest 27 pass; salesSync node tests 4 pass; tsc shows no errors in new files (worktree has no node_modules, @types/react missing, so full typecheck/npm test not run; cardScan/entry tests need papaparse). The live SoldList XML shape was NOT probed (tool permission denied): the parser follows the eBay docs and is tolerant, verify with a dry run.
+Open issues / next step: apply 0012, restart ebay-mcp and nfl-mcp units, run a dry run from the Sales page, then merge.
+Anything Dennis must do: apply migration 0012 (Supabase MCP apply_migration was not permitted here); restart the two services. Note C012 also plans a 0011 migration; 0012 was chosen to avoid the clash.
+
 ## 2026-12-05 · Claude Sonnet 5.5 · fix round 3 (Fable review #2)
 Status: In progress (all 11 fixes coded; npm test 106/106 and typecheck green; `next build` could NOT run here)
 Branch / PR: fix/round3, no PR yet.
