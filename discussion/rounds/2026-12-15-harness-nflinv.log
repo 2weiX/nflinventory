@@ -648,3 +648,77 @@ All legs are in. One date stamp, then I write the round file.
 ☤ Hermes
 Round file written. Now bin/sync as instructed.
 ────────────────────────────────────────
+
+💻 $ bin/sync  18.2s
+
+────────────────────────────────────────
+Sync failed at push: git credentials issue. The handoff note says the git-credentials file holds a ghp_FA
+KE placeholder and board tokens are rejected. The push fails because credentials are broken — known repo-wide state. The local
+ reindex succeeded (17 claims). Retry once after a pause? The error says "Another agent is likely mid-push"
+ but the actual cause is no valid credentials ("could not read Username" = no credential helper response). Retrying won't help with fake
+ creds. Let me verify the credential state quickly (name-level, not values): check git config credential helper
+ and whether ~/.git-credentials has the placeholder. Then record: sync reindexed locally, push blocked
+ by known broken credentials — a known issue logged in the last commit. Don't fabricate a token. Report
+ it.
+∴ Thought for 1s · Sync failed at push: git credentials issue.
+────────────────────────────────────────
+
+💻 $ git config credential.helper + 2 commands  0.1s
+
+────────────────────────────────────────
+~/.git-credentials doesn't exist (grep printed nothing) → git store helper has no credentials → push
+ prompts → fails non-interactively. Known state per the last commit message (ghp_FAKE placeholder). Not
+ mine to fix with a real token (none available). Report plainly.
+
+Also the modified discussion/rounds log — that's the loop's own log, leave it. My round file shows as untracked? git
+ status --porcelain showed only the log modified — the new round file must be inside an untracked dir already listed...
+ The round file is inside discussion/claims/C016.../ which existed (claim.md tracked). The round
+ file would show as untracked '??'. Only ' M' log shown in first 5 lines. Maybe the round file
+ got auto-added by bin/sync? Let me check full status.
+∴ Thought for 1s · ~/.git-credentials doesn't exist (grep printed nothing) → git store hel…
+────────────────────────────────────────
+
+💻 $ git status --porcelain + 1 command  0.1s
+
+────────────────────────────────────────
+Interesting: the round file is tracked already (no ?? line) — bin/sync's "reindexed 17 claims" step
+ likely `git add`ed it (17 claims, was 16 + C016?). Actually 17 claims reindexed suggests it indexed C016's new round. The
+ file shows clean because sync staged/committed? git status shows no staged entry and no ?? for it,
+ meaning it's tracked and unmodified — so bin/sync committed it? But push failed. Check git log.
+∴ Thought for 1s · Interesting: the round file is tracked already (no ??
+────────────────────────────────────────
+
+💻 $ git log --oneline -2 + 1 command  0.1s
+
+────────────────────────────────────────
+bin/sync committed the round locally (4efb26f) but the push failed: no GitHub credentials on this host (known, logged in 
+71914ee). The round is durable in the local repo; the push is blocked by the known
+ broken credential state that only Dennis can fix. Report that honestly.
+∴ Thought for 1s · bin/sync committed the round locally (4efb26f) but the push failed: no…
+────────────────────────────────────────
+
+────────────────────────────────────────
+☤ Hermes
+Round written, sync run. Result:
+
+Claim C016 holds. The zero is proven to be a parse-shape artifact, and it is not one of the four mechanisms the claim named.
+
+Evidence gathered 2026-12-15 04:01 CET:
+
+1. Live probe through the funnel, cc-mcp ebay_search, the claim's exact query "2026 Topps Topps Chrome Fernando Mendoza #351", limit 3, the route's verbatim request shape: HTTP 200 in 1.39 s, "3 of 1191 hits", three real listings. The market is not empty.2. The artifact, proven with the repo's own code: the cc-mcp returns ebay_search results only as formatted text in content[0].text (by design, cc_mcp_server.py:922-926); its structuredContent is only {"tool":"ebay_search","truncated":false}. Both app routes read structuredContent first and fall back to JSON.parse on the text (app/api/cards/[id]/comps/route.ts:34-37, price/route.ts:44-47). Fed the captured 200 body through the repo's own normalizeComps (node 26.7, lib/values.ts imported): undefined in, [] out; the fallback JSON.parse throws on the prose. A successful 3-hit answer becomes zero comps on both branches.
+3. The zero propagates into exactly the two observed messages: research page "No active listings found." and price button 404 "eBay returned no asking prices...". A transport failure or unset CC_MCP_URL would instead produce the "unavailable"/502 shape, so those candidates are excluded; the rate limit (429) is excluded the same way. The claim's fourth candidate (expired-token empty body) is undocumented in this repo and not in play today.
+4. Two findings a fix must respect: the empty parse is cached as success for 24 h (comps/route.ts:63-67), and normalizeComps drops prose-format prices like "2.99 USD +2.00 ship" (lib/values.ts:50-51).
+
+Explicit gaps, recorded not guessed: the app-side zero itself is not reproducible from here (sign-in required, sign-ups off) and rests on the filing's recorded evidence; issues #59/#60/#63 unfetchable (the on-file GitHub token answers 401 Bad credentials); Vercel's CC_MCP_URL/CC_MCP_TOKEN unreadable from the harness (no vercel CLI) - moot per the message-shape logic.
+
+Written to discussion/claims/C016-ebay-comps-the-app-s-comps-path-returns-/r01-research--harness-nflinv.md. bin/sync reindexed 17 claims and committed the round locally as 4efb26f, but the push failed: this host has no working GitHub credentials (the known ghp_FAKE placeholder state from 71914ee). The commit is safe locally; the push needs Dennis to deliver a valid token.
+────────────────────────────────────────
+
+Resume this session with:
+  hermes --resume local-41419c33042b6d8e219482fe4d05d8db212439d0cc6111556fc9cbb1bcf75311
+  hermes -c "Investigate eBay comps zero-asks claim"
+
+Session:        local-41419c33042b6d8e219482fe4d05d8db212439d0cc6111556fc9cbb1bcf75311
+Title:          Investigate eBay comps zero-asks claim
+Duration:       1m 48s
+Messages:       64 (1 user, 62 tool calls)
