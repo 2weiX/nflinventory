@@ -722,3 +722,4 @@ Session:        local-41419c33042b6d8e219482fe4d05d8db212439d0cc6111556fc9cbb1bc
 Title:          Investigate eBay comps zero-asks claim
 Duration:       1m 48s
 Messages:       64 (1 user, 62 tool calls)
+sync failed, stopping

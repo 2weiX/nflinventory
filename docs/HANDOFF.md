@@ -1,3 +1,13 @@
+## 2026-12-15 · Ultron (harness) · board doctrine flip: the board is the single bookkeeping surface
+Status: Done (docs commit, pushed)
+- MIGRATED: all 20 story sections from STORIES.md into their issue bodies (binding-spec footer appended, all 200). Verified #14.
+- RETIRED: docs/STORIES.md -> docs/archive/STORIES-2026-12-15.md; the live file is an archive pointer.
+- AGENTS.md doctrine rewrite: PENDING OWNER APPROVAL (write was approval-gated and the prompt timed out) - the "start of every turn" still says read STORIES.md; the retired file's pointer text redirects readers meanwhile.
+- TOOLING: tools/board_sync.py board-sync implemented (mechanical rules only: new open issue -> Inbox row, closed -> Done, open-in-Done -> Inbox; curated columns never auto-moved). First run corrected #59/#60 to Inbox.
+- CREDENTIAL: one classic token (project+repo) now drives board + issues + git (owner decision; excess scopes flagged to the owner).
+- STORIES.md gaps that carried into tickets: S13/S14 story sections were NEVER written in STORIES.md - issues #22/#23 carry only the intake text; their story text is a triage work item.
+Anything Dennis must do: approve the AGENTS.md edit (in chat), nothing else.
+
 # Handoff log
 
 Newest entry first. Every agent adds one entry at the end of its turn (format in `AGENTS.md`).

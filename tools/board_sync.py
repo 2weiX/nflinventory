@@ -82,11 +82,73 @@ def desired_status(issue_number, title, state):
 
 
 def cmd_board_sync():
+    """Board = the bookkeeping surface. Enforce ONLY the mechanical rules:
+    new open issue -> Inbox (create the row), closed issue -> Done, open issue
+    sitting in Done -> out of Done (to Inbox; human/agent re-triages). Never
+    move curated columns (Triaged/Next/Building are judgement calls)."""
     token = cred("GITHUB_PROJECT_TOKEN") or creds_file_token()
     if not token or "FAKE" in token:
-        sys.exit("GITHUB_PROJECT_TOKEN is missing or a placeholder - ask the owner for a fresh classic token with `project` scope.")
+        sys.exit("GITHUB_PROJECT_TOKEN is missing or a placeholder.")
     board = board_state(token)
-    print(f"{len(board)} board items")
+    issues = json.loads(subprocess.run(
+        ["curl", "-s", f"https://api.github.com/repos/{REPO}/issues?state=all&per_page=100"],
+        capture_output=True, text=True).stdout)
+    changed = 0
+    for i in issues:
+        if "pull_request" in i:
+            continue
+        num = i["number"]
+        if num not in board:
+            if i["state"] == "open":
+                changed += add_row(token, num)
+            continue
+        st, state = board[num]["status"], i["state"]
+        if state == "closed" and st != "Done":
+            changed += set_column(token, board[num]["item_id"], "Done", num)
+        elif state == "open" and st == "Done":
+            changed += set_column(token, board[num]["item_id"], "Inbox", num)
+    print(f"{len(board)} board rows; {changed} column writes")
+    return changed
+
+
+def add_row(token, issue_num):
+    """Add an issue as a board row (Inbox)."""
+    q = f'mutation{{addProjectV2ItemById(input:{{projectId:"{PROJECT_ID}" contentId:"(iid:{issue_num})"}}){{item{{id}}}}}}'
+    # contentId needs the issue NODE id, not a number: resolve via REST then GraphQL
+    r = subprocess.run(["curl", "-s", f"https://api.github.com/repos/{REPO}/issues/{issue_num}",
+                        "-H", f"Authorization: Bearer {token}"], capture_output=True, text=True)
+    node_id = json.loads(r.stdout).get("node_id")
+    q = f'mutation{{addProjectV2ItemById(input:{{projectId:"{PROJECT_ID}" contentId:"{node_id}"}}){{item{{id}}}}}}'
+    d = _gql(q, token)
+    ok = bool(d.get("data"))
+    print(f"#{issue_num}: row added" if ok else f"#{issue_num}: row add FAILED {d.get('errors')}")
+    return ok
+
+
+def set_column(token, item_id, column, num):
+    opt = {"Inbox": "f75ad846", "Triaged": "4a1f8ce4", "Next": "0836a085",
+           "Building": "47fc9ee4", "Done": "98236657"}[column]
+    q = (f'mutation{{updateProjectV2ItemFieldValue(input:{{projectId:"{PROJECT_ID}" itemId:"{item_id}" '
+         f'fieldId:"{FIELD_ID}" value:{{singleSelectOptionId:"{opt}"}}}}){{projectV2Item{{id}}}}}}')
+    d = _gql(q, token)
+    ok = bool(d.get("data"))
+    print(f"#{num}: -> {column}" if ok else f"#{num}: -> {column} FAILED")
+    return ok
+
+
+def _gql(query, token):
+    r = subprocess.run(["curl", "-s", "-H", f"Authorization: Bearer {token}",
+                        "-H", "Content-Type: application/json",
+                        "-d", json.dumps({"query": query}), "https://api.github.com/graphql"],
+                       capture_output=True, text=True)
+    try:
+        return json.loads(r.stdout)
+    except Exception:
+        return {"errors": [{"message": r.stdout[:200]}]}
+
+
+PROJECT_ID = "PVT_kwHOAVGlk84BtBAP"
+FIELD_ID = "PVTSSF_lAHOAVGlk84BtBAPzhrMaKM"
 
 
 def cmd_board_truth():
