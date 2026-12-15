@@ -28,3 +28,28 @@ export function createLimiter(limit: number, windowMs: number, sweepEvery = 256)
     size: () => hits.size,
   };
 }
+
+/** A limiter whose count may live elsewhere (a database): same contract as `Limiter.limited`, but awaited. */
+export type AsyncLimiter = { limited: (key: string, now: number) => boolean | Promise<boolean> };
+
+/**
+ * Limiter backed by a shared store, so every server instance counts against the same window.
+ * `take` returns true when over the limit, false when the hit was recorded, and throws or returns null when the
+ * store cannot be reached - then this instance's own in-memory limiter decides (a weaker guard, never an outage).
+ */
+export function createSharedLimiter(
+  take: (key: string, limit: number, windowMs: number) => Promise<boolean | null>,
+  limit: number,
+  windowMs: number,
+): AsyncLimiter {
+  const local = createLimiter(limit, windowMs);
+  return {
+    async limited(key, now) {
+      try {
+        const over = await take(key, limit, windowMs);
+        if (over !== null) return over;
+      } catch { /* fall through to the local count */ }
+      return local.limited(key, now);
+    },
+  };
+}

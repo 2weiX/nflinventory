@@ -8,8 +8,8 @@ import { createDraft, createOfferOnce, DraftError, ebayFetch, reconcileDrafts, w
 import { authorizeUrl, decrypt, ebayConfig, encrypt, EbayAuthError, refreshAccessToken, refreshExpiry } from "./ebayAuth.ts";
 import { consumeOAuthState, createOAuthState, OAUTH_STATE_TTL_MS } from "./ebayOAuthState.ts";
 import { recordEraseAlert } from "./ebayDeletion.ts";
-import { createLimiter } from "./rateLimit.ts";
-import { createCompsGate, REFRESH_COOLDOWN_MS } from "./compsGate.ts";
+import { createLimiter, createSharedLimiter } from "./rateLimit.ts";
+import { COMPS_SHARED_LIMIT, COMPS_USER_LIMIT, COMPS_WINDOW_MS, createCompsGate, handleComps, REFRESH_COOLDOWN_MS } from "./compsGate.ts";
 import { handleSheetRequest, MAX_SHEET_CSV_BYTES, readCapped } from "./sheetRelay.ts";
 import { rateLimited, SCAN_LIMIT, SCAN_WINDOW_MS } from "./scanHandler.ts";
 
@@ -347,28 +347,118 @@ test("scan limiter still allows SCAN_LIMIT a minute per user and then refuses", 
   assert.equal(rateLimited("scan-user", t + SCAN_WINDOW_MS + SCAN_LIMIT), false);
 });
 
-test("comps gate: two rapid refreshes from one user cost one MCP call, and the shared cap keeps headroom", () => {
+// A fake of the shared store behind mcp_gate_take: one window per key, shared by every gate built on it.
+function fakeStore() {
+  const hits = new Map<string, number[]>();
+  let t = 0;
+  const take = async (key: string, limit: number, windowMs: number) => {
+    const recent = (hits.get(key) ?? []).filter((h) => t - h < windowMs);
+    if (recent.length >= limit) return true;
+    hits.set(key, [...recent, t]);
+    return false;
+  };
+  return { take, tick: (ms: number) => { t += ms; } };
+}
+const sharedGate = (take: ReturnType<typeof fakeStore>["take"]) => createCompsGate({
+  user: createSharedLimiter(take, COMPS_USER_LIMIT, COMPS_WINDOW_MS),
+  shared: createSharedLimiter(take, COMPS_SHARED_LIMIT, COMPS_WINDOW_MS),
+});
+
+test("comps gate: two rapid refreshes from one user cost one MCP call, and the shared cap keeps headroom", async () => {
   const gate = createCompsGate();
   const now = 1_000_000;
   const fetchedJustNow = new Date(now - 5_000).toISOString();
   // the second click comes straight after a fetch: answered from the cache
-  assert.equal(gate.check("u1", { refresh: true, cachedAt: fetchedJustNow }, now), "cooldown");
-  assert.equal(gate.check("u1", { refresh: true, cachedAt: fetchedJustNow }, now + 1), "cooldown");
+  assert.equal(await gate.check("u1", { refresh: true, cachedAt: fetchedJustNow }, now), "cooldown");
+  assert.equal(await gate.check("u1", { refresh: true, cachedAt: fetchedJustNow }, now + 1), "cooldown");
   const old = new Date(now - REFRESH_COOLDOWN_MS - 1).toISOString();
-  assert.equal(gate.check("u1", { refresh: true, cachedAt: old }, now), "go");
+  assert.equal(await gate.check("u1", { refresh: true, cachedAt: old }, now), "go");
 });
 
-test("comps gate: one user cannot burn the shared cap; others still get through", () => {
+test("comps gate: one user cannot burn the shared cap; others still get through", async () => {
   const gate = createCompsGate();
   const now = 5_000_000;
-  const results = Array.from({ length: 8 }, (_, i) => gate.check("greedy", { refresh: true, cachedAt: null }, now + i));
+  const results = await Promise.all(Array.from({ length: 8 }, (_, i) => gate.check("greedy", { refresh: true, cachedAt: null }, now + i)));
   assert.equal(results.filter((r) => r === "go").length, 5);
   assert.ok(results.includes("user_limited"));
-  assert.equal(gate.check("other", { refresh: true, cachedAt: null }, now + 10), "go");
+  assert.equal(await gate.check("other", { refresh: true, cachedAt: null }, now + 10), "go");
   // all users together stay under the 12/min shared budget (the MCP allows 20)
   let granted = 5 + 1;
-  for (let i = 0; i < 20; i++) if (gate.check(`u${i}`, { refresh: true, cachedAt: null }, now + 20 + i) === "go") granted++;
+  for (let i = 0; i < 20; i++) if (await gate.check(`u${i}`, { refresh: true, cachedAt: null }, now + 20 + i) === "go") granted++;
   assert.equal(granted, 12);
+});
+
+test("shared limiter: instances on one store share a window; an unreachable store falls back to the local count", async () => {
+  const store = fakeStore();
+  const a = createSharedLimiter(store.take, 2, 60_000);
+  const b = createSharedLimiter(store.take, 2, 60_000);
+  assert.equal(await a.limited("k", 0), false);
+  assert.equal(await b.limited("k", 0), false);
+  assert.equal(await a.limited("k", 0), true); // b's hit counted for a
+  const down = createSharedLimiter(async () => { throw new Error("db down"); }, 1, 60_000);
+  assert.equal(await down.limited("k", 0), false);
+  assert.equal(await down.limited("k", 1), true);
+  const unset = createSharedLimiter(async () => null, 1, 60_000);
+  assert.equal(await unset.limited("k", 0), false);
+  assert.equal(await unset.limited("k", 1), true);
+});
+
+// --- /api/cards/[id]/comps, through the route's handler ---------------------------------------------------------------------------
+
+function compsHarness(store = fakeStore(), cachedFor: Record<string, { query: string; comps: unknown; fetched_at: string }> = {}) {
+  const card = { year: 2026, brand: "Panini", set_name: "Flagship", subset: null, player_names: "A. Player", card_number: "1", parallel: null, serial_to: null };
+  const upserts: unknown[] = [];
+  let mcpCalls = 0;
+  const dbFor = () => ({
+    from: (table: string) => ({
+      select: () => ({ eq: (_c: string, id: string) => ({ maybeSingle: async () => ({ data: table === "cards" ? card : cachedFor[id] ?? null, error: null }) }) }),
+      upsert: async (row: { card_id: string }) => { upserts.push(row); cachedFor[row.card_id] = row as never; return { error: null }; },
+    }),
+  });
+  const deps = (gate = sharedGate(store.take)) => ({
+    getUser: async (token: string) => (token.startsWith("user-") ? token : null),
+    dbFor,
+    searchMcp: async () => { mcpCalls++; return [{ title: "t", price_cents: 1000, url: null }]; },
+    fxRate: async () => ({ rate: 1.1, date: "2026-12-15", source: "test" }),
+    gate,
+  });
+  const post = (d: ReturnType<typeof deps>, token: string, id: string) =>
+    handleComps(new Request(`http://x/api/cards/${id}/comps?refresh=1`, { method: "POST", headers: { authorization: `Bearer ${token}` } }), id, d);
+  return { deps, post, calls: () => mcpCalls, upserts };
+}
+
+test("comps route: two rapid refreshes make one MCP call, even from two instances, and other users keep their budget", async () => {
+  const store = fakeStore();
+  const old = new Date(Date.now() - 3_600_000).toISOString();
+  const h = compsHarness(store, { c1: { query: "stale", comps: [], fetched_at: old } });
+  // two server instances: separate gate objects, one shared store
+  const inst1 = h.deps(), inst2 = h.deps();
+  const first = await (await h.post(inst1, "user-1", "c1")).json();
+  const second = await (await h.post(inst2, "user-1", "c1")).json();
+  assert.equal(first.status, "fetched");
+  assert.equal(second.status, "cached");
+  assert.equal(h.calls(), 1);
+  assert.equal((await h.post(inst1, "nobody", "c1")).status, 401);
+  // the one fetch spent one user hit and one shared hit: 11 more cards by other users fit under the shared cap of 12
+  let fetched = 0;
+  for (let i = 0; i < 20; i++) {
+    const body = await (await h.post(i % 2 ? inst1 : inst2, `user-o${i}`, `n${i}`)).json();
+    if (body.status === "fetched") fetched++;
+  }
+  assert.equal(fetched, COMPS_SHARED_LIMIT - 1);
+  assert.equal(h.calls(), 1 + fetched);
+});
+
+test("comps route: a user over their own limit is refused without an MCP call and the cached comps stay", async () => {
+  const store = fakeStore();
+  const h = compsHarness(store);
+  const inst = h.deps();
+  const bodies = [];
+  for (let i = 0; i < COMPS_USER_LIMIT + 2; i++) bodies.push(await (await h.post(inst, "user-greedy", `g${i}`)).json());
+  assert.equal(h.calls(), COMPS_USER_LIMIT);
+  assert.equal(bodies.at(-1).status, "unavailable");
+  assert.match(bodies.at(-1).error, /too fast/);
+  assert.equal((await (await h.post(inst, "user-other", "x1")).json()).status, "fetched");
 });
 
 // --- /api/sheet ---------------------------------------------------------------------------------------------------------------
@@ -412,4 +502,11 @@ test("sheet relay: an export beyond ~5 MB is refused - by declared length and by
 test("sheet relay: a private sheet or a non-CSV answer is the friendly 422", async () => {
   const html = (async () => new Response("<html>", { status: 200, headers: { "content-type": "text/html" } })) as typeof fetch;
   assert.equal((await handleSheetRequest(sheetReq(goodLink), { ...signedIn, fetch: html })).status, 422);
+});
+
+test("the price route and the comps route draw on the same MCP gate", async () => {
+  const { mcpGate, COMPS_USER_LIMIT } = await import("./compsGate.ts");
+  const now = Date.now();
+  for (let i = 0; i < COMPS_USER_LIMIT; i++) assert.equal(await mcpGate.check("shared-gate-user", { refresh: false, cachedAt: null }, now), "go");
+  assert.equal(await mcpGate.check("shared-gate-user", { refresh: false, cachedAt: null }, now), "user_limited");
 });

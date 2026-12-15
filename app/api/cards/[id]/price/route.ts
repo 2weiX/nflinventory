@@ -6,6 +6,7 @@
 // cards/card_values rides the signed-in user's own RLS session. The harness
 // comps_refresh stays for the cowork/bulk path and keeps its C010 bulk rule.
 import { convertCompsToEur, eurUsdRate, type FxRate } from "@/lib/fx";
+import { mcpGate } from "@/lib/compsGate";
 import { json, userFromRequest } from "@/lib/ebayServer";
 import { compsQueryTiers, normalizeComps, type Comp } from "@/lib/values";
 
@@ -71,6 +72,10 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   let matchedQuery = "";
   let comps: Comp[] = [];
   for (const t of compsQueryTiers(card)) {
+    // each tier is one ebay_search call against the MCP's shared 20/min cap
+    if (await mcpGate.check(user.userId, { refresh: false, cachedAt: null }, Date.now()) !== "go") {
+      return json({ error: "Price lookups are busy right now. Try again in a minute." }, 429);
+    }
     let found: Comp[];
     try {
       found = await searchViaMcp(t.query);

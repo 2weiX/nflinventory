@@ -1,6 +1,8 @@
 -- 0013_ebay_hardening.sql (S21): additive only.
 --  * ebay_oauth_states: server-side OAuth state, so the Supabase JWT no longer rides in the URL eBay logs.
 --  * ebay_alerts: owner-visible alerts (an eBay account-deletion erase that failed, ...).
+--  * mcp_gate_hits + mcp_gate_take(): the cross-instance rate limit in front of the football MCP's shared cap
+--    (Vercel instances do not share memory, so the counters live here).
 -- Both tables are written by the server's secret key. RLS is on; ebay_oauth_states has no policy at all
 -- (nobody but the service role can read it), ebay_alerts lets the signed-in owner read and dismiss.
 
@@ -32,3 +34,29 @@ create policy "owner reads alerts" on public.ebay_alerts for select to authentic
 create policy "owner resolves alerts" on public.ebay_alerts for update to authenticated
   using (user_id is null or user_id = (select auth.uid()))
   with check (user_id is null or user_id = (select auth.uid()));
+
+-- Sliding-window counters shared by every server instance. Only the service role can touch them.
+create table public.mcp_gate_hits (
+  key text not null,
+  hit_at timestamptz not null default now()
+);
+create index mcp_gate_hits_key_idx on public.mcp_gate_hits (key, hit_at);
+create index mcp_gate_hits_at_idx on public.mcp_gate_hits (hit_at);
+alter table public.mcp_gate_hits enable row level security;
+
+-- Atomic: returns true (and records nothing) when `p_key` already has `p_limit` hits in the window, otherwise
+-- records a hit and returns false. The advisory lock serialises concurrent callers on the same key.
+create function public.mcp_gate_take(p_key text, p_limit int, p_window_seconds int) returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare n int;
+begin
+  perform pg_advisory_xact_lock(hashtextextended(p_key, 0));
+  delete from public.mcp_gate_hits where hit_at < now() - interval '1 hour';
+  select count(*) into n from public.mcp_gate_hits
+    where key = p_key and hit_at >= now() - make_interval(secs => p_window_seconds);
+  if n >= p_limit then return true; end if;
+  insert into public.mcp_gate_hits (key) values (p_key);
+  return false;
+end $$;
+revoke all on function public.mcp_gate_take(text, int, int) from public, anon, authenticated;
+grant execute on function public.mcp_gate_take(text, int, int) to service_role;
