@@ -123,8 +123,12 @@ export async function handleComps(req: Request, id: string, deps: CompsDeps): Pr
     if (!rate?.rate) throw new Error("the euro/dollar reference rate is unavailable right now");
     comps = convertCompsToEur(comps, rate.rate);
     const fetched_at = new Date(now()).toISOString();
-    const { error: upErr } = await db.from("ebay_comps_cache").upsert({ card_id: id, query, comps, fetched_at });
-    if (upErr) return reply({ error: upErr.message }, 400);
+    // A zero-hit answer is usually transient (an eBay index hiccup) - never cache it:
+    // an empty cache row would read as "no active listings" for the whole 24 h TTL (claim C016).
+    if (comps.length > 0) {
+      const { error: upErr } = await db.from("ebay_comps_cache").upsert({ card_id: id, query, comps, fetched_at });
+      if (upErr) return reply({ error: upErr.message }, 400);
+    }
     return reply({ status: "fetched", comps, fetched_at, query });
   } catch (e) {
     return reply(cachedBody("unavailable", e instanceof Error ? e.message : String(e)));

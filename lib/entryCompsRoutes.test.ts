@@ -183,6 +183,15 @@ test("comps: a stale cache is refreshed through the MCP, converted to euro, cach
   assert.ok(mcpRequest);
 });
 
+test("comps: a zero-hit MCP answer is NOT cached (claim C016: an empty cache row would read as 'no active listings' for the whole TTL)", async () => {
+  process.env.CC_MCP_URL = "https://mcp.test/mcp";
+  withNet(rest({ cards: [CARD], ebay_comps_cache: [] }), fxOk, mcp([]));
+  const body = await (await postComps()).json();
+  assert.equal(body.status, "fetched");
+  assert.deepEqual(body.comps, []);
+  assert.ok(!net!.calls.some((c) => c.method === "POST" && c.url.includes("ebay_comps_cache")), "an empty result must not poison the cache");
+});
+
 test("comps: ?refresh=1 skips a fresh cache; a changed query invalidates it", async () => {
   process.env.CC_MCP_URL = "https://mcp.test/mcp";
   const mcpCalls: unknown[] = [];
