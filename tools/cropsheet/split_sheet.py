@@ -134,6 +134,10 @@ def split_sheet(img, rows=3, cols=2, pad=0.040, scan_scale=1.0, do_refine=False)
     """
     H, W = img.shape[:2]
     sc = 4
+    # the bands are found at 1/4 scale: an image with fewer work pixels than grid cells cannot be split
+    # (cv2.resize would die on an empty target with an opaque assertion)
+    if H // sc < rows or W // sc < cols:
+        raise ValueError(f"image too small to split ({W}x{H} px for a {rows}x{cols} grid)")
     s = cv2.resize(img, (W // sc, H // sc))
     m = (loose_fg(s) // 255).astype(float)
     rb = bands(m.mean(axis=1), rows, H, sc)
@@ -188,7 +192,11 @@ def main(argv=None):
         print(json.dumps({"error": "unreadable image"}))
         return 2
 
-    records = split_sheet(img, a.rows, a.cols, a.pad, a.scan_scale, a.refine)
+    try:
+        records = split_sheet(img, a.rows, a.cols, a.pad, a.scan_scale, a.refine)
+    except ValueError as e:
+        print(json.dumps({"error": str(e)}))
+        return 2
     for i, rec in enumerate(records):
         crop = rec.pop("crop")
         # cut13's output rule: rotate to portrait on the way out.

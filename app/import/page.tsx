@@ -8,6 +8,7 @@ import { supabase } from "@/lib/supabase";
 import { money, variantLabel } from "@/lib/format";
 import { FIELDS, guessMapping, transformRow, type BatchDefaults, type FieldKey, type RowResult } from "@/lib/importer";
 import { saleWarning, summarizeSaleInserts, undoCheck, type SaleInsertOutcome } from "@/lib/importResult";
+import { recordValueHistory, valueHistoryRows } from "@/lib/valueHistory";
 import { STATUS_LABEL, type Status } from "@/lib/types";
 
 type Grid = unknown[][];
@@ -124,13 +125,17 @@ export default function ImportPage() {
 
     const plain = good.filter((r) => !r.sale).map((r) => ({ ...r.card, import_batch_id: batch.id }));
     for (let i = 0; i < plain.length; i += 500) {
-      const { error } = await supabase.from("cards").insert(plain.slice(i, i + 500));
+      const chunk = plain.slice(i, i + 500);
+      const { data: made, error } = await supabase.from("cards").insert(chunk).select("id");
       if (error) { setBusy(false); return setErr(`Stopped after ${i} cards: ${error.message}. Use "Undo" below to remove the partial import.`); }
+      // the rows come back in insert order: log the imported estimate/comp of each card in the value history
+      await recordValueHistory(supabase, (made ?? []).flatMap((m, k) => valueHistoryRows(m.id as string, null, chunk[k], "import")));
     }
     const outcomes: SaleInsertOutcome[] = [];
     for (const r of good.filter((r) => r.sale)) {
       const { data: c, error } = await supabase.from("cards").insert({ ...r.card, import_batch_id: batch.id }).select("id").single();
       if (error) { setBusy(false); return setErr(error.message); }
+      await recordValueHistory(supabase, valueHistoryRows(c.id, null, r.card, "import"));
       const s = await supabase.from("sales").insert({ card_id: c.id, channel: "other", price_cents: r.sale!.price_cents, ...(r.sale!.sold_at ? { sold_at: r.sale!.sold_at } : {}) });
       outcomes.push({ error: s.error });
     }

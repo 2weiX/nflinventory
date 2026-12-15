@@ -130,7 +130,7 @@ fix/round2 fix/round3 story/*, keep remotes.
   service actually uses (`~/collectingcards/.venv/bin/python` for nfl-mcp).
 - The app deploys on push to main (Vercel). Verify deploys with a chunk
   sentinel, never with a version-only check.
-- Append every wave's start/exit to `/home/dennis/harness/overnight-state.log`.
+- Append every wave's start/exit to `~/harness/overnight-state.log`.
   On a quota death or two consecutive failed waves: stop gracefully, leave the
   work committed on its branch, say so in the state log.
 

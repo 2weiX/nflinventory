@@ -16,6 +16,6 @@ if [ -z "$ANTHROPIC_API_KEY" ]; then
   echo "claude-round: ANTHROPIC_API_KEY not in env — adjudicator cannot run" >&2
   exit 1
 fi
-printf '%s' "$BRIEF" | exec /home/dennis/.hermes/tools/node-26.7.0-linux-x64/bin/claude -p \
+printf '%s' "$BRIEF" | exec "$HOME"/.hermes/tools/node-26.7.0-linux-x64/bin/claude -p \
   --model claude-sonnet-5-5 \
   --allowedTools "Read Write Edit Glob Grep Bash"

@@ -325,3 +325,77 @@ test("erase: a failed delete is reported, the other still runs", async () => {
   assert.equal(r.erased, 0);
   assert.deepEqual(deletes, ["listings", "ebay_tokens"]);
 });
+
+// --- timeouts and concurrency (hardening) ---------------------------------------------------------------
+
+/** A fetch that never answers but honours the abort signal, like a hung eBay connection. */
+const hangs = (_url: string, init?: RequestInit) =>
+  new Promise<Response>((_, reject) => {
+    if (init?.signal?.aborted) return reject(init.signal.reason);
+    init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+  });
+
+test("ebayFetch: a call that never answers times out with a plain-words error, and is not retried", async () => {
+  let calls = 0;
+  const f = (url: string, init?: RequestInit) => (calls++, hangs(url, init));
+  await assert.rejects(ebayFetch("https://x", { method: "POST" }, f, async () => {}, 20), (e: unknown) => e instanceof DraftError && e.code === "ebay_error" && /did not answer in time/.test(e.message));
+  assert.equal(calls, 1, "a POST that may have landed is never blindly repeated");
+});
+
+test("ebayFetch: a caller's own abort is not reported as an eBay timeout", async () => {
+  const ctl = new AbortController();
+  const f = (url: string, init?: RequestInit) => { ctl.abort(new Error("cancelled")); return hangs(url, init); };
+  await assert.rejects(ebayFetch("https://x", { signal: ctl.signal }, f, async () => {}, 5_000), /cancelled/);
+});
+
+test("createDraft: a hung eBay (token call) surfaces as a timeout, not as 'your connection expired'", async () => {
+  const { db } = fakeDb({ card, token: true, existing: null });
+  const f = (url: string, init?: RequestInit) => (url.includes("frankfurter") || url.includes("bundesbank") ? mockEbay([])(url, init) : hangs(url, init));
+  await assert.rejects(createDraft(card.id, "u-timeout", { db, env, fetch: f as never, timeoutMs: 30 }), (e: unknown) => e instanceof DraftError && e.code === "ebay_error" && /in time/.test(e.message));
+});
+
+test("createDraft: two concurrent calls for one card make ONE offer and ONE listings row", async () => {
+  const { db, inserts } = fakeDb({ card, token: true, existing: null });
+  const calls: { url: string; method: string }[] = [];
+  const slow = mockEbay(calls);
+  const f = async (url: string, init?: RequestInit) => { await new Promise((r) => setTimeout(r, 5)); return slow(url, init); };
+  const [a, b] = await Promise.all([
+    createDraft(card.id, "u-race", { db, env, fetch: f }),
+    createDraft(card.id, "u-race", { db, env, fetch: f }),
+  ]);
+  assert.equal(a.offerId, "OFFER-7");
+  assert.equal(b.offerId, "OFFER-7");
+  assert.equal(calls.filter((c) => c.method === "POST" && c.url.endsWith("/offer")).length, 1);
+  assert.equal(inserts.length, 1);
+  // and it is not stuck: a later call runs fresh
+  await createDraft(card.id, "u-race", { db, env, fetch: f });
+  assert.equal(inserts.length, 2);
+});
+
+test("createDraft: losing the insert race to another instance (unique violation) adopts the winner's draft", async () => {
+  let reads = 0;
+  const db = {
+    from(table: string) {
+      const b: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "limit"]) b[m] = () => b;
+      b.insert = () => b;
+      b.single = async () => ({ data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } });
+      b.maybeSingle = async () => {
+        if (table === "cards") return { data: card, error: null };
+        if (table === "ebay_tokens") return { data: { refresh_token_enc: encrypt("refresh-1", SECRET) }, error: null };
+        // first look (before eBay): no draft yet; second look (after the conflict): the other instance's row
+        return reads++ === 0 ? { data: null, error: null } : { data: { id: "L-winner", external_id: "OFFER-WINNER" }, error: null };
+      };
+      return b;
+    },
+  } as unknown as SupabaseClient;
+  const r = await createDraft(card.id, "u-conflict", { db, env, fetch: mockEbay([]) });
+  assert.deepEqual([r.offerId, r.listingId, r.already], ["OFFER-WINNER", "L-winner", true]);
+});
+
+test("createDraft: a card with no price is refused as no_price before any rate or eBay call", async () => {
+  const { db } = fakeDb({ card: { ...card, estimate_cents: null }, token: true, existing: null });
+  const calls: { url: string; method: string }[] = [];
+  await assert.rejects(createDraft(card.id, "u-noprice", { db, env, fetch: mockEbay(calls) }), (e: unknown) => e instanceof DraftError && e.code === "no_price");
+  assert.equal(calls.length, 0);
+});

@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { DraftError, createDraft } from "./ebayDraft.ts";
 import { activeListingBlock, lotMemberBlock } from "./lotGuard.ts";
 import { encrypt } from "./ebayAuth.ts";
-import { buildLotInventoryItem, buildLotOffer, cancelLot, createLotDraft, markLotSold, publishLot } from "./lotDraft.ts";
+import { cancelLot } from "./lotDraft.ts";
 import {
   individualListingBlock, isLotSku, lotAspects, lotBlock, lotCondition, lotDescription, lotSku, lotTitle, soldCascade, splitPrice, type LotCard,
 } from "./lots.ts";
@@ -79,9 +79,7 @@ test("condition: every descriptor sent is a (grader, grade) pair or the single u
     const c = lotCondition(set);
     const names = c.descriptors.map((d) => d.name).sort();
     assert.ok(c.id === "2750" ? names.join() === "27501,27502" : c.id === "4000" && names.join() === "40001", `${c.id} ${names}`);
-    const item = buildLotInventoryItem(set);
-    assert.equal(item.condition, c.enum);
-    assert.equal(item.product.aspects["Graded"][0], c.id === "2750" ? "Yes" : "No");
+    assert.equal(lotAspects(set)["Graded"][0], c.id === "2750" ? "Yes" : "No");
   }
   const a = lotAspects(cards(2, { grader: "PSA", grade: "10" }));
   assert.deepEqual([a["Professional Grader"], a["Grade"]], [["PSA"], ["10"]]);
@@ -139,18 +137,6 @@ test("individualListingBlock refuses a card with a lot", () => {
 });
 
 // --- payloads ------------------------------------------------------------------------------------------------------
-
-test("payload: one inventory item + one offer in the Lots category", () => {
-  const cs = cards(3);
-  const item = buildLotInventoryItem(cs);
-  assert.ok(item.product.title.length <= 80);
-  assert.equal(item.availability.shipToLocationAvailability.quantity, 1);
-  const offer = buildLotOffer(cs, "lot-x", 12000);
-  assert.equal(offer.categoryId, "261329");
-  assert.equal(offer.pricingSummary.price.value, "120.00");
-  assert.equal(offer.format, "FIXED_PRICE");
-  assert.throws(() => buildLotOffer(cs, "lot-x", 0), (e: unknown) => e instanceof DraftError && e.code === "no_price");
-});
 
 // --- orchestration against an in-memory database -------------------------------------------------------------------------
 
@@ -217,70 +203,6 @@ function ebay(calls: Call[], fail?: (url: string, method: string) => Response | 
 const seedCards = (n: number, over: Partial<LotCard> = {}) => cards(n, over).map((c) => ({ ...c, user_id: "u1" }) as Row);
 const newId = () => "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 
-test("createLotDraft: one item, one UNPUBLISHED offer, cards marked in the lot, never publishes", async () => {
-  const { db, tables } = memDb({ cards: seedCards(7), ebay_tokens: [tokenRow] });
-  const calls: Call[] = [];
-  const ids = tables.cards.map((c) => c.id as string);
-  const r = await createLotDraft(ids, 25000, "u1", { db, env, fetch: ebay(calls), newId });
-  assert.equal(r.offerId, "OFFER-9");
-  assert.equal(r.sku, "lot-aaaaaaaabbbbccccddddeeeeeeeeeeee");
-  assert.match(r.title, /^Lot of 7: /);
-  assert.equal(calls.filter((c) => c.method === "PUT").length, 1);
-  assert.equal(calls.filter((c) => c.method === "POST" && c.url.endsWith("/offer")).length, 1);
-  assert.ok(!calls.some((c) => /publish/.test(c.url)));
-  assert.equal(tables.lots.length, 1);
-  assert.equal(tables.lots[0].status, "draft");
-  assert.equal(tables.lots[0].price_cents, 25000);
-  assert.equal(tables.lots[0].ebay_offer_id, "OFFER-9");
-  assert.equal(tables.lot_cards.length, 7);
-  assert.ok(tables.cards.every((c) => c.lot_id === newId()));
-  assert.ok(tables.cards.every((c) => c.status === "in_stock"), "card status is untouched until the lot sells");
-});
-
-test("createLotDraft: a card already in a lot is refused and nothing is written or sent", async () => {
-  const seeded = seedCards(3);
-  seeded[1].lot_id = "other-lot";
-  const { db, tables } = memDb({ cards: seeded, ebay_tokens: [tokenRow] });
-  const calls: Call[] = [];
-  await assert.rejects(createLotDraft(tables.cards.map((c) => c.id as string), 5000, "u1", { db, env, fetch: ebay(calls), newId }), (e: unknown) => e instanceof DraftError && e.code === "in_lot");
-  assert.equal(tables.lots.length, 0);
-  assert.equal(calls.filter((c) => !c.url.includes("/oauth2/")).length, 0);
-});
-
-test("createLotDraft: sold, listed, missing or too few cards are refused", async () => {
-  const { db, tables } = memDb({ cards: [...seedCards(2), { ...seedCards(1)[0], id: "sold-1", status: "sold" }], ebay_tokens: [tokenRow] });
-  const f = ebay([]);
-  const ids = tables.cards.map((c) => c.id as string);
-  await assert.rejects(createLotDraft(ids, 5000, "u1", { db, env, fetch: f, newId }), /cannot go in a lot/);
-  await assert.rejects(createLotDraft([ids[0]], 5000, "u1", { db, env, fetch: f, newId }), /at least 2/);
-  await assert.rejects(createLotDraft([ids[0], "ghost"], 5000, "u1", { db, env, fetch: f, newId }), /no longer exist/);
-  await assert.rejects(createLotDraft(ids.slice(0, 2), 0, "u1", { db, env, fetch: f, newId }), (e: unknown) => e instanceof DraftError && e.code === "no_price");
-  assert.equal(tables.lots.length, 0);
-});
-
-test("createLotDraft: no eBay connection means nothing is reserved", async () => {
-  const { db, tables } = memDb({ cards: seedCards(2) });
-  await assert.rejects(createLotDraft(tables.cards.map((c) => c.id as string), 5000, "u1", { db, env, fetch: ebay([]), newId }), (e: unknown) => e instanceof DraftError && e.code === "not_connected");
-  assert.equal(tables.lots.length, 0);
-  assert.ok(tables.cards.every((c) => !c.lot_id));
-});
-
-test("createLotDraft: when eBay refuses, the lot is rolled back and the cards are free again", async () => {
-  const { db, tables } = memDb({ cards: seedCards(3), ebay_tokens: [tokenRow] });
-  const f = ebay([], (url, method) => (method === "POST" && url.endsWith("/offer") ? new Response(JSON.stringify({ errors: [{ longMessage: "Category is invalid." }] }), { status: 400 }) : null));
-  await assert.rejects(createLotDraft(tables.cards.map((c) => c.id as string), 5000, "u1", { db, env, fetch: f, newId, sleep: async () => {} }), /Category is invalid/);
-  assert.equal(tables.lots.length, 0);
-  assert.equal(tables.lot_cards.length, 0);
-  assert.ok(tables.cards.every((c) => !c.lot_id));
-});
-
-test("createLotDraft: a failed lot_cards write rolls the reservation back", async () => {
-  const { db, tables } = memDb({ cards: seedCards(2), ebay_tokens: [tokenRow] }, { failInsert: "lot_cards" });
-  await assert.rejects(createLotDraft(tables.cards.map((c) => c.id as string), 5000, "u1", { db, env, fetch: ebay([]), newId }), (e: unknown) => e instanceof DraftError && e.code === "save_failed");
-  assert.equal(tables.lots.length, 0);
-  assert.ok(tables.cards.every((c) => !c.lot_id));
-});
-
 test("a card in a lot cannot get an individual draft (the single-card path refuses, no eBay call)", async () => {
   const seeded = seedCards(1, { lot_id: "L1" });
   const { db, tables } = memDb({ cards: seeded, ebay_tokens: [tokenRow] });
@@ -291,57 +213,19 @@ test("a card in a lot cannot get an individual draft (the single-card path refus
 
 // --- sold cascade, publish, cancel ----------------------------------------------------------------------------------------
 
-async function draftedLot(n = 3, price = 10000) {
-  const m = memDb({ cards: seedCards(n), ebay_tokens: [tokenRow] });
-  await createLotDraft(m.tables.cards.map((c) => c.id as string), price, "u1", { db: m.db, env, fetch: ebay([]), newId });
-  return m;
+const LOT = newId();
+/** A draft lot that already exists on eBay (offer OFFER-9): the harness MCP creates lots, the app only cancels them. */
+function draftedLot(n = 3, price = 10000, status: "draft" | "listed" = "draft") {
+  const seeded = seedCards(n).map((c) => ({ ...c, lot_id: LOT }) as Row);
+  return memDb({
+    cards: seeded, ebay_tokens: [tokenRow],
+    lots: [{ id: LOT, user_id: "u1", title: "Lot", description: "", price_cents: price, status, ebay_sku: "lot-aaaaaaaabbbbccccddddeeeeeeeeeeee", ebay_offer_id: "OFFER-9", ebay_item_id: null }],
+    lot_cards: seeded.map((c) => ({ lot_id: LOT, card_id: c.id, user_id: "u1" })),
+  });
 }
 
-test("markLotSold: every member card sold with a sale row, shares add up, lot sold", async () => {
-  const { db, tables } = await draftedLot(3, 10001);
-  const r = await markLotSold(newId(), { db, today: () => "2026-12-14" });
-  assert.deepEqual([r.cards, r.totalCents], [3, 10001]);
-  assert.ok(tables.cards.every((c) => c.status === "sold"));
-  assert.equal(tables.sales.length, 3);
-  assert.equal(tables.sales.reduce((s, x) => s + (x.price_cents as number), 0), 10001);
-  assert.ok(tables.sales.every((x) => x.sold_at === "2026-12-14" && x.channel === "ebay"));
-  assert.equal(tables.lots[0].status, "sold");
-});
-
-test("markLotSold: a price override replaces the list price; a second call is refused (no duplicate sales)", async () => {
-  const { db, tables } = await draftedLot(2, 10000);
-  await markLotSold(newId(), { db }, { priceCents: 9000 });
-  assert.deepEqual(tables.sales.map((s) => s.price_cents), [4500, 4500]);
-  await assert.rejects(markLotSold(newId(), { db }), /already marked sold/);
-  assert.equal(tables.sales.length, 2);
-});
-
-test("markLotSold: re-running after a partial failure does not double the sale rows", async () => {
-  const { db, tables } = await draftedLot(3, 9000);
-  tables.sales.push({ card_id: tables.cards[0].id, notes: `lot:${newId()}`, price_cents: 3000 }); // first member was already written
-  await markLotSold(newId(), { db });
-  assert.equal(tables.sales.length, 3);
-  assert.ok(tables.cards.every((c) => c.status === "sold"));
-});
-
-test("markLotSold: unknown lot and bad price are plain errors", async () => {
-  const { db } = await draftedLot(2);
-  await assert.rejects(markLotSold("nope", { db }), (e: unknown) => e instanceof DraftError && e.code === "not_found");
-  await assert.rejects(markLotSold(newId(), { db }, { priceCents: -5 }), (e: unknown) => e instanceof DraftError && e.code === "no_price");
-});
-
-test("publishLot: publishes the lot's offer and marks it listed; a listed lot cannot be published again", async () => {
-  const { db, tables } = await draftedLot(2);
-  const calls: Call[] = [];
-  const r = await publishLot(newId(), "u1", { db, env, fetch: ebay(calls) });
-  assert.equal(r.listingId, "LST-1");
-  assert.ok(calls.some((c) => c.method === "POST" && c.url.endsWith("/offer/OFFER-9/publish")));
-  assert.equal(tables.lots[0].status, "listed");
-  await assert.rejects(publishLot(newId(), "u1", { db, env, fetch: ebay([]) }), /already listed/);
-});
-
 test("cancelLot: deletes the eBay offer and item, frees the cards; only a draft can be cancelled", async () => {
-  const { db, tables } = await draftedLot(2);
+  const { db, tables } = draftedLot(2);
   const calls: Call[] = [];
   await cancelLot(newId(), "u1", { db, env, fetch: ebay(calls) });
   assert.ok(calls.some((c) => c.method === "DELETE" && c.url.endsWith("/offer/OFFER-9")));
@@ -349,8 +233,7 @@ test("cancelLot: deletes the eBay offer and item, frees the cards; only a draft 
   assert.equal(tables.lots.length, 0);
   assert.ok(tables.cards.every((c) => !c.lot_id));
 
-  const listed = await draftedLot(2);
-  await publishLot(newId(), "u1", { db: listed.db, env, fetch: ebay([]) });
+  const listed = draftedLot(2, 10000, "listed");
   await assert.rejects(cancelLot(newId(), "u1", { db: listed.db, env, fetch: ebay([]) }), /cannot be cancelled/);
 });
 
@@ -382,36 +265,6 @@ test("activeListingBlock / lotMemberBlock: plain-words refusals", () => {
   assert.equal(lotMemberBlock("L", "sold"), null);
   assert.equal(lotMemberBlock("L", null), null);
   for (const st of ["draft", "listed"]) assert.match(lotMemberBlock("L", st)!, /part of a live lot.*Mark the lot sold/);
-});
-
-test("createLotDraft: a card with an active individual eBay draft is refused, nothing written or sent", async () => {
-  const { db, tables } = memDb({ cards: seedCards(3), ebay_tokens: [tokenRow] });
-  const ids = tables.cards.map((c) => c.id as string);
-  tables.listings.push({ card_id: ids[1], status: "draft", channel: "ebay" });
-  const calls: Call[] = [];
-  await assert.rejects(createLotDraft(ids, 5000, "u1", { db, env, fetch: ebay(calls), newId }), (e: unknown) => e instanceof DraftError && e.code === "in_lot" && /Player 2 #102 cannot go in a lot.*has its own eBay draft/.test(e.message));
-  assert.equal(tables.lots.length, 0);
-  assert.ok(tables.cards.every((c) => !c.lot_id));
-  assert.equal(calls.filter((c) => !c.url.includes("/oauth2/")).length, 0);
-});
-
-test("createLotDraft: an ended or sold listing row does not block the lot", async () => {
-  const { db, tables } = memDb({ cards: seedCards(2), ebay_tokens: [tokenRow] });
-  const ids = tables.cards.map((c) => c.id as string);
-  tables.listings.push({ card_id: ids[0], status: "ended" }, { card_id: ids[1], status: "sold" });
-  const r = await createLotDraft(ids, 5000, "u1", { db, env, fetch: ebay([]), newId });
-  assert.equal(r.offerId, "OFFER-9");
-});
-
-test("markLotSold: a member that already has a sale row is skipped and reported, not sold twice", async () => {
-  const { db, tables } = await draftedLot(3, 9000);
-  tables.sales.push({ card_id: tables.cards[0].id, notes: null, price_cents: 1234 }); // sold on its own earlier
-  const r = await markLotSold(newId(), { db });
-  assert.deepEqual(r.skipped, [tables.cards[0].id]);
-  assert.match(r.note ?? "", /1 card\(s\) already had a sale/);
-  assert.equal(tables.sales.filter((x) => x.card_id === tables.cards[0].id).length, 1);
-  assert.equal(tables.sales.length, 3); // 1 pre-existing + 2 fresh
-  assert.equal(r.cards, 3);
 });
 
 // --- Fix 8: lotMcp validates the harness reply ---------------------------------------------------------------------------

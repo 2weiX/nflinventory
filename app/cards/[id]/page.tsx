@@ -10,6 +10,7 @@ import type { CardDraft } from "@/lib/importer";
 import ValueHistory from "@/components/ValueHistory";
 import { lotMemberBlock } from "@/lib/lotGuard";
 import { duplicateCardRow, saleRollbackMessage } from "@/lib/cardCopy";
+import { recordValueHistory, valueHistoryRows, type ValueFields } from "@/lib/valueHistory";
 
 const EMPTY: CardDraft = {
   year: 2026, brand: "Topps", set_name: "", subset: null, card_number: "", player_names: "", team: null,
@@ -39,6 +40,7 @@ export default function CardPage() {
   const [sales, setSales] = useState<Sale[]>([]);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [loadedValues, setLoadedValues] = useState<ValueFields | null>(null); // the estimate/comp as stored, so a save only logs real changes
   const [loadedStatus, setLoadedStatus] = useState<Status | null>(null); // the status as stored, to spot a status change on save
 
   useEffect(() => {
@@ -48,6 +50,7 @@ export default function CardPage() {
       const c = data as Card;
       setCard(c);
       setLoadedStatus(c.status);
+      setLoadedValues({ estimate_cents: c.estimate_cents, comp_cents: c.comp_cents });
       setMoney({ cost: centsToInput(c.cost_cents), comp: centsToInput(c.comp_cents), estimate: centsToInput(c.estimate_cents), list: centsToInput(c.list_price_cents) });
     });
     supabase.from("sales").select("*").eq("card_id", id).order("sold_at").then(({ data }) => setSales((data as Sale[]) ?? []));
@@ -83,6 +86,8 @@ export default function CardPage() {
       : await supabase.from("cards").update(row).eq("id", id).select("id").single();
     setSaving(false);
     if (res.error) return setMsg(res.error.message);
+    const history = valueHistoryRows(res.data.id, isNew ? null : loadedValues, { estimate_cents: estimate.cents, comp_cents: comp.cents }, "manual");
+    await recordValueHistory(supabase, history);
     if (andNew) {
       // keep set + player context for fast entry of the next card
       setCard({ ...EMPTY, year: card.year, brand: card.brand, set_name: card.set_name, team: card.team });
@@ -118,6 +123,12 @@ export default function CardPage() {
           <Link href="/" className="text-sm text-zinc-500 hover:text-zinc-900">← Inventory</Link>
           <h1 className="text-lg font-semibold">{isNew ? "Add card" : `${card.player_names} #${card.card_number}`}</h1>
         </div>
+        {(card as Card).unverified && (
+          <p className="rounded bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            Unverified: this card was not matched to a checklist. Correcting the player, number or set clears this when you save.{" "}
+            <button type="button" className="underline" onClick={() => setCard({ ...card, unverified: false } as CardDraft)}>I checked it: mark verified</button>
+          </p>
+        )}
 
         <Section title="Card">
           <Field label="Year"><input className="input" inputMode="numeric" value={card.year ?? ""} onChange={(e) => set("year", intOrNull(e.target.value))} /></Field>

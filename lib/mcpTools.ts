@@ -108,6 +108,7 @@ export function parseCardFields(a: Args): Record<string, unknown> {
   put("is_rookie", bool(a, "is_rookie"));
   put("is_auto", bool(a, "is_auto"));
   put("is_patch", bool(a, "is_patch"));
+  put("unverified", bool(a, "unverified"));
   put("auto_type", oneOf(a, "auto_type", ["on_card", "sticker"]));
   put("grading_candidate", oneOf(a, "grading_candidate", ["yes", "maybe", "no"]));
   put("status", oneOf(a, "status", STATUSES));
@@ -143,37 +144,66 @@ function check<T>(res: { data: T | null; error: { message: string } | null }, wh
   return res.data as T;
 }
 
-/** All rows of a query, paged because PostgREST caps one response (default 1,000 rows). */
-async function fetchAll(make: (from: number, to: number) => PromiseLike<{ data: Row[] | null; error: { message: string } | null }>, what: string) {
+/** Rows of a query, paged because PostgREST caps one response (default 1,000 rows), up to `cap` rows. */
+async function fetchAll(make: (from: number, to: number) => PromiseLike<{ data: Row[] | null; error: { message: string } | null }>, what: string, cap = 50_000) {
   const rows: Row[] = [];
-  for (let from = 0; from < 50_000; from += 1000) {
+  let truncated = false;
+  for (let from = 0; ; from += 1000) {
+    if (from >= cap) {
+      truncated = true;
+      break;
+    }
     const page = check(await make(from, from + 999), what);
     rows.push(...page);
     if (page.length < 1000) break;
   }
-  return rows;
+  return { rows, truncated };
 }
 
-export function summarize(cards: Row[], profit: Row[], year: number) {
-  const value = (c: Row) => ((c.comp_cents ?? c.estimate_cents ?? 0) as number);
-  const bucket = () => ({ count: 0, value_cents: 0, cost_cents: 0 });
-  const by = (key: (c: Row) => string) => {
-    const m = new Map<string, ReturnType<typeof bucket>>();
-    for (const c of cards) {
-      const b = m.get(key(c)) ?? bucket();
-      b.count += 1;
-      b.value_cents += value(c);
-      b.cost_cents += (c.cost_cents as number | null) ?? 0;
-      m.set(key(c), b);
+/** The calendar year it is right now in `timeZone` (the owner's), not in UTC: on 31 Dec / 1 Jan the two differ. */
+export function yearInZone(now: Date, timeZone: string): number {
+  try {
+    return Number(new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric" }).format(now));
+  } catch {
+    return now.getUTCFullYear(); // an unknown zone name must not break the summary
+  }
+}
+export const OWNER_TIMEZONE_DEFAULT = "Europe/Berlin";
+
+/** One row per (status, year, brand, set) with sums: what summarize() works on, so it never needs one row per card. */
+export type Group = { status: string; year: number | null; brand: string | null; set_name: string | null; count: number; value_cents: number; cost_cents: number };
+
+export function groupCards(cards: Row[]): Group[] {
+  const m = new Map<string, Group>();
+  for (const c of cards) {
+    const key = JSON.stringify([c.status, c.year ?? null, c.brand ?? null, c.set_name ?? null]);
+    const g = m.get(key) ?? { status: String(c.status), year: (c.year as number | null) ?? null, brand: (c.brand as string | null) ?? null, set_name: (c.set_name as string | null) ?? null, count: 0, value_cents: 0, cost_cents: 0 };
+    g.count += 1;
+    g.value_cents += ((c.comp_cents ?? c.estimate_cents ?? 0) as number);
+    g.cost_cents += (c.cost_cents as number | null) ?? 0;
+    m.set(key, g);
+  }
+  return [...m.values()];
+}
+
+export function summarize(groups: Group[], profit: Row[], year: number) {
+  const by = (rows: Group[], key: (g: Group) => string) => {
+    const m = new Map<string, { count: number; value_cents: number; cost_cents: number }>();
+    for (const g of rows) {
+      const b = m.get(key(g)) ?? { count: 0, value_cents: 0, cost_cents: 0 };
+      b.count += g.count;
+      b.value_cents += g.value_cents;
+      b.cost_cents += g.cost_cents;
+      m.set(key(g), b);
     }
     return Object.fromEntries([...m].map(([k, b]) => [k, { count: b.count, value: b.value_cents / 100, cost: b.cost_cents / 100 }]));
   };
   const ytd = profit.filter((p) => String(p.sold_at).startsWith(String(year)));
   const sum = (f: (p: Row) => number) => ytd.reduce((s, p) => s + f(p), 0);
   return {
-    total_cards: cards.length,
-    by_status: by((c) => String(c.status)),
-    in_stock_by_set: by((c) => `${c.year ?? ""} ${c.brand ?? ""} ${c.set_name ?? "Unknown set"}`.replace(/\s+/g, " ").trim()),
+    total_cards: groups.reduce((n, g) => n + g.count, 0),
+    by_status: by(groups, (g) => g.status),
+    in_stock_by_set: by(groups.filter((g) => g.status === "in_stock"), (g) => `${g.year ?? ""} ${g.brand ?? ""} ${g.set_name ?? "Unknown set"}`.replace(/\s+/g, " ").trim()),
     profit_year_to_date: {
       year,
       sales: ytd.length,
@@ -203,7 +233,7 @@ const cardProps = {
   parallel: text, serial_to: { type: "integer", description: "print run, the N in /N" },
   serial_number: { type: "integer", description: "this copy's number" },
   is_rookie: { type: "boolean" }, is_auto: { type: "boolean" }, auto_type: { enum: ["on_card", "sticker"] },
-  is_patch: { type: "boolean" }, grader: text, grade: text, grading_candidate: { enum: ["yes", "maybe", "no"] },
+  is_patch: { type: "boolean" }, unverified: { type: "boolean", description: "false = the card's identity has been checked by hand (clears the unverified flag)" }, grader: text, grade: text, grading_candidate: { enum: ["yes", "maybe", "no"] },
   cost: dollars, estimate: { ...dollars, description: "Est. price in dollars" }, comp: { ...dollars, description: "Price: last eBay comp in dollars" },
   list_price: dollars, status: { enum: [...STATUSES] }, ebay_epid: text, ebay_catalog_title: text, price_source_url: text, notes: text,
   value_source: { type: "string", description: "where a new estimate or comp came from, kept in the value history (default \"mcp\")" },
@@ -300,6 +330,14 @@ export const TOOLS: Tool[] = [
       if (cn !== undefined) patch.card_number = cn;
       if (pn !== undefined) patch.player_names = pn;
       if (!Object.keys(patch).length) throw new ToolError("Nothing to change: pass at least one field besides card_id");
+      // Same rule as add_card: a grade needs a grader, here the one on the card if the patch brings none
+      // (a grade alone would feed the half-graded draft refusal).
+      if (patch.grade !== undefined && patch.grader === undefined) {
+        const r = await db.from("cards").select("grader").eq("id", id).maybeSingle();
+        if (r.error) throw new ToolError(`couldn't read the card: ${r.error.message}`);
+        if (!r.data) throw new ToolError("No card with that id");
+        if (!String((r.data as Row).grader ?? "").trim()) throw new ToolError("grade needs a grader (PSA, BGS, SGC…): pass grader too");
+      }
       const watching = patch.estimate_cents !== undefined || patch.comp_cents !== undefined;
       let before: Row | null = null;
       if (watching) {
@@ -359,12 +397,16 @@ export const TOOLS: Tool[] = [
       if (!card) throw new ToolError("No card with that id");
       if (card.status === "sold") throw new ToolError("this card is already recorded as sold");
       const sale = check<{ id: string; [k: string]: unknown }>(await db.from("sales").insert(row).select("*").single(), "couldn't record the sale");
-      const upd = await db.from("cards").update({ status: "sold" }).eq("id", id);
-      if (upd.error) {
+      // Claim the card: only the call that flips it from not-sold to sold keeps its sale row, so two
+      // record_sale calls racing on one card cannot both succeed (the loser removes its own sale).
+      const upd = await db.from("cards").update({ status: "sold" }).eq("id", id).neq("status", "sold").select("id");
+      const raced = !upd.error && (upd.data ?? []).length === 0;
+      if (upd.error || raced) {
+        const why = upd.error ? upd.error.message : "this card is already recorded as sold";
         // don't leave a sale on a card that isn't Sold - and say so if the rollback itself failed
         const undo = await db.from("sales").delete().eq("id", sale.id);
-        if (undo.error) throw new ToolError(`couldn't mark the card sold (${upd.error.message}), and the sale could not be removed either (${undo.error.message}): sale ${sale.id} is still recorded and needs deleting`);
-        throw new ToolError(`couldn't mark the card sold, sale not saved: ${upd.error.message}`);
+        if (undo.error) throw new ToolError(`couldn't mark the card sold (${why}), and the sale could not be removed either (${undo.error.message}): sale ${sale.id} is still recorded and needs deleting`);
+        throw new ToolError(raced ? "this card is already recorded as sold" : `couldn't mark the card sold, sale not saved: ${why}`);
       }
       const profit = row.price_cents! - row.fees_cents - row.shipping_cents - ((card.cost_cents as number | null) ?? 0);
       return { sale: cardOut(sale), card_status: "sold", profit: profit / 100 };
@@ -376,12 +418,22 @@ export const TOOLS: Tool[] = [
     inputSchema: { type: "object", properties: {} },
     annotations: { readOnlyHint: true },
     async run(_a, db) {
-      const cards = await fetchAll((f, t) => db.from("cards").select("status,year,brand,set_name,comp_cents,estimate_cents,cost_cents").order("id").range(f, t), "couldn't read cards");
-      const year = new Date().getUTCFullYear();
-      const profit = await fetchAll((f, t) => db.from("card_profit").select("*").gte("sold_at", `${year}-01-01`).order("sold_at").range(f, t), "couldn't read profit");
-      const inStock = cards.filter((c) => c.status === "in_stock");
-      const s = summarize(cards, profit, year);
-      return { ...s, in_stock_by_set: summarize(inStock, [], year).in_stock_by_set };
+      const year = yearInZone(new Date(), process.env.OWNER_TIMEZONE || OWNER_TIMEZONE_DEFAULT);
+      // One row per (status, set) from the card_rollup view; only if the view is not there yet (migration 0013) page the cards.
+      let groups: Group[];
+      let truncated = false;
+      const rollup = await db.from("card_rollup").select("status,year,brand,set_name,count,value_cents,cost_cents").range(0, 4999);
+      if (!rollup.error && Array.isArray(rollup.data)) {
+        groups = rollup.data as Group[];
+      } else {
+        const paged = await fetchAll((f, t) => db.from("cards").select("status,year,brand,set_name,comp_cents,estimate_cents,cost_cents").order("id").range(f, t), "couldn't read cards", 10_000);
+        groups = groupCards(paged.rows);
+        truncated = paged.truncated;
+      }
+      // card_id is the tie-breaker: sales on the same day would otherwise swap or repeat across page boundaries
+      const profit = (await fetchAll((f, t) => db.from("card_profit").select("*").gte("sold_at", `${year}-01-01`).order("sold_at").order("card_id").range(f, t), "couldn't read profit")).rows;
+      const s = summarize(groups, profit, year);
+      return truncated ? { ...s, note: `${s.note} Only the first 10,000 cards were counted: the totals are partial.`, truncated: true } : s;
     },
   },
 ];

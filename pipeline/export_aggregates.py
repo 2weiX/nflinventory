@@ -4,7 +4,7 @@
 bin/sync's privacy check (bin/privacy-staged) imports LEAKS, _fold and
 assert_no_personal_data from this module. In zipbiz the same names live inside the full
 export pipeline; this repo has no scan state to export, so only the guard itself was
-brought over, code verbatim from /home/dennis/zipbiz/pipeline/export_aggregates.py
+brought over, code verbatim from pipeline/export_aggregates.py in the zipbiz repo
 (2026-11-21). The patterns are the security-relevant part and must not be weakened
 here. bin/publish-data's export half stays zipbiz-only on purpose.
 """

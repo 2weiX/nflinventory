@@ -152,14 +152,30 @@ export function ebayErrorMessage(status: number, body: unknown): string {
   return text ? `eBay said: ${text}` : `eBay rejected the request (${status}).`;
 }
 
+export const EBAY_TIMEOUT_MS = 20_000;
+
+/** fetch that gives up after `ms` (a hung eBay call must not hold a serverless function until it is killed) and says so in plain words. */
+export function timedFetch(f: FetchLike, ms = EBAY_TIMEOUT_MS): FetchLike {
+  return async (url, init) => {
+    const timeout = AbortSignal.timeout(ms);
+    try {
+      return await f(url, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout });
+    } catch (e) {
+      if (timeout.aborted) throw new DraftError("ebay_error", "eBay did not answer in time. Nothing was lost; try again in a minute.");
+      throw e;
+    }
+  };
+}
+
 export type Sleep = (ms: number) => Promise<void>;
 const defaultSleep: Sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** fetch with 2 retries (500 ms, then 1 s) on 429 and 5xx. */
-export async function ebayFetch(url: string, init: RequestInit, f: FetchLike, sleep: Sleep = defaultSleep): Promise<{ status: number; body: unknown }> {
+/** fetch with 2 retries (500 ms, then 1 s) on 429 and 5xx. Each attempt times out after `timeoutMs`; a timeout is not retried (a POST may have landed). */
+export async function ebayFetch(url: string, init: RequestInit, f: FetchLike, sleep: Sleep = defaultSleep, timeoutMs = EBAY_TIMEOUT_MS): Promise<{ status: number; body: unknown }> {
   let attempt = 0;
+  const timed = timedFetch(f, timeoutMs);
   for (;;) {
-    const res = await f(url, init);
+    const res = await timed(url, init);
     const retryable = res.status === 429 || res.status >= 500;
     if (retryable && attempt < 2) {
       await sleep(500 * 2 ** attempt++);
@@ -180,10 +196,24 @@ export async function ebayFetch(url: string, init: RequestInit, f: FetchLike, sl
 // --- orchestration --------------------------------------------------------------------------------------
 
 export type DraftResult = { offerId: string; listingId: string | null; sku: string; draftsUrl: string; already: boolean };
-type Deps = { db: SupabaseClient; env: EbayEnv; fetch?: FetchLike; sleep?: Sleep };
+type Deps = { db: SupabaseClient; env: EbayEnv; fetch?: FetchLike; sleep?: Sleep; timeoutMs?: number };
 
-export async function createDraft(cardId: string, userId: string, deps: Deps): Promise<DraftResult> {
-  const f = deps.fetch ?? fetch;
+// Two clicks (or two tabs) on the same card must make ONE eBay offer and ONE listings row. Within this server
+// instance the second call joins the first; across instances the unique index on listings(card_id) for
+// eBay drafts (migration 0013) turns the loser's insert into a conflict, answered with the winner's row.
+const inFlight = new Map<string, Promise<DraftResult>>();
+
+export function createDraft(cardId: string, userId: string, deps: Deps): Promise<DraftResult> {
+  const key = `${userId}:${cardId}`;
+  const running = inFlight.get(key);
+  if (running) return running;
+  const p = createDraftOnce(cardId, userId, deps).finally(() => inFlight.delete(key));
+  inFlight.set(key, p);
+  return p;
+}
+
+async function createDraftOnce(cardId: string, userId: string, deps: Deps): Promise<DraftResult> {
+  const f = timedFetch(deps.fetch ?? fetch, deps.timeoutMs);
   const cfg = ebayConfig(deps.env);
   const secret = deps.env.EBAY_TOKEN_ENCRYPTION_KEY;
   if (!cfg || !secret) throw new DraftError("not_configured", "eBay is not configured on the server (missing EBAY_* settings).");
@@ -207,15 +237,18 @@ export async function createDraft(cardId: string, userId: string, deps: Deps): P
 
   // the stored cents are euro (owner ruling 2026-12-14): the EBAY_US offer needs USD
   // at the daily reference rate; the rate is never guessed - the draft refuses without it
+  const cents = priceCents(c);
+  if (cents === null) throw new DraftError("no_price", "Set an estimate or an eBay list price on the card first."); // before any rate call: BigInt(null) would throw a bare TypeError
   const rate = await eurUsdRate(f).catch(() => null);
   if (!rate) throw new DraftError("ebay_error", "The euro/dollar reference rate is unavailable right now - try the draft again in a moment.");
-  const offer = buildOffer(c, sku, deps.env, eurToUsdCents(priceCents(c) as number, rate.rate)); // validates the price before any eBay call
+  const offer = buildOffer(c, sku, deps.env, eurToUsdCents(cents, rate.rate)); // validates the price before any eBay call
   conditionFor(c); // and the grade, likewise
 
   let access: string;
   try {
     access = (await refreshAccessToken(cfg, decrypt(tok.refresh_token_enc as string, secret), f)).accessToken;
-  } catch {
+  } catch (e) {
+    if (e instanceof DraftError) throw e; // a timeout is not an expired connection
     throw new DraftError("not_connected", "Your eBay connection expired. Connect your eBay account again.");
   }
   const headers = { authorization: `Bearer ${access}`, "content-type": "application/json", "content-language": "en-US" };
@@ -242,6 +275,11 @@ export async function createDraft(cardId: string, userId: string, deps: Deps): P
     .insert({ card_id: c.id, channel: "ebay", external_id: offerId, status: "draft", title: ebayTitle(c), price_cents: priceCents(c), format: "fixed_price" })
     .select("id")
     .single();
+  if (saveErr?.code === "23505") {
+    // lost the race to another call for this card: its row is the draft, adopt it instead of failing
+    const { data: winner } = await deps.db.from("listings").select("id, external_id").eq("card_id", c.id).eq("channel", "ebay").eq("status", "draft").limit(1).maybeSingle();
+    if (winner?.external_id) return { offerId: winner.external_id as string, listingId: winner.id as string, sku, draftsUrl: DRAFTS_URL, already: true };
+  }
   if (saveErr) throw new DraftError("save_failed", `The eBay draft exists (offer ${offerId}) but saving it here failed: ${saveErr.message}`);
   return { offerId, listingId: row.id as string, sku, draftsUrl: DRAFTS_URL, already: false };
 }
@@ -254,7 +292,7 @@ export type ReleaseResult = { released: true; ebayOfferDeleted: boolean };
  * PUBLISHED offer is refused - that one is ended in Seller Hub, not here. A card with no
  * eBay connection is refused rather than blindly deleting the local row. */
 export async function releaseDraft(cardId: string, userId: string, deps: Deps): Promise<ReleaseResult> {
-  const f = deps.fetch ?? fetch;
+  const f = timedFetch(deps.fetch ?? fetch, deps.timeoutMs);
   const cfg = ebayConfig(deps.env);
   const secret = deps.env.EBAY_TOKEN_ENCRYPTION_KEY;
   if (!cfg || !secret) throw new DraftError("not_configured", "eBay is not configured on the server (missing EBAY_* settings).");
@@ -268,7 +306,8 @@ export async function releaseDraft(cardId: string, userId: string, deps: Deps): 
   let access: string;
   try {
     access = (await refreshAccessToken(cfg, decrypt(tok.refresh_token_enc as string, secret), f)).accessToken;
-  } catch {
+  } catch (e) {
+    if (e instanceof DraftError) throw e;
     throw new DraftError("not_connected", "Your eBay connection expired. Connect your eBay account again.");
   }
   const headers = { authorization: `Bearer ${access}`, "content-language": "en-US" };

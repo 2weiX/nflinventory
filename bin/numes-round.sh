@@ -9,7 +9,7 @@
 # the paid moonshotai/kimi-k3 ($2.85/M) is retired from the roster.
 set -e
 BRIEF="$(cat)"
-export OPENCODE_CONFIG=/home/dennis/.config/opencode/numes.json
+export OPENCODE_CONFIG="$HOME"/.config/opencode/numes.json
 # F4 fix (Fable): attribution is self-reported - inject the truth. The adapter knows the
 # model it dispatched; the agent must write exactly this string in the round frontmatter.
 BRIEF="${BRIEF}
@@ -18,5 +18,5 @@ ATTRIBUTION (binding, from the dispatching adapter): you are running as model
 moonshotai/kimi-k3.1-pro:free. Write exactly 'model: moonshotai/kimi-k3.1-pro:free' in the round
 frontmatter and use the filename tag kimi-k3-1-pro. Never copy a model name from an
 earlier round - a misattributed round is refused by the gate."
-exec /home/dennis/.hermes/tools/node-26.7.0-linux-x64/bin/opencode run "$BRIEF" \
+exec "$HOME"/.hermes/tools/node-26.7.0-linux-x64/bin/opencode run "$BRIEF" \
   --model "numes/moonshotai/kimi-k3.1-pro:free" --auto
