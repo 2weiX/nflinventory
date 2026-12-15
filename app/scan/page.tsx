@@ -11,6 +11,8 @@ import { setKey, type CacheRow, type Resolution } from "@/lib/entry";
 import type { CardCandidate } from "@/lib/cardScan";
 import type { SheetScanResult } from "@/lib/scanHandler";
 import { nameKey, namesByIndex, pairFrontsWithBacks, pickPartner, rowByIndex, slimSheetForPair } from "@/lib/sheetPairing";
+import { mergeBackAuthority } from "@/lib/pairMerge";
+import { planFinalCut, type CutSpec } from "@/lib/finalCut";
 import { canConfirm, lookupKeys, resolveForm, setVariants, unverifiedCard, type ReviewForm } from "@/lib/scanReview";
 
 const MAX_EDGE = 1600;
@@ -35,6 +37,11 @@ type Item = {
   candidate?: CardCandidate;
   reviewed: boolean;
   pick?: string; // cache id chosen among several variants
+  /** WP7: where this card sits on its sheet's work copy, so the final photo can be cut from the original file */
+  cut?: CutSpec;
+  /** WP7: the FINAL front/back photos (data URLs) cut from the original file; what the photo store receives */
+  finalFront?: string;
+  finalBack?: string;
 };
 
 const blank: ReviewForm = { year: "", brand: "", set_name: "", subset: "", player_names: "", card_number: "", parallel: "", serial_to: "", serial_number: "", color: "", insert_name: "", team: "", jersey_number: "", is_rookie: false, is_auto: false, is_patch: false };
@@ -47,7 +54,6 @@ const formFrom = (c: CardCandidate): ReviewForm => ({
   is_rookie: !!c.is_rookie, is_auto: !!c.is_auto, is_patch: !!c.is_patch,
 });
 
-/** The backs fill the fronts' EMPTY fields only - never overwrite what the front read. */
 /** True when the owner's final form says something the reader's candidate did not. */
 function correctionDiffers(o: CardCandidate, c: Record<string, unknown>): boolean {
   const s = (v: unknown) => (v == null ? "" : String(v));
@@ -58,27 +64,6 @@ function correctionDiffers(o: CardCandidate, c: Record<string, unknown>): boolea
     || (o.team ?? "") !== c.team || (o.jersey_number ?? "") !== c.jersey_number
     || s(o.serial_to) !== s(c.serial_to) || s(o.serial_number) !== s(c.serial_number)
     || !!o.is_rookie !== !!c.is_rookie || !!o.is_auto !== !!c.is_auto || !!o.is_patch !== !!c.is_patch;
-}
-
-function fillEmptyFields(front: ReviewForm, back: ReviewForm): ReviewForm {
-  return {
-    year: front.year || back.year,
-    brand: front.brand || back.brand,
-    set_name: front.set_name || back.set_name,
-    subset: front.subset || back.subset,
-    player_names: front.player_names || back.player_names,
-    card_number: front.card_number || back.card_number,
-    parallel: front.parallel || back.parallel,
-    color: front.color || back.color,
-    insert_name: front.insert_name || back.insert_name,
-    team: front.team || back.team,
-    jersey_number: front.jersey_number || back.jersey_number,
-    serial_to: front.serial_to || back.serial_to,
-    serial_number: front.serial_number || back.serial_number,
-    is_rookie: front.is_rookie || back.is_rookie,
-    is_auto: front.is_auto || back.is_auto,
-    is_patch: front.is_patch || back.is_patch,
-  };
 }
 
 /** Cuts card i (1-based, reading order = row-major) out of an n-card sheet photo.
@@ -148,6 +133,34 @@ async function rotateDataUrl(dataUrl: string, turnsCcw: number): Promise<string>
   ctx.rotate(-t * Math.PI / 2);
   ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
   return canvas.toDataURL("image/jpeg", 0.9);
+}
+
+/** WP7: cuts one card's final photo from the ORIGINAL dropped file: the work-copy box is scaled to
+ * the original, the card is rotated upright by the measured angle, then turned by turns_ccw
+ * quarter-turns (ccw = negative canvas angle) - one resample. Returns null when it cannot be done
+ * honestly (the caller then keeps the harness crop and flags it): never an invented crop. */
+async function cutFinal(file: File | undefined, spec: CutSpec | undefined, turnsCcw: number): Promise<{ url: string | null; flag?: string }> {
+  if (!file || !spec) return { url: null, flag: "final_photo_unavailable: original file not kept" };
+  const bmp = await createImageBitmap(file).catch(() => null);
+  if (!bmp) return { url: null, flag: "final_photo_unavailable: original could not be decoded" };
+  try {
+    const r = planFinalCut(spec, bmp.width, bmp.height, turnsCcw);
+    if (!r.ok) return { url: null, flag: r.flag };
+    const { plan } = r;
+    const canvas = document.createElement("canvas");
+    canvas.width = plan.outW; canvas.height = plan.outH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return { url: null, flag: "final_photo_unavailable: no canvas" };
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.translate(plan.outW / 2, plan.outH / 2);
+    ctx.rotate(plan.theta);
+    ctx.translate(-plan.srcCx, -plan.srcCy);
+    ctx.drawImage(bmp, 0, 0);
+    return { url: canvas.toDataURL("image/jpeg", 0.92) };
+  } finally {
+    bmp.close();
+  }
 }
 
 async function scan(b64: string, hint: string) {
@@ -387,6 +400,7 @@ export default function ScanPage() {
     // Stage 2: build the rows (with the per-card crops), insert them, classify
     // each sheet by its cards' side field, pair fronts-groups with backs-groups
     // by player-name overlap, and merge with orientation voting.
+    const geometryCard = (c: SheetScanResult["cards"][number]): c is Extract<SheetScanResult["cards"][number], { box: unknown }> => "box" in (c as object);
     const fileOf = (res: { name: string }): File | undefined => fileRef.current.get(res.name);
     const nameOf = (f: ReviewForm) => nameKey(f.player_names);
     const built = new Map<number, Item[]>();
@@ -396,6 +410,10 @@ export default function ScanPage() {
         if (!c.image_b64 && row.state === "ready") {
           const f = fileOf(res);
           row.preview = (f ? await cropCard(f, c.index ?? 1, res.r.cards.length) : "") || res.preview;
+        }
+        if (geometryCard(c) && res.r.width && res.r.height) {
+          const b = c.box;
+          row.cut = { fileName: res.name, workW: res.r.width, workH: res.r.height, box: { cx: b.cx, cy: b.cy, w: b.w, h: b.h, angle: b.angle } };
         }
         return row;
       }));
@@ -453,6 +471,11 @@ export default function ScanPage() {
                 // WP5: stand both crops upright per the measured turns
                 const frontUp = await rotateDataUrl(f.preview, p.front_turns_ccw);
                 const backUp = await rotateDataUrl(b.preview, p.back_turns_ccw);
+                // WP7: the final photos come from the ORIGINAL file; a card that cannot be cut keeps the crop and says so
+                const finF = await cutFinal(fileRef.current.get(f.cut?.fileName ?? ""), f.cut, p.front_turns_ccw);
+                const finB = await cutFinal(fileRef.current.get(b.cut?.fileName ?? ""), b.cut, p.back_turns_ccw);
+                const finalFlags = [finF.flag && `front ${finF.flag}`, finB.flag && `back ${finB.flag}`].filter(Boolean) as string[];
+                const finals = { finalFront: finF.url ?? undefined, finalBack: finB.url ?? undefined };
                 // WP6: the back is read first, the front with its fields as context
                 const res = await fetch("/api/scan", {
                   method: "POST",
@@ -465,11 +488,11 @@ export default function ScanPage() {
                 resolutions.current[f.id] = null;
                 mergedRows.push({ ...f, form, candidate: jr.candidate, model: `read_pair · ${jr.model ?? ""}`.trim(),
                   confidence: jr.candidate.confidence, preview: frontUp, preview2: backUp,
-                  flags: p.flags.concat(jr.flags ?? []), reviewed: false, pick: undefined });
+                  flags: p.flags.concat(jr.flags ?? [], finalFlags), reviewed: false, pick: undefined, ...finals });
               } catch (err) {
                 mergedRows.push({ ...f, preview2: b.preview, reviewed: false, pick: undefined,
                   error: err instanceof Error ? err.message : "the pair read failed",
-                  state: "error" as const, flags: p.flags });
+                  state: "error" as const, flags: p.flags, finalFront: undefined, finalBack: undefined });
               }
             }
           });
@@ -477,8 +500,13 @@ export default function ScanPage() {
           {
             const missingFront = pr.unpaired_front.map((i) => frontOf(i)).filter(Boolean) as Item[];
             const missingBack = pr.unpaired_back.map((i) => backOf(i)).filter(Boolean) as Item[];
-            for (const row of missingFront) mergedRows.push(row);
-            for (const row of missingBack) mergedRows.push({ ...row, name: `${row.name} (back only)` });
+            // an unpaired card keeps its own row (not lost, not doubled) and gets its final photo, angle-straightened only
+            const withFinal = async (row: Item, side: "finalFront" | "finalBack"): Promise<Item> => {
+              const fin = await cutFinal(fileRef.current.get(row.cut?.fileName ?? ""), row.cut, 0);
+              return { ...row, ...(fin.url ? { [side]: fin.url } : {}), ...(fin.flag ? { flags: [...(row.flags ?? []), fin.flag] } : {}) };
+            };
+            for (const row of missingFront) mergedRows.push(await withFinal(row, "finalFront"));
+            for (const row of missingBack) mergedRows.push(await withFinal({ ...row, name: `${row.name} (back only)` }, "finalBack"));
           }
           const backIds = new Set(backRows.map((r) => r.id));
           const frontIds = new Set(frontRows.map((r) => r.id));
@@ -534,7 +562,8 @@ export default function ScanPage() {
           if (!back) return f;
           mergedCount++;
           resolutions.current[f.id] = null;
-          return { ...f, form: fillEmptyFields(f.form, back.form), preview2: back.preview, reviewed: false, pick: undefined };
+          const m = mergeBackAuthority(f.form, back.form);
+          return { ...f, form: m.form, flags: [...(f.flags ?? []), ...m.mismatches], preview2: back.preview, reviewed: false, pick: undefined };
         });
         // the built rows already replaced their placeholders (flatMap above):
         // remove every row of both groups and append the merged rows
@@ -556,7 +585,8 @@ export default function ScanPage() {
   // The saved card's photos live on the harness (card-photos/<user>/<card>/) so
   // the eBay draft can reuse them. Best effort - a failed store never blocks the save.
   async function storePhotos(item: Item, cardId: string) {
-    const sides: [string, string | undefined][] = [["front", item.preview], ["back", item.preview2]];
+    // WP7: the final photos cut from the original file; the small review thumbnails only for rows without one (the old photo path)
+    const sides: [string, string | undefined][] = [["front", item.finalFront ?? (item.finalBack ? undefined : item.preview)], ["back", item.finalBack ?? item.preview2]];
     for (const [side, dataUrl] of sides) {
       const b64 = dataUrl?.split(",")[1];
       if (!b64) continue;

@@ -102,7 +102,7 @@ same position; pairing is positional one-to-one:
    pairs are worth a look".
 4. If the counts differ (a dropped duplicate crop, a failed read), the extra
    rows stay single and the message says how many had no partner.
-5. Field merge: `fillEmptyFields` — the back fills only EMPTY front fields
+5. Field merge: `mergeBackAuthority` (lib/pairMerge.ts) — the back is authoritative for player/year/set/number; conflicts surface as read_mismatch flags
    (year, card number, serial). Plus one confidence rule: a front player name
    read below 0.7 confidence loses to a solid back player name, because the
    backs read at 85-98% and the fronts hallucinate at 50-60%.

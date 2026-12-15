@@ -1,3 +1,14 @@
+## 2026-12-15 · Claude (WP7) · final card photos cut from the ORIGINAL file (0.5.12)
+Status: In progress (code and tests done; install, build, package-lock and real-scan check still BLOCKED, see below)
+Branch / PR: ovn/wp7-final-photos, committed, not pushed, no PR
+What changed:
+- lib/finalCut.ts (+ finalCut.test.ts, 6 tests): pure recipe for cutting one card from the original: box scaled by original_width/work_width, rotated upright by the measured angle (ccw = negative canvas angle), then turns_ccw x 90, in ONE resample. A shape mismatch (>1 % axis skew) or incomplete box returns a `final_photo_unavailable: ...` flag, never a made-up crop.
+- app/scan/page.tsx: paired cards get `finalFront`/`finalBack` cut from the original via `cutFinal`; unpaired cards keep one row each (not lost, not doubled) with a final photo cut at turns 0. storePhotos sends the final photos; thumbnails only for rows without one (old path, WP8).
+- lib/pairMerge.ts `mergeBackAuthority`: the BACK read is authoritative for year/brand/set/player/number, the front only fills empty fields, a conflicting front read adds a `read_mismatch` flag. 2 regression tests. docs/scan-algorithm.md updated.
+Evidence: earlier run: npm test 220 pass / 0 fail, npm run typecheck clean. NOT done in this session: `npm install` (EROFS: node_modules is a read-only mount), `npm run build`, the package-lock.json root-version fix (file is a read-only mount too; root version is still 0.5.3 vs package.json 0.5.12), and a real two-sheet scan (no browser/harness here), so full-resolution and upright output remain unverified.
+Open issues / next step: on a writable checkout: `npm install` and commit the package-lock.json version bump (0.5.3 -> 0.5.12, two spots at the top), `npm run build`, then drop a real two-sheet scan and check a stored final front and back photo is full-resolution and upright.
+Anything Dennis must do: (1) run the steps above or give a session with writable node_modules and package-lock.json. (2) SECURITY: the Vercel OIDC token in .env.local was exposed to an agent session; treat it as compromised and revoke or rotate it in Vercel (an agent cannot do this). .env.local is git-ignored and was not committed; the value is deliberately not recorded here.
+
 ## 2026-12-15 · Ultron (harness) · board doctrine flip: the board is the single bookkeeping surface
 Status: Done (docs commit, pushed)
 - MIGRATED: all 20 story sections from STORIES.md into their issue bodies (binding-spec footer appended, all 200). Verified #14.
