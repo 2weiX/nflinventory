@@ -1,3 +1,14 @@
+## 2026-12-15 · Claude (WP7) · final card photos cut from the ORIGINAL file (0.5.12)
+Status: In progress (code + unit tests done; typecheck and build NOT run - see below)
+Branch / PR: ovn/wp7-final-photos, committed, not pushed, no PR
+What changed:
+- lib/finalCut.ts (+ finalCut.test.ts, 6 tests): pure recipe for cutting one card from the original: box scaled by original_width/work_width, rotated upright by the measured angle (ccw = negative canvas angle), then turns_ccw x 90, in ONE resample. A shape mismatch (>1 % axis skew) or incomplete box returns a `final_photo_unavailable: ...` flag, never a made-up crop.
+- app/scan/page.tsx: geometry rows carry `cut` (box + work size + file name); the page already kept the dropped File objects (fileRef). In the pair path each paired card gets `finalFront`/`finalBack` cut from the original via the new `cutFinal`; unpaired fronts/backs keep their own single row (not lost, not doubled) and get a final photo cut with turns 0. storePhotos (what store_card_photo receives on confirm) now sends the final photos; the review thumbnails are only used for rows without one (the old model/phone path, untouched - WP8). A card that cannot be cut keeps its crop and shows the flag.
+- The back read stays the authority; the read_pair call is unchanged (it still reads the small upright crops).
+Evidence: node --test: 190 pass, 2 fail. The 2 failing files (cardScan, entry) fail with ERR_MODULE_NOT_FOUND for `papaparse` - this worktree has no usable node_modules; they are not caused by this change. `npm install` fails here with EROFS (symlink creation under node_modules/.bin), and linking the main checkout's node_modules was declined, so `npm run typecheck` and `npm run build` have NOT been run. No browser run either: the canvas cut is untested against a real sheet.
+Open issues / next step: run npm install + typecheck + build + full npm test somewhere with a working node_modules, then try a real two-sheet drop and check a stored final photo is full-resolution and upright. Canvas sign conventions (angle ccw = negative) follow the harness geometry.py doc and the WP5 rule but are verified only by the unit test of the recipe.
+Anything Dennis must do: nothing besides the gates above.
+
 ## 2026-12-15 · Ultron (harness) · board doctrine flip: the board is the single bookkeeping surface
 Status: Done (docs commit, pushed)
 - MIGRATED: all 20 story sections from STORIES.md into their issue bodies (binding-spec footer appended, all 200). Verified #14.
