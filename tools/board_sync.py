@@ -40,6 +40,8 @@ def creds_file_token():
 
 
 def gql(query, token):
+    if not token:
+        raise RuntimeError("no GitHub token passed to gql()")
     r = subprocess.run(["curl", "-s", "-H", f"Authorization: Bearer {token}",
                         "-H", "Content-Type: application/json",
                         "-d", json.dumps({"query": query}), "https://api.github.com/graphql"],
@@ -51,9 +53,10 @@ def gql(query, token):
 
 
 def board_state(token):
-    q = (f'query {{ user(login: "{USER}") {{ projectV2(number: {PROJECT}) {{ items(first: 100) {{ nodes {{ id '
+    q = ('query { user(login: "%s") { projectV2(number: %d) { items(first: 100) { nodes { id '
          'content { ... on Issue { number title state } ... on DraftIssue { title } } '
-         'fieldValues(first: 10) { nodes { ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2SingleSelectField { name } } } } } } } } } } }')
+         'fieldValues(first: 10) { nodes { ... on ProjectV2ItemFieldSingleSelectValue { name '
+         'field { ... on ProjectV2SingleSelectField { name } } } } } } } } } }' % (USER, PROJECT))
     proj = gql(q, token)["user"]["projectV2"]
     out = {}
     for it in proj["items"]["nodes"]:
@@ -70,14 +73,12 @@ def board_state(token):
 
 
 def desired_status(issue_number, title, state):
+    """Column opinions the sync may ENFORCE. Everything else is curated by hand:
+    a story sits in Triaged/Building/Next by judgement (spec, workload, priority),
+    not by title pattern. Auto-forcing S* -> Next would undo that curation."""
     if state == "closed":
         return "Done"
-    t = title.lower()
-    if re.match(r"^S\d", title):
-        return "Next"
-    if t.startswith(("c0", "claim")):
-        return "Triaged"
-    return "Inbox"
+    return None
 
 
 def cmd_board_sync():
@@ -99,10 +100,15 @@ def cmd_board_truth():
     for i in issues:
         if "pull_request" in i:
             continue
-        b = board.get(i["number"], {"status": "NOT-ON-BOARD", "state": i["state"]})
+        if i["number"] not in board:
+            want = "Inbox" if i["state"] == "open" else "Done"
+            print(f"#{i['number']:3} board=NOT-ON-BOARD want={want:8} {i['title'][:55]}  <-- ADD TO BOARD")
+            continue
+        b = board[i["number"]]
         want = desired_status(i["number"], i["title"], i["state"])
-        flag = "" if b["status"] == want else "  <-- MISMATCH"
-        print(f"#{i['number']:3} board={b['status']:10} want={want:8} {i['title'][:55]}{flag}")
+        flag = "" if (want is None or b["status"] == want) else "  <-- MISMATCH"
+        shown = want if want is not None else "(curated)"
+        print(f"#{i['number']:3} board={b['status']:10} want={shown:9} {i['title'][:55]}{flag}")
 
 
 def cmd_migrate_stories():
