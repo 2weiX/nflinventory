@@ -11,6 +11,7 @@ import { setKey, type CacheRow, type Resolution } from "@/lib/entry";
 import type { CardCandidate } from "@/lib/cardScan";
 import type { SheetScanResult } from "@/lib/scanHandler";
 import { nameKey, namesByIndex, pairFrontsWithBacks, pickPartner, rowByIndex, slimSheetForPair } from "@/lib/sheetPairing";
+import { mergeBackAuthority } from "@/lib/pairMerge";
 import { planFinalCut, type CutSpec } from "@/lib/finalCut";
 import { canConfirm, lookupKeys, resolveForm, setVariants, unverifiedCard, type ReviewForm } from "@/lib/scanReview";
 
@@ -53,7 +54,6 @@ const formFrom = (c: CardCandidate): ReviewForm => ({
   is_rookie: !!c.is_rookie, is_auto: !!c.is_auto, is_patch: !!c.is_patch,
 });
 
-/** The backs fill the fronts' EMPTY fields only - never overwrite what the front read. */
 /** True when the owner's final form says something the reader's candidate did not. */
 function correctionDiffers(o: CardCandidate, c: Record<string, unknown>): boolean {
   const s = (v: unknown) => (v == null ? "" : String(v));
@@ -64,27 +64,6 @@ function correctionDiffers(o: CardCandidate, c: Record<string, unknown>): boolea
     || (o.team ?? "") !== c.team || (o.jersey_number ?? "") !== c.jersey_number
     || s(o.serial_to) !== s(c.serial_to) || s(o.serial_number) !== s(c.serial_number)
     || !!o.is_rookie !== !!c.is_rookie || !!o.is_auto !== !!c.is_auto || !!o.is_patch !== !!c.is_patch;
-}
-
-function fillEmptyFields(front: ReviewForm, back: ReviewForm): ReviewForm {
-  return {
-    year: front.year || back.year,
-    brand: front.brand || back.brand,
-    set_name: front.set_name || back.set_name,
-    subset: front.subset || back.subset,
-    player_names: front.player_names || back.player_names,
-    card_number: front.card_number || back.card_number,
-    parallel: front.parallel || back.parallel,
-    color: front.color || back.color,
-    insert_name: front.insert_name || back.insert_name,
-    team: front.team || back.team,
-    jersey_number: front.jersey_number || back.jersey_number,
-    serial_to: front.serial_to || back.serial_to,
-    serial_number: front.serial_number || back.serial_number,
-    is_rookie: front.is_rookie || back.is_rookie,
-    is_auto: front.is_auto || back.is_auto,
-    is_patch: front.is_patch || back.is_patch,
-  };
 }
 
 /** Cuts card i (1-based, reading order = row-major) out of an n-card sheet photo.
@@ -583,7 +562,8 @@ export default function ScanPage() {
           if (!back) return f;
           mergedCount++;
           resolutions.current[f.id] = null;
-          return { ...f, form: fillEmptyFields(f.form, back.form), preview2: back.preview, reviewed: false, pick: undefined };
+          const m = mergeBackAuthority(f.form, back.form);
+          return { ...f, form: m.form, flags: [...(f.flags ?? []), ...m.mismatches], preview2: back.preview, reviewed: false, pick: undefined };
         });
         // the built rows already replaced their placeholders (flatMap above):
         // remove every row of both groups and append the merged rows
