@@ -6,7 +6,7 @@ repo: **story development** (code agents building features) and the **overnight 
 and make it easy for the next agent to pick up.
 
 ## Start of every turn (story development)
-1. Read `docs/HANDOFF.md` (most recent entry first), then `docs/STORIES.md`.
+1. Read `docs/HANDOFF.md` (most recent entry first), then the BOARD: `tools/board_sync.py board-truth` and the story issues (labels: `story`). **Since 2026-12-15 the BOARD is the single bookkeeping surface** - `docs/STORIES.md` is retired to an archive pointer (`docs/archive/STORIES-2026-12-15.md` holds the last full-text snapshot); each story's binding spec text is its GitHub ISSUE BODY.
 2. `git pull`. Run `npm install`, `npm test`, `npm run typecheck`. If main is broken, fixing it **is** your task.
 3. Pick **one** story: the highest priority that isn't Done and isn't ⏳ Blocked. Don't start a second story in the same turn.
 
@@ -55,9 +55,8 @@ https://github.com/users/2weiX/projects/5 (private, owner 2weiX). Keep it true; 
   `C009 claim · …` (stories #8–#24, claims #25–#34, created 2026-11-24). Its body mirrors the story section in
   docs/STORIES.md or the claim's claim.md, with a link back. Dennis, Claude sessions and the harness all read and edit
   them (`gh issue view/edit/comment`, or the REST API: it is repository-scoped, so cloud sessions can use it too).
-- docs/STORIES.md and discussion/claims stay the binding text for agents. When an issue body or comment changes
-  scope, the harness operator folds it into STORIES.md (or files it as a claim round) at triage and notes that on the
-  issue. When STORIES.md or a claim changes, whoever changed it updates the issue body in the same turn.
+- Since 2026-12-15 the BOARD is the single bookkeeping surface and issue bodies carry the binding spec text (board doctrine; docs/STORIES.md is an archive pointer). When an issue body or comment changes
+  scope, the triage agent folds it into that issue body directly; the hourly board-sync keeps the columns mechanically true.
 - Done stories and settled claims are **closed** issues (closing moves the card to Done). A new story or claim gets
   its issue at the same time it is written, so the board never misses one.
 - Who moves what: the harness operator moves issues out of Inbox at triage. A story agent moves its story to
