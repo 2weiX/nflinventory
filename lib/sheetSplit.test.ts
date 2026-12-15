@@ -229,3 +229,43 @@ test("scanRequest reads the multipart sheet flag", async () => {
   assert.equal(status, 200);
   assert.equal((json as any).cards.length, 2);
 });
+
+// --- completion backlog ------------------------------------------------------------------------
+
+test("splitSheet: crops pair with records by file number, a missing file does not shift the rest", async () => {
+  const exec: ExecFn = async (_f, args) => {
+    if (args[0] === "-c") return { stdout: "" };
+    const out = args[args.indexOf("-o") + 1];
+    await mkdir(out, { recursive: true });
+    for (const i of [1, 3]) await writeFile(path.join(out, `card_${String(i).padStart(2, "0")}.jpg`), `crop${i}`);
+    return { stdout: JSON.stringify([REC(0), REC(1), REC(2)]) };
+  };
+  const r = await splitSheet(SHEET, "image/jpeg", { ...withVenv, exec });
+  assert.ok(r.ok);
+  assert.deepEqual(r.crops.map((c) => c.buffer.toString()), ["crop1", "crop3"]);
+  assert.deepEqual(r.crops.map((c) => c.bbox[0]), [0, 2]);
+});
+
+test("splitSheet: the cv2 probe runs once per exec; the child env carries no app secrets", async () => {
+  const { exec, calls } = fakeSplit(1);
+  const o = { root: "/repo", exists: () => false, exec, env: { NFL_MCP_TOKEN: "t", OPENROUTER_API_KEY: "o" } };
+  await splitSheet(SHEET, "image/jpeg", o);
+  await splitSheet(SHEET, "image/jpeg", o);
+  assert.equal(calls.filter((c) => c.args[0] === "-c").length, 1);
+  const env = calls[0].opts.env ?? {};
+  assert.equal("NFL_MCP_TOKEN" in env || "OPENROUTER_API_KEY" in env, false);
+});
+
+test("splitSheet: ENOENT on a configured interpreter warns and answers unavailable", async () => {
+  const exec: ExecFn = async () => { throw Object.assign(new Error("spawn"), { code: "ENOENT" }); };
+  const warns: string[] = [];
+  const orig = console.warn;
+  console.warn = (m: string) => { warns.push(m); };
+  try {
+    const r = await splitSheet(SHEET, "image/jpeg", { ...withVenv, exec });
+    assert.ok(!r.ok && r.reason === "unavailable");
+  } finally {
+    console.warn = orig;
+  }
+  assert.match(warns[0] ?? "", /CROPSHEET_PYTHON/);
+});

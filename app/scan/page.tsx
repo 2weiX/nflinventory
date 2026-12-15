@@ -346,7 +346,7 @@ export default function ScanPage() {
     // player-name overlap and merged with orientation voting. Leftovers become
     // normal review rows.
     setMsg(null); // a stale message from the last drop must not describe this one
-    const sheetResults: { id: number; name: string; preview: string; r: SheetScanResult }[] = [];
+    const sheetResults: { id: number; order: number; name: string; preview: string; r: SheetScanResult }[] = [];
     const rowsFromCard = (c: SheetScanResult["cards"][number], name: string, preview: string, file?: File, n?: number): Item => ({
       id: next.current++,
       index: c.index,
@@ -362,7 +362,7 @@ export default function ScanPage() {
     const images = files.filter((f) => f.type.startsWith("image/"));
     let done = 0;
     setMsg(`Scanning ${images.length} photo(s)...`);
-    const scanOne = async (file: File) => {
+    const scanOne = async (file: File, order: number) => {
       const id = next.current++;
       const name = file.name || "pasted photo";
       fileRef.current.set(name, file);
@@ -374,7 +374,7 @@ export default function ScanPage() {
           const r = await scanSheet({ b64 }, hint, workDpi);
           // the pile workflow: every sheet photo is scanned, classified by the
           // cards' own side field, and grouped after the whole drop is read
-          sheetResults.push({ id, name, preview, r });
+          sheetResults.push({ id, order, name, preview, r });
         }
       } catch (e) {
         patch(id, { state: "error", error: e instanceof Error ? e.message : "Scan failed." });
@@ -385,15 +385,17 @@ export default function ScanPage() {
     };
     // three photos at a time: the harness reads each sheet's cards in parallel,
     // so this keeps every seat busy without stampeding it
-    const queue = [...images];
+    const queue = images.map((file, order) => ({ file, order }));
     const workers = Array.from({ length: Math.min(3, queue.length) }, async () => {
       for (;;) {
-        const file = queue.shift();
-        if (!file) return;
-        await scanOne(file);
+        const job = queue.shift();
+        if (!job) return;
+        await scanOne(job.file, job.order);
       }
     });
     await Promise.all(workers);
+    // The workers finish in completion order; pairing wants drop order (front sheet, its back sheet, next front...).
+    sheetResults.sort((a, b) => a.order - b.order);
     // The pile workflow, stage 2: classify each sheet scan by its cards' side
     // field, pair fronts-groups with backs-groups by player-name overlap, and
     // merge the best pairs with orientation voting. Leftovers stay as rows.
@@ -428,6 +430,12 @@ export default function ScanPage() {
     // positions, turns and flags come from measured code, not from reads.
     const geometryReply = (r: SheetScanResult): boolean =>
       Array.isArray(r.cards) && r.cards.length > 0 && "box" in (r.cards[0] as object);
+    if (sheetResults.length === 1 && geometryReply(sheetResults[0].r)) {
+      // one located sheet: the rows have measured boxes but no fields until a backs sheet pairs with it
+      const n = sheetResults[0].r.cards.length;
+      setMsg(`Located ${n} card(s) on ${sheetResults[0].name}. Drop the matching backs photo to read them.`);
+      return;
+    }
     if (sheetResults.length >= 2 && sheetResults.every((sr) => geometryReply(sr.r))) {
       const pairBody = async (sa: { r: SheetScanResult }, sb: { r: SheetScanResult }) => {
         // pair_sheets reads box/words/chars/ocr_deep + the sheet's dpi and shape,
@@ -521,6 +529,10 @@ export default function ScanPage() {
         } catch (e) {
           note = e instanceof Error ? e.message : "Pairing failed.";
         }
+      }
+      if (sheetResults.length % 2 === 1) {
+        const last = sheetResults[sheetResults.length - 1];
+        note = `${note ? `${note}. ` : ""}${last.name} has no backs photo to pair with: drop the matching backs.`;
       }
       if (note) setMsg(note);
       return;

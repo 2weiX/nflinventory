@@ -305,3 +305,33 @@ describe("the hint is capped at 300 characters (harness contract)", () => {
     assert.equal(seen.length, 0);
   });
 });
+
+// --- completion backlog: body caps -------------------------------------------------------------
+
+import { readCapped, readScanBody } from "./scanHandler.ts";
+
+describe("request body caps", () => {
+  it("rejects a declared oversize body before reading it", async () => {
+    const req = new Request("http://x/api/scan", { method: "POST", headers: { "content-length": "999999999" }, body: "{}" });
+    await assert.rejects(readCapped(req, 1000), (e: { status?: number }) => e.status === 413);
+  });
+  it("cuts off a streamed body that outgrows the cap", async () => {
+    const req = new Request("http://x/api/scan", { method: "POST", body: "x".repeat(5000) });
+    await assert.rejects(readCapped(req, 1000), (e: { status?: number }) => e.status === 413);
+  });
+  it("reads JSON and multipart under the cap", async () => {
+    const j = await readScanBody(new Request("http://x", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ image_b64: "QQ==", media_type: "image/png" }) }));
+    assert.equal(j?.media_type, "image/png");
+    const fd = new FormData();
+    fd.set("file", new File([new Uint8Array([1, 2, 3])], "a.png", { type: "image/png" }));
+    fd.set("hint", "gold");
+    const m = await readScanBody(new Request("http://x", { method: "POST", body: fd }));
+    assert.equal(m?.image_b64, "AQID");
+    assert.equal(m?.hint, "gold");
+  });
+  it("handleScan turns a size rejection from readBody into its status", async () => {
+    const { ScanError } = await import("./cardScan.ts");
+    const r = await handleScan("Bearer t", async () => { throw new ScanError("too big", 413); }, { getUser: async () => "u-cap" });
+    assert.equal(r.status, 413);
+  });
+});

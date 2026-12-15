@@ -25,8 +25,14 @@ import json
 import os
 import sys
 
+# Decompression-bomb guard: opencv reads this when it is imported, so it must be set first. ~120 Mpx covers a
+# 600 dpi flatbed sheet with room to spare; anything bigger is refused by imread (which returns None below).
+os.environ.setdefault("OPENCV_IO_MAX_IMAGE_PIXELS", str(120_000_000))
+
 import cv2
 import numpy as np
+
+MIN_EDGE = 4  # px: the smallest image the 1/4-scale work pass can take
 
 # Physical card size at the reference scan resolution (findings doc, stage 2).
 LONG_RANGE = (2120, 2700)
@@ -188,11 +194,18 @@ def main(argv=None):
         print(json.dumps({"error": "unreadable image"}))
         return 2
 
+    if min(img.shape[:2]) < MIN_EDGE:
+        # the 1/4-scale work image would be empty and cv2.resize would crash
+        print(json.dumps({"error": f"image too small (under {MIN_EDGE} px on a side)"}))
+        return 2
+
     records = split_sheet(img, a.rows, a.cols, a.pad, a.scan_scale, a.refine)
     for i, rec in enumerate(records):
         crop = rec.pop("crop")
-        # cut13's output rule: rotate to portrait on the way out.
-        if crop.shape[1] > crop.shape[0]:
+        # cut13's output rule: rotate to portrait on the way out. The test is on the card's own extent (the refined
+        # bbox when the refine snapped, else the band), which is exactly the crop's shape.
+        w, h = rec["bbox"][2], rec["bbox"][3]
+        if w > h:
             crop = cv2.rotate(crop, cv2.ROTATE_90_CLOCKWISE)
         if a.max_edge and max(crop.shape[:2]) > a.max_edge:
             sc = a.max_edge / max(crop.shape[:2])

@@ -140,5 +140,24 @@ class CorpusTests(unittest.TestCase):
             self.assertEqual(len(glob.glob(os.path.join(out, "card_*.jpg"))), 6)
 
 
+class TinyImageTest(unittest.TestCase):
+    def test_tiny_image_exits_2_with_a_json_error(self):
+        import contextlib
+        import io
+        import json
+        import tempfile
+
+        import cv2
+
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "tiny.png")
+            cv2.imwrite(p, np.zeros((3, 3, 3), np.uint8))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = split_sheet.main([p])
+            self.assertEqual(rc, 2)
+            self.assertIn("too small", json.loads(out.getvalue())["error"])
+
+
 if __name__ == "__main__":
     unittest.main()

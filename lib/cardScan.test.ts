@@ -333,3 +333,46 @@ test("scanHandler: a splitter timeout is an error, not the unavailable fallback"
     assert.ok(!("unavailable" in r.json) && /splitter failed/.test((r.json as { error: string }).error));
   }
 });
+
+// --- completion backlog: scrubbing, permanent failures, sweep ----------------------------------
+
+import { cliEnv, scrubbedEnv, sweepStaleTmp, isPermanentCliFailure, DEFAULT_CLI_BIN } from "./cardScan.ts";
+import { mkdir, mkdtemp, utimes, readdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+
+test("child env: every app secret is removed, the rest survives", () => {
+  const env = { ANTHROPIC_API_KEY: "a", OPENROUTER_API_KEY: "o", NFL_MCP_TOKEN: "t", EBAY_TOKEN_ENCRYPTION_KEY: "e", PATH: "/bin" };
+  assert.deepEqual(scrubbedEnv(env), { PATH: "/bin" });
+  const c = cliEnv(env);
+  for (const k of ["ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "NFL_MCP_TOKEN", "EBAY_TOKEN_ENCRYPTION_KEY"]) assert.equal(k in c, false);
+  assert.equal(c.PATH, "/bin");
+});
+
+test("cli adapter: a missing binary or an auth failure is not retried; the default bin names no machine path", async () => {
+  assert.equal(DEFAULT_CLI_BIN, "claude");
+  assert.equal(isPermanentCliFailure(Object.assign(new Error("x"), { code: "ENOENT" })), true);
+  assert.equal(isPermanentCliFailure(new Error("exit 1")), false);
+  const gone = mockExec([() => Object.assign(new Error("spawn claude ENOENT"), { code: "ENOENT" })]);
+  await assert.rejects(cliCall("m", gone.exec)(IMG, false), /could not read that photo/);
+  assert.equal(gone.calls.length, 1);
+  const auth = mockExec([() => envelope("Please log in to continue", true)]);
+  await assert.rejects(cliCall("m", auth.exec)(IMG, false), ScanError);
+  assert.equal(auth.calls.length, 1);
+  const flaky = mockExec([() => envelope("overloaded", true), () => envelope(JSON.stringify(GOOD))]);
+  assert.equal(JSON.parse(await cliCall("m", flaky.exec)(IMG, false)).year, 2026);
+  assert.equal(flaky.calls.length, 2);
+});
+
+test("sweepStaleTmp: removes old nflscan-/nflsheet- dirs only", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sweeptest-"));
+  try {
+    const now = Date.now();
+    for (const n of ["nflscan-old", "nflsheet-old", "nflscan-new", "other-old"]) await mkdir(join(root, n));
+    const old = new Date(now - 2 * 3600_000);
+    for (const n of ["nflscan-old", "nflsheet-old", "other-old"]) await utimes(join(root, n), old, old);
+    assert.equal(await sweepStaleTmp(root, 3600_000, now), 2);
+    assert.deepEqual((await readdir(root)).sort(), ["nflscan-new", "other-old"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

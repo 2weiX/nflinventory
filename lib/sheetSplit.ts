@@ -5,7 +5,7 @@
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { defaultExec, type ExecFn } from "./cardScan.ts";
+import { defaultExec, scrubbedEnv, sweepStaleTmpOnce, type ExecFn } from "./cardScan.ts";
 
 export const SPLIT_TIMEOUT_MS = 90_000;
 export const CROP_MAX_EDGE = 1600; // crops are scanned and previewed, so they are downsized like single photos
@@ -46,6 +46,10 @@ export const DEFAULT_ROWS = 3;
 export const DEFAULT_COLS = 2;
 
 const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
+// The cv2 probe answer per exec function (tests inject their own): a probe is a process spawn, and the answer does not
+// change while the server runs. Only a success is kept for good; a failure is rechecked after a minute.
+const PROBE_FAILURE_TTL_MS = 60_000;
+const probeCache = new WeakMap<ExecFn, { ok: boolean; at: number }>();
 const UNAVAILABLE = "The crop service is not set up on this server.";
 
 type Record_ = { bbox: [number, number, number, number]; long_px: number; refined?: boolean; size_ok?: boolean };
@@ -62,7 +66,8 @@ export async function splitSheet(image: Buffer, mediaType: string, opts: SplitOp
   // code-visible fallback is bare "python3" with a cv2 probe. Also excluded via
   // outputFileTracingExcludes in next.config.ts. See the panic fix 2026-12-01.
 
-  const run = (file: string, args: string[], t: number) => exec(file, args, { timeout: t, env: { ...process.env, ...opts.env }, cwd: dir, maxBuffer: 16 * 1024 * 1024 });
+  sweepStaleTmpOnce();
+  const run = (file: string, args: string[], t: number) => exec(file, args, { timeout: t, env: { ...scrubbedEnv(process.env), ...scrubbedEnv(opts.env) }, cwd: dir, maxBuffer: 16 * 1024 * 1024 });
 
   const exists = opts.exists ?? ((): boolean => {
     // The default never touches the filesystem: Turbopack's tracer treats a
@@ -75,10 +80,17 @@ export async function splitSheet(image: Buffer, mediaType: string, opts: SplitOp
   if (!python || !exists(python)) {
     // No env-configured interpreter: system python3 only counts if it has opencv.
     python = "python3";
-    try {
-      await run(python, ["-c", "import cv2, numpy"], 15_000);
-    } catch {
-      return { ok: false, reason: "unavailable", message: UNAVAILABLE };
+    const seen = probeCache.get(exec);
+    if (seen && (seen.ok || Date.now() - seen.at < PROBE_FAILURE_TTL_MS)) {
+      if (!seen.ok) return { ok: false, reason: "unavailable", message: UNAVAILABLE };
+    } else {
+      try {
+        await run(python, ["-c", "import cv2, numpy"], 15_000);
+        probeCache.set(exec, { ok: true, at: Date.now() });
+      } catch {
+        probeCache.set(exec, { ok: false, at: Date.now() });
+        return { ok: false, reason: "unavailable", message: UNAVAILABLE };
+      }
     }
   }
 
@@ -99,6 +111,7 @@ export async function splitSheet(image: Buffer, mediaType: string, opts: SplitOp
         return { ok: false, reason: "timeout", message: "Splitting the sheet took too long. Try a smaller photo or scan the cards one by one." };
       }
       if (err.code === "ENOENT") {
+        if (opts.env?.CROPSHEET_PYTHON ?? process.env.CROPSHEET_PYTHON) console.warn(`CROPSHEET_PYTHON is set but the interpreter was not found: ${python}`);
         // the configured interpreter does not exist: same as no crop service
         return { ok: false, reason: "unavailable", message: UNAVAILABLE };
       }
@@ -113,11 +126,19 @@ export async function splitSheet(image: Buffer, mediaType: string, opts: SplitOp
       return { ok: false, reason: "failed", message: "The crop service gave an unreadable answer. Scan the cards one by one." };
     }
 
-    const files = (await readdir(out).catch(() => [] as string[])).filter((f) => /^card_\d+\.jpg$/.test(f)).sort();
+    // Records and files pair by the number in the file name (card_NN is record NN-1), never by sorted position:
+    // a missing file would otherwise shift every later crop onto the wrong bbox. A record without a file is dropped.
+    const files = new Map<number, string>();
+    for (const f of await readdir(out).catch(() => [] as string[])) {
+      const m = /^card_(\d+)\.jpg$/.exec(f);
+      if (m) files.set(Number(m[1]) - 1, f);
+    }
     const crops: SheetCrop[] = [];
-    for (let i = 0; i < records.length && i < files.length; i++) {
+    for (let i = 0; i < records.length; i++) {
+      const file = files.get(i);
+      if (!file) continue;
       crops.push({
-        buffer: await readFile(path.join(out, files[i])),
+        buffer: await readFile(path.join(out, file)),
         bbox: records[i].bbox,
         long_px: records[i].long_px,
         refined: !!records[i].refined,
