@@ -26,6 +26,8 @@ alter table public.card_values      alter column user_id set default public.requ
 alter table public.ebay_comps_cache alter column user_id set default public.request_user_id();
 alter table public.checklist_cache  alter column user_id set default public.request_user_id();
 alter table public.ebay_tokens      alter column user_id set default public.request_user_id();
+alter table public.ebay_oauth_states alter column user_id set default public.request_user_id();
+alter table public.ebay_alerts       alter column user_id set default public.request_user_id();
 alter table public.lots             alter column user_id set default public.request_user_id();
 alter table public.lot_cards        alter column user_id set default public.request_user_id();
 

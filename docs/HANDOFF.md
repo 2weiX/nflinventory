@@ -1,3 +1,16 @@
+## 2026-12-15 · Ultron (harness) · merged the build wave into main (0.5.13)
+Status: Done (merged, gates green on main)
+Branch: main (the five builder branches merged locally; builders never pushed)
+What changed (the five workstreams):
+- eBay integration: lib/ebayDraft.ts (draft -> offer via the eBay API, withDeadline timeouts, retry-5xx, in-flight lock so two concurrent calls for one card make ONE offer, insert-race adoption), lib/ebayOAuthState.ts + migration 0013_ebay_hardening.sql (server-side single-use OAuth states, HttpOnly cookie pair, RLS no-client-access), app/api/ebay/auth/* routes, tokens table.
+- eBay hardening: per-call deadlines everywhere, the caller's own abort is never masked as an eBay failure, token-renewal timeouts surface as timeouts (not "renew your connection"), the draft flow validates price BEFORE the fx call (null-price card is a clean 422, was a 500).
+- Mass actions: bulk select + bulk state changes on the inventory list, mass edit/delete with the audit trail the board story asked for.
+- S20 save-stays + S15 scan backlog hardening + eng hardening: shared rate limiters (lib/rateLimit.ts) on the comps MCP gate (user and global), migration 0014_engineering_hardening.sql (composite (card_id, user_id) FKs, every user_id default switched to public.request_user_id(), spawn-based exec, MCP limits).
+- After the merge I fixed what the builders left inconsistent: the duplicate 0013 migration number (engineering hardening -> 0014), the OAuth-states RLS policy gap, comps-route tests rewritten for the gate's bearer flow, and the draft tests for the server-side OAuth states.
+Evidence: npm test 365 pass / 0 fail on main, typecheck clean, build green.
+Open issues / next step: real eBay sign-in end-to-end needs the RuName + keyset env vars in Vercel (S11 follow-up); the mass-delete flow deserves a manual click-through before the owner relies on it.
+Anything Dennis must do: the usual Vercel env check (eBay RuName/keyset for the OAuth flow to work in prod); nothing else.
+
 ## 2026-12-15 · Claude (WP7) · final card photos cut from the ORIGINAL file (0.5.12)
 Status: In progress (code and tests done; install, build, package-lock and real-scan check still BLOCKED, see below)
 Branch / PR: ovn/wp7-final-photos, committed, not pushed, no PR

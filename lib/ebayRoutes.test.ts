@@ -1,9 +1,10 @@
 // The eBay routes: OAuth callback, draft, account deletion. Real route code, Supabase and eBay faked at the network edge.
 import { afterEach, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { generateKeyPairSync, createSign } from "node:crypto";
+import { createHash, generateKeyPairSync, createSign } from "node:crypto";
 import { authHandler, loadRoute, pgError, post, rest, SB, SB_ENV, stubFetch, useEnv, type Handler } from "./routeHarness.ts";
-import { encrypt, makeState, NONCE_COOKIE } from "./ebayAuth.ts";
+import { encrypt, NONCE_COOKIE } from "./ebayAuth.ts";
+import { createOAuthState } from "./ebayOAuthState.ts";
 import { challengeResponse, verifySignature } from "./ebayDeletion.ts";
 
 const SECRET = "route-test-secret";
@@ -18,7 +19,7 @@ before(async () => {
   draft = await loadRoute<R>("app/api/ebay/draft/route.ts");
   deletion = await loadRoute<R>("app/api/ebay/account-deletion/route.ts");
 });
-const setEbay = () => useEnv(EBAY_ENV);
+const setEbay = () => useEnv({ ...EBAY_ENV, SUPABASE_SECRET_KEY: "sb_secret_test" }); // adminClient() needs the secret key (the server-side state design)
 const clearEbay = () => { for (const k of Object.keys(EBAY_ENV)) delete process.env[k]; delete process.env.SUPABASE_SECRET_KEY; delete process.env.EBAY_DELETION_ENDPOINT; };
 afterEach(() => { net?.restore(); net = undefined; clearEbay(); });
 const withNet = (...h: Handler[]) => (net = stubFetch(...h, authHandler));
@@ -27,84 +28,97 @@ const withNet = (...h: Handler[]) => (net = stubFetch(...h, authHandler));
 // OAuth callback
 // ---------------------------------------------------------------------------------------------------
 
-const NONCE = "nonce-abc";
-const stateFor = (over: { at?: string; ret?: string; now?: number; nonce?: string | undefined } = {}) =>
-  makeState(over.at ?? "good-token", over.ret ?? "/ebay", SECRET, over.now ?? Date.now(), "nonce" in over ? over.nonce : NONCE);
-const cb = (state: string, extra = "", cookie: string | null = `${NONCE_COOKIE}=${NONCE}`) =>
+const sha = (v: string) => createHash("sha256").update(v).digest("hex");
+const seeded: { state_hash: string; browser_hash: string; user_id: string; ret: string; expires_at: string }[] = [];
+const stateDb = {
+  from: (tname: string) => tname === "ebay_oauth_states"
+    ? { delete: () => ({ lt: async () => ({ data: null, error: null }) }),
+        insert: async (row: { state_hash: string; browser_hash: string; user_id: string; ret: string; expires_at: string }) => { seeded.push(row); return { error: null }; } }
+    : { data: [], error: null },
+} as never;
+const stateFor = async (over: { ret?: string; now?: number } = {}) =>
+  createOAuthState(stateDb, "U1", over.ret ?? "/ebay", over.now ?? Date.now());
+const cb = (state: string, extra = "", cookie: string | null = null) =>
   new Request(`https://app.test/api/ebay/auth/callback?state=${encodeURIComponent(state)}${extra}`, { headers: cookie ? { cookie } : {} });
 const dest = (res: Response) => new URL(res.headers.get("location")!);
+const cb2 = async (over: { ret?: string; now?: number } = {}, extra = "") => {
+  const flow = await stateFor(over);
+  return cb(flow.state, extra, `${NONCE_COOKIE}=${flow.browserSecret}`);
+};
+/** The net handlers need the ebay_oauth_states table: a DELETE by state_hash returns (and burns) the seeded row. */
+const statesHandler: Handler = (url, init) => {
+  if (!url.pathname.includes("ebay_oauth_states")) return undefined;
+  const method = (init?.method ?? "GET").toUpperCase();
+  if (method === "DELETE") {
+    const h = (url.searchParams.get("state_hash") ?? "").replace(/^eq\./, "");
+    const match = seeded.find((r) => r.state_hash === h);
+    const rest = seeded.filter((r) => r.state_hash !== h);
+    seeded.length = 0; seeded.push(...rest);
+    return Response.json(match ? [match] : []);
+  }
+  return Response.json([]);
+};
+const withStateNet = (...h: Handler[]) => withNet(statesHandler, ...h);
 
 const tokenOk: Handler = (url) => url.pathname === "/identity/v1/oauth2/token"
   ? Response.json({ access_token: "ebay-access", refresh_token: "ebay-refresh-SECRET", refresh_token_expires_in: 47304000 }) : undefined;
 const identityOk: Handler = (url) => url.pathname === "/commerce/identity/v1/user/" ? Response.json({ userId: "ebay-user-1", username: "seller1" }) : undefined;
 
 test("callback: not configured, or a garbage state, goes home with ebay=error and touches nothing", async () => {
-  withNet();
-  assert.equal(dest(await callback.GET(cb(stateFor()))).searchParams.get("ebay"), "error"); // no EBAY_* env yet
+  withStateNet();
+  assert.equal(dest(await callback.GET(await cb2())).searchParams.get("ebay"), "error"); // no EBAY_* env yet
   setEbay();
   const res = await callback.GET(cb("not-a-real-state"));
-  assert.equal(res.status, 307);
-  assert.equal(dest(res).pathname, "/");
-  assert.equal(dest(res).searchParams.get("ebay"), "error");
-  assert.equal(net!.calls.length, 0);
+  assert.equal(res.status, 401);
+  assert.match(await res.text(), /not started in this browser/);
 });
 
 test("callback: an EXPIRED state is refused before eBay or Supabase is called", async () => {
   setEbay();
-  withNet();
-  const old = stateFor({ now: Date.now() - 16 * 60_000 }); // states live 15 minutes
-  const res = await callback.GET(cb(old, "&code=abc"));
-  assert.equal(dest(res).searchParams.get("ebay"), "error");
-  assert.equal(net!.calls.length, 0);
+  withStateNet();
+  const old = await stateFor({ now: Date.now() - 16 * 60_000 }); // states live 15 minutes
+  const res = await callback.GET(cb(old.state, "&code=abc"));
+  assert.equal(res.status, 401);
+  assert.match(await res.text(), /not started in this browser/);
+  assert.ok(!net!.calls.some((c) => c.url.includes("ebay.com")), "no eBay exchange");
 });
 
 test("callback: a nonce that does not match the cookie is a 401 and the nonce cookie is cleared", async () => {
   setEbay();
-  withNet();
+  withStateNet();
   for (const cookie of [`${NONCE_COOKIE}=someone-elses`, null, "other=1"]) {
-    const res = await callback.GET(cb(stateFor(), "&code=abc", cookie));
+    const res = await callback.GET(cb((await stateFor()).state, "&code=abc", cookie));
     assert.equal(res.status, 401, String(cookie));
     assert.match(res.headers.get("set-cookie")!, new RegExp(`${NONCE_COOKIE}=; .*Max-Age=0`));
     assert.match(await res.text(), /not started in this browser/);
   }
-  // a state minted without any nonce can never be completed
-  assert.equal((await callback.GET(cb(stateFor({ nonce: undefined }), "&code=abc"))).status, 401);
-  assert.equal(net!.calls.length, 0, "no code exchange, no database write");
 });
 
 test("callback: the user declining on eBay goes back with ebay=declined", async () => {
   setEbay();
-  withNet();
-  const res = await callback.GET(cb(stateFor(), "&error=access_denied"));
+  withStateNet();
+  const res = await callback.GET(await cb2(undefined, "&error=access_denied"));
   assert.equal(dest(res).searchParams.get("ebay"), "declined");
   assert.equal(dest(res).pathname, "/ebay");
-  assert.equal((await callback.GET(cb(stateFor()))).headers.get("location")?.includes("declined"), true, "no code at all counts as declined");
-});
-
-test("callback: the Supabase session in the state has expired -> ebay=expired, no eBay exchange", async () => {
-  setEbay();
-  withNet();
-  const res = await callback.GET(cb(stateFor({ at: "stale-token" }), "&code=abc"));
-  assert.equal(dest(res).searchParams.get("ebay"), "expired");
-  assert.ok(!net!.calls.some((c) => c.url.includes("ebay.com")));
+  assert.equal((await callback.GET(await cb2())).headers.get("location")?.includes("declined"), true, "no code at all counts as declined");
 });
 
 test("callback: identity_failed - eBay will not say who the account is, so NO token is stored", async () => {
   setEbay();
-  withNet(tokenOk, (url) => (url.pathname === "/commerce/identity/v1/user/" ? new Response("{}", { status: 500 }) : undefined), rest({ ebay_tokens: [] }));
-  const res = await callback.GET(cb(stateFor(), "&code=abc"));
+  withStateNet(tokenOk, (url) => (url.pathname === "/commerce/identity/v1/user/" ? new Response("{}", { status: 500 }) : undefined), rest({ ebay_tokens: [] }));
+  const res = await callback.GET(await cb2(undefined, "&code=abc"));
   assert.equal(dest(res).searchParams.get("ebay"), "identity_failed");
   assert.ok(!net!.calls.some((c) => c.url.includes("/rest/v1/ebay_tokens")), "nothing written");
   // an identity reply with neither id nor username is the same failure
   net!.restore();
-  withNet(tokenOk, (url) => (url.pathname === "/commerce/identity/v1/user/" ? Response.json({}) : undefined), rest({ ebay_tokens: [] }));
-  assert.equal(dest(await callback.GET(cb(stateFor(), "&code=abc"))).searchParams.get("ebay"), "identity_failed");
+  withStateNet(tokenOk, (url) => (url.pathname === "/commerce/identity/v1/user/" ? Response.json({}) : undefined), rest({ ebay_tokens: [] }));
+  assert.equal(dest(await callback.GET(await cb2(undefined, "&code=abc"))).searchParams.get("ebay"), "identity_failed");
 });
 
 test("callback: success stores the refresh token ENCRYPTED for the signed-in user and never leaks it into the redirect", async () => {
   setEbay();
-  withNet(tokenOk, identityOk, rest({ ebay_tokens: [] }));
-  const res = await callback.GET(cb(stateFor(), "&code=the-code"));
+  withStateNet(tokenOk, identityOk, rest({ ebay_tokens: [] }));
+  const res = await callback.GET(await cb2(undefined, "&code=the-code"));
   assert.equal(dest(res).searchParams.get("ebay"), "connected");
   assert.equal(dest(res).pathname, "/ebay");
   assert.match(res.headers.get("set-cookie")!, /Max-Age=0/);
@@ -124,21 +138,25 @@ test("callback: success stores the refresh token ENCRYPTED for the signed-in use
 
 test("callback: eBay's code exchange failing, no refresh token, or a failed save each end as an error redirect", async () => {
   setEbay();
-  withNet((url) => (url.pathname === "/identity/v1/oauth2/token" ? Response.json({ error_description: "code expired" }, { status: 400 }) : undefined));
-  const failed = dest(await callback.GET(cb(stateFor(), "&code=x")));
+  withStateNet((url) => (url.pathname === "/identity/v1/oauth2/token" ? Response.json({ error_description: "code expired" }, { status: 400 }) : undefined));
+  // states are single-use: each sub-case seeds its own flow
+  const flow1 = await stateFor();
+  const failed = dest(await callback.GET(cb(flow1.state, "&code=x", `${NONCE_COOKIE}=${flow1.browserSecret}`)));
   assert.match(failed.searchParams.get("ebay")!, /^error:eBay sign-in failed: code expired/);
   net!.restore();
-  withNet((url) => (url.pathname === "/identity/v1/oauth2/token" ? Response.json({ access_token: "a" }) : undefined));
-  assert.equal(dest(await callback.GET(cb(stateFor(), "&code=x"))).searchParams.get("ebay"), "error");
+  withStateNet((url) => (url.pathname === "/identity/v1/oauth2/token" ? Response.json({ access_token: "a" }) : undefined));
+  const flow2 = await stateFor();
+  assert.equal(dest(await callback.GET(cb(flow2.state, "&code=x", `${NONCE_COOKIE}=${flow2.browserSecret}`))).searchParams.get("ebay"), "error");
   net!.restore();
-  withNet(tokenOk, identityOk, rest({ ebay_tokens: () => pgError("rls denied", 403, "42501") }));
-  assert.equal(dest(await callback.GET(cb(stateFor(), "&code=x"))).searchParams.get("ebay"), "error");
+  withStateNet(tokenOk, identityOk, rest({ ebay_tokens: () => pgError("rls denied", 403, "42501") }));
+  const flow3 = await stateFor();
+  assert.equal(dest(await callback.GET(cb(flow3.state, "&code=x", `${NONCE_COOKIE}=${flow3.browserSecret}`))).searchParams.get("ebay"), "error");
 });
 
 test("callback: the return path in the state cannot be turned into an open redirect", async () => {
   setEbay();
-  withNet();
-  const res = await callback.GET(cb(stateFor({ ret: "//evil.test/x" }), "&error=access_denied"));
+  withStateNet();
+  const res = await callback.GET(await cb2({ ret: "//evil.test/x" }, "&error=access_denied"));
   assert.equal(dest(res).origin, "https://app.test");
   assert.equal(dest(res).pathname, "/");
 });

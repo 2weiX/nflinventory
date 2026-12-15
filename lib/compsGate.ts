@@ -41,10 +41,15 @@ async function takeShared(key: string, limit: number, windowMs: number): Promise
 }
 
 /** The gate for every route that calls the MCP's ebay_search (comps, price), counted across all server instances. */
-export const mcpGate = createCompsGate({
+export let mcpGate = createCompsGate({
   user: createSharedLimiter(takeShared, COMPS_USER_LIMIT, COMPS_WINDOW_MS),
   shared: createSharedLimiter(takeShared, COMPS_SHARED_LIMIT, COMPS_WINDOW_MS),
 });
+
+/** Test hook: fresh counters (the tests fire many requests and the limits are per minute). */
+export function resetCompsGate() {
+  mcpGate = createCompsGate();
+}
 
 export type CompsAction = "cached" | "fetch" | "unavailable";
 

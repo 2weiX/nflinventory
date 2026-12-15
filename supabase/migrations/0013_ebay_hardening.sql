@@ -16,6 +16,9 @@ create table public.ebay_oauth_states (
 );
 create index ebay_oauth_states_expires_idx on public.ebay_oauth_states (expires_at);
 alter table public.ebay_oauth_states enable row level security;
+-- Only the server (service key) touches the OAuth states; users get no access at all.
+create policy "no client access" on public.ebay_oauth_states for all to authenticated
+  using (false) with check (false);
 
 create table public.ebay_alerts (
   id uuid primary key default gen_random_uuid(),

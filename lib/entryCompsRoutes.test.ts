@@ -1,7 +1,8 @@
 // The mass-entry route and the eBay comps route, with Supabase (and the football MCP) faked at the network edge.
-import { afterEach, before, test } from "node:test";
+import { afterEach, beforeEach, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { loadRoute, pgError, post, rest, SB_ENV, stubFetch, useEnv, type Handler } from "./routeHarness.ts";
+import { authHandler, loadRoute, pgError, post, rest, SB_ENV, stubFetch, useEnv, type Handler } from "./routeHarness.ts";
+import { resetCompsGate } from "./compsGate.ts";
 
 type R = Record<string, (req: Request, ctx?: unknown) => Promise<Response> | Response>;
 let entry: R, comps: R;
@@ -12,8 +13,8 @@ before(async () => {
   comps = await loadRoute<R>("app/api/cards/[id]/comps/route.ts");
 });
 afterEach(() => { net?.restore(); net = undefined; delete process.env.CC_MCP_URL; delete process.env.CC_MCP_TOKEN; });
-const withNet = (...h: Handler[]) => (net = stubFetch(...h));
-const bearer = { authorization: "Bearer user-token" };
+const withNet = (...h: Handler[]) => (net = stubFetch(...h, authHandler)); // the comps gate reads the bearer via the auth endpoint
+const bearer = { authorization: "Bearer good-token" }; // the routeHarness auth fake accepts this one
 
 // ---------------------------------------------------------------------------------------------------
 // /api/entry
@@ -122,6 +123,8 @@ const mcp = (items: unknown, calls: unknown[] = []): Handler => (url, _i, body) 
   calls.push(body);
   return Response.json({ jsonrpc: "2.0", id: 1, result: { structuredContent: { items } } });
 };
+beforeEach(() => resetCompsGate());
+
 const fresh = () => new Date(Date.now() - 60_000).toISOString();
 const stale = () => new Date(Date.now() - 48 * 3_600_000).toISOString();
 const cachedRow = (fetched_at: string, query = QUERY) => ({ query, comps: [{ title: "cached", price_cents: 900, url: null }], fetched_at });
@@ -199,7 +202,7 @@ test("comps: a dead MCP, or no euro rate, is 'unavailable' with the reason - nev
   assert.equal(down.status, "unavailable");
   assert.match(down.error, /MCP answered 503/);
   net!.restore();
-  withNet(rest({ cards: [CARD], ebay_comps_cache: [] }), mcp([{ title: "t", price: 10 }]), () => new Response("no", { status: 500 }));
+  withNet(rest({ cards: [CARD], ebay_comps_cache: [] }), mcp([{ title: "t", price: 10 }]), (url) => (url.pathname.includes("/auth/v1/") ? undefined : new Response("no", { status: 500 })));
   const noRate = await (await postComps()).json();
   assert.equal(noRate.status, "unavailable");
   assert.match(noRate.error, /euro\/dollar reference rate/);

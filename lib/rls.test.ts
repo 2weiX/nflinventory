@@ -21,7 +21,7 @@ const tables = [...all.matchAll(/create table (?:public\.)?(\w+)\s*\(([\s\S]*?)\
 
 test("the migrations create the tables this test knows about", () => {
   assert.deepEqual(tables.map((t) => t.name).sort(),
-    ["card_values", "cards", "checklist_cache", "ebay_comps_cache", "ebay_tokens", "import_batches", "listings", "lot_cards", "lots", "sales"]);
+    ["card_values", "cards", "checklist_cache", "ebay_alerts", "ebay_comps_cache", "ebay_oauth_states", "ebay_tokens", "import_batches", "listings", "lot_cards", "lots", "sales"]);
 });
 
 test("static: every table with a user_id enables row level security and has a policy", () => {
@@ -31,18 +31,18 @@ test("static: every table with a user_id enables row level security and has a po
   }
 });
 
-test("static: every card_id foreign key also pins the owner (composite (card_id, user_id) FK, migration 0013)", () => {
+test("static: every card_id foreign key also pins the owner (composite (card_id, user_id) FK, migration 0014)", () => {
   const withCardFk = tables.filter((t) => /card_id\s+uuid[^,]*references (?:public\.)?cards\s*\(id\)/i.test(t.body)).map((t) => t.name).sort();
   assert.deepEqual(withCardFk, ["card_values", "ebay_comps_cache", "listings", "lot_cards", "sales"]);
-  const m13 = migrations.find((m) => m.f.startsWith("0013"))!.sql;
+  const m13 = migrations.find((m) => m.f.startsWith("0014"))!.sql;
   for (const t of withCardFk) {
     assert.match(m13, new RegExp(`alter table public\\.${t}\\s+add constraint \\w+\\s+foreign key \\(card_id, user_id\\) references public\\.cards \\(id, user_id\\)`, "i"), `${t}: no composite FK`);
   }
   assert.match(m13, /alter table public\.cards add constraint cards_id_user_key unique \(id, user_id\)/i);
 });
 
-test("static: every user_id default is the claim expression after 0013, not auth.uid()", () => {
-  const m13 = migrations.find((m) => m.f.startsWith("0013"))!.sql;
+test("static: every user_id default is the claim expression after 0014, not auth.uid()", () => {
+  const m13 = migrations.find((m) => m.f.startsWith("0014"))!.sql;
   for (const { name } of tables) {
     assert.match(m13, new RegExp(`alter table public\\.${name}\\s+alter column user_id set default public\\.request_user_id\\(\\)`, "i"), `${name}: default not switched`);
   }

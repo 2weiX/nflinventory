@@ -345,7 +345,7 @@ const hangs = (_url: string, init?: RequestInit) =>
 test("ebayFetch: a call that never answers times out with a plain-words error, and is not retried", async () => {
   let calls = 0;
   const f = (url: string, init?: RequestInit) => (calls++, hangs(url, init));
-  await assert.rejects(ebayFetch("https://x", { method: "POST" }, f, async () => {}, 20), (e: unknown) => e instanceof DraftError && e.code === "ebay_error" && /did not answer in time/.test(e.message));
+  await assert.rejects(ebayFetch("https://x", { method: "POST" }, withDeadline(f, 20), async () => {}, { retry5xx: false }), (e: unknown) => e instanceof DraftError && e.code === "ebay_error" && /did not answer in time/.test(e.message));
   assert.equal(calls, 1, "a POST that may have landed is never blindly repeated");
 });
 

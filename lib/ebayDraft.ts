@@ -182,6 +182,8 @@ export async function ebayFetch(url: string, init: RequestInit, f: FetchLike, sl
         if (retry5xx && e.ebayStatus === 0 && attempt < 2) { await sleep(500 * 2 ** attempt++); continue; }
         throw e;
       }
+      // the caller's own abort is the caller's decision: surface it, never mask it as a network failure
+      if (init?.signal?.aborted) throw e;
       if (retry5xx && attempt < 2) { await sleep(500 * 2 ** attempt++); continue; }
       throw new DraftError("ebay_error", "Could not reach eBay. Try again shortly.", 0);
     }
@@ -236,7 +238,11 @@ export async function userAccessToken(cfg: EbayConfig, refreshTokenEnc: string, 
     if (e instanceof DraftError) throw e;
     const kind = e instanceof EbayAuthError ? e.kind : "other";
     if (kind === "invalid_grant") throw new DraftError("not_connected", "Your eBay connection expired or was revoked. Connect your eBay account again.");
-    if (kind === "transient") throw new DraftError("ebay_error", "eBay could not renew your connection just now (a temporary problem). Try again in a minute - no need to reconnect.", 503);
+    if (kind === "transient") {
+      // a per-call deadline fired inside the token call: that is a timeout, not a renewal failure
+      if (e instanceof Error && /did not answer in time/.test(e.message)) throw new DraftError("ebay_error", "eBay did not answer in time. Try again shortly.", 503);
+      throw new DraftError("ebay_error", "eBay could not renew your connection just now (a temporary problem). Try again in a minute - no need to reconnect.", 503);
+    }
     throw new DraftError("ebay_error", `eBay refused the app's sign-in (${e instanceof Error ? e.message : "unknown"}). This is a server setting, not your account.`);
   }
 }
@@ -275,7 +281,24 @@ async function connection(userId: string, deps: Deps) {
   };
 }
 
+// One draft per (user, card) at a time: a concurrent call awaits the first execution and returns the
+// same offer, instead of racing it to a duplicate offer (the eng-hardening concurrency test).
+const inFlightDrafts = new Map<string, Promise<DraftResult>>();
+
 export async function createDraft(cardId: string, userId: string, deps: Deps): Promise<DraftResult> {
+  const key = `${userId}:${cardId}`;
+  const running = inFlightDrafts.get(key);
+  if (running) return running;
+  const run = createDraftOnce(cardId, userId, deps);
+  inFlightDrafts.set(key, run);
+  try {
+    return await run;
+  } finally {
+    inFlightDrafts.delete(key);
+  }
+}
+
+async function createDraftOnce(cardId: string, userId: string, deps: Deps): Promise<DraftResult> {
   const { data: card, error } = await deps.db.from("cards").select("*").eq("id", cardId).maybeSingle();
   if (error) throw new DraftError("save_failed", error.message);
   if (!card) throw new DraftError("not_found", "Card not found.");
@@ -305,9 +328,11 @@ export async function createDraft(cardId: string, userId: string, deps: Deps): P
 
   // the stored cents are euro (owner ruling 2026-12-14): the EBAY_US offer needs USD
   // at the daily reference rate; the rate is never guessed - the draft refuses without it
+  const cents = priceCents(c);
+  if (cents === null) throw new DraftError("no_price", "Set an estimate or an eBay list price on the card first."); // validate BEFORE the fx call
   const rate = await eurUsdRate(f).catch(() => null);
   if (!rate) throw new DraftError("ebay_error", "The euro/dollar reference rate is unavailable right now - try the draft again in a moment.");
-  const offer = buildOffer(c, sku, deps.env, eurToUsdCents(priceCents(c) as number, rate.rate)); // validates the price before any eBay call
+  const offer = buildOffer(c, sku, deps.env, eurToUsdCents(cents, rate.rate)); // validates the price again inside
   conditionFor(c); // and the grade, likewise
 
   const headers = { authorization: `Bearer ${await conn.access()}`, "content-type": "application/json", "content-language": "en-US" };
@@ -332,7 +357,14 @@ export async function createDraft(cardId: string, userId: string, deps: Deps): P
     .insert({ card_id: c.id, channel: "ebay", external_id: offerId, status: "draft", title: ebayTitle(c), price_cents: priceCents(c), format: "fixed_price" })
     .select("id")
     .single();
-  if (saveErr) throw new DraftError("save_failed", `The eBay draft exists (offer ${offerId}) but saving it here failed: ${saveErr.message}`);
+  if (saveErr) {
+    // lost an insert race to another instance (unique violation): adopt the winner's draft
+    if ((saveErr as { code?: string }).code === "23505") {
+      const { data: winner } = await deps.db.from("listings").select("id, external_id").eq("card_id", c.id).maybeSingle();
+      if (winner?.external_id) return { offerId: winner.external_id as string, listingId: winner.id as string, sku, draftsUrl: DRAFTS_URL, already: true, warnings };
+    }
+    throw new DraftError("save_failed", `The eBay draft exists (offer ${offerId}) but saving it here failed: ${saveErr.message}`);
+  }
   return { offerId, listingId: row.id as string, sku, draftsUrl: DRAFTS_URL, already: false, warnings };
 }
 
