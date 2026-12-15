@@ -4,7 +4,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ebayTitle } from "./format.ts";
-import { apiBase, decrypt, ebayConfig, refreshAccessToken, type EbayEnv, type FetchLike } from "./ebayAuth.ts";
+import { apiBase, decrypt, EbayAuthError, ebayConfig, refreshAccessToken, refreshExpiry, type EbayConfig, type EbayEnv, type FetchLike } from "./ebayAuth.ts";
 import { eurToUsdCents, eurUsdRate } from "./fx.ts";
 import type { CardDraft } from "./importer.ts";
 
@@ -17,8 +17,9 @@ export type CardRow = CardDraft & { id: string; lot_id?: string | null };
 // --- condition ------------------------------------------------------------------------------------
 // eBay's trading-card condition system: graded cards use condition 2750 (enum LIKE_NEW) with grader and
 // grade as condition descriptors; ungraded use 4000 (enum USED_VERY_GOOD) with a card-condition
-// descriptor. These ids come from eBay's documentation as recalled, not from a live call: re-check
-// them against the sandbox before the production cutover (see HANDOFF).
+// descriptor. These ids were first written from memory; lib/ebayConditions.ts checks them against eBay's
+// live condition policy for CATEGORY_ID (its live test, lib/ebayConditions.test.ts, runs when sandbox keys
+// and EBAY_ENV=sandbox are set: run it before the first real draft).
 export const CONDITION = {
   graded: { id: "2750", enum: "LIKE_NEW" },
   ungraded: { id: "4000", enum: "USED_VERY_GOOD" },
@@ -136,11 +137,17 @@ export type DraftErrorCode = "not_configured" | "not_connected" | "not_found" | 
 
 export class DraftError extends Error {
   code: DraftErrorCode;
-  constructor(code: DraftErrorCode, message: string) {
+  /** HTTP status eBay answered with; 0 = no answer at all (network failure or timeout). */
+  ebayStatus?: number;
+  constructor(code: DraftErrorCode, message: string, ebayStatus?: number) {
     super(message);
     this.code = code;
+    this.ebayStatus = ebayStatus;
   }
 }
+
+/** The outcome of the request is unknown: eBay may or may not have acted on it. */
+export const isAmbiguous = (e: unknown): e is DraftError => e instanceof DraftError && e.ebayStatus !== undefined && (e.ebayStatus === 0 || e.ebayStatus >= 500);
 
 /** eBay's error body in plain words. */
 export function ebayErrorMessage(status: number, body: unknown): string {
@@ -155,12 +162,30 @@ export function ebayErrorMessage(status: number, body: unknown): string {
 export type Sleep = (ms: number) => Promise<void>;
 const defaultSleep: Sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+export type FetchOpts = {
+  /** Retry 5xx and network failures too (default). Off for a request that creates something: the first try may have worked. 429 always retries. */
+  retry5xx?: boolean;
+  /** A 404 is an answer, not an error: returns { status: 404, body } instead of throwing. */
+  allow404?: boolean;
+};
+
 /** fetch with 2 retries (500 ms, then 1 s) on 429 and 5xx. */
-export async function ebayFetch(url: string, init: RequestInit, f: FetchLike, sleep: Sleep = defaultSleep): Promise<{ status: number; body: unknown }> {
+export async function ebayFetch(url: string, init: RequestInit, f: FetchLike, sleep: Sleep = defaultSleep, opts: FetchOpts = {}): Promise<{ status: number; body: unknown }> {
+  const retry5xx = opts.retry5xx ?? true;
   let attempt = 0;
   for (;;) {
-    const res = await f(url, init);
-    const retryable = res.status === 429 || res.status >= 500;
+    let res: Response;
+    try {
+      res = await f(url, init);
+    } catch (e) {
+      if (e instanceof DraftError) {
+        if (retry5xx && e.ebayStatus === 0 && attempt < 2) { await sleep(500 * 2 ** attempt++); continue; }
+        throw e;
+      }
+      if (retry5xx && attempt < 2) { await sleep(500 * 2 ** attempt++); continue; }
+      throw new DraftError("ebay_error", "Could not reach eBay. Try again shortly.", 0);
+    }
+    const retryable = res.status === 429 || (retry5xx && res.status >= 500);
     if (retryable && attempt < 2) {
       await sleep(500 * 2 ** attempt++);
       continue;
@@ -172,37 +197,110 @@ export async function ebayFetch(url: string, init: RequestInit, f: FetchLike, sl
     } catch {
       body = null;
     }
-    if (!res.ok) throw new DraftError("ebay_error", ebayErrorMessage(res.status, body));
+    if (opts.allow404 && res.status === 404) return { status: 404, body };
+    if (!res.ok) throw new DraftError("ebay_error", ebayErrorMessage(res.status, body), res.status);
     return { status: res.status, body };
   }
 }
 
+/** Every eBay call gets a timeout, and the whole orchestration a deadline, so the route answers cleanly instead of being killed. */
+export const EBAY_CALL_TIMEOUT_MS = 12_000;
+export const EBAY_TOTAL_BUDGET_MS = 50_000;
+
+export function withDeadline(f: FetchLike, perCallMs = EBAY_CALL_TIMEOUT_MS, totalMs = EBAY_TOTAL_BUDGET_MS, now: () => number = Date.now): FetchLike {
+  const started = now();
+  return async (url, init) => {
+    const left = totalMs - (now() - started);
+    if (left <= 0) throw new DraftError("ebay_error", "eBay is taking too long. Try again shortly.", 0);
+    try {
+      return await f(url, { ...init, signal: AbortSignal.timeout(Math.min(perCallMs, left)) });
+    } catch (e) {
+      if (e instanceof DraftError) throw e;
+      const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+      throw new DraftError("ebay_error", timedOut ? "eBay did not answer in time. Try again shortly." : "Could not reach eBay. Try again shortly.", 0);
+    }
+  };
+}
+
+/** A fresh user access token, with the failure told apart: a dead grant needs a reconnect, a blip needs a retry. */
+export async function userAccessToken(cfg: EbayConfig, refreshTokenEnc: string, secret: string, f: FetchLike): Promise<string> {
+  let refresh: string;
+  try {
+    refresh = decrypt(refreshTokenEnc, secret);
+  } catch {
+    throw new DraftError("not_connected", "The stored eBay connection cannot be read any more. Connect your eBay account again.");
+  }
+  try {
+    return (await refreshAccessToken(cfg, refresh, f)).accessToken;
+  } catch (e) {
+    if (e instanceof DraftError) throw e;
+    const kind = e instanceof EbayAuthError ? e.kind : "other";
+    if (kind === "invalid_grant") throw new DraftError("not_connected", "Your eBay connection expired or was revoked. Connect your eBay account again.");
+    if (kind === "transient") throw new DraftError("ebay_error", "eBay could not renew your connection just now (a temporary problem). Try again in a minute - no need to reconnect.", 503);
+    throw new DraftError("ebay_error", `eBay refused the app's sign-in (${e instanceof Error ? e.message : "unknown"}). This is a server setting, not your account.`);
+  }
+}
+
+type OfferRow = { offerId?: string; status?: string };
+
+/** Offers eBay holds for a SKU (empty when it has none). Same retry/backoff as every other call. */
+async function listOffers(base: string, headers: Record<string, string>, sku: string, f: FetchLike, sleep?: Sleep): Promise<OfferRow[]> {
+  const r = await ebayFetch(`${base}/offer?sku=${encodeURIComponent(sku)}`, { method: "GET", headers }, f, sleep, { allow404: true });
+  return ((r.body as { offers?: OfferRow[] } | null)?.offers ?? []).filter((o) => o && typeof o === "object");
+}
+
+const isDraftStatus = (o: OfferRow) => o.status === "UNPUBLISHED" || o.status === "DRAFT";
+
+// --- documented v1 limits: see docs/EBAY_LIMITS.md ---------------------------------------------------
+
 // --- orchestration --------------------------------------------------------------------------------------
 
-export type DraftResult = { offerId: string; listingId: string | null; sku: string; draftsUrl: string; already: boolean };
+export type DraftResult = { offerId: string; listingId: string | null; sku: string; draftsUrl: string; already: boolean; warnings: string[] };
 type Deps = { db: SupabaseClient; env: EbayEnv; fetch?: FetchLike; sleep?: Sleep };
 
-export async function createDraft(cardId: string, userId: string, deps: Deps): Promise<DraftResult> {
-  const f = deps.fetch ?? fetch;
+/** Config, the user's stored grant, and a deadline-bound fetch. Throws the plain-words DraftError. */
+async function connection(userId: string, deps: Deps) {
   const cfg = ebayConfig(deps.env);
   const secret = deps.env.EBAY_TOKEN_ENCRYPTION_KEY;
   if (!cfg || !secret) throw new DraftError("not_configured", "eBay is not configured on the server (missing EBAY_* settings).");
+  const { data: tok } = await deps.db.from("ebay_tokens").select("refresh_token_enc, refresh_expires_at").eq("user_id", userId).maybeSingle();
+  if (!tok) throw new DraftError("not_connected", "Connect your eBay account first.");
+  const f = withDeadline(deps.fetch ?? fetch);
+  const warnings: string[] = [];
+  const expiry = refreshExpiry(tok.refresh_expires_at as string | null);
+  if (expiry === "soon") warnings.push(`Your eBay connection lapses on ${String(tok.refresh_expires_at).slice(0, 10)}. Reconnect on the eBay page before then.`);
+  return {
+    cfg, f, warnings, base: `${apiBase(cfg)}/sell/inventory/v1`,
+    access: () => userAccessToken(cfg, tok.refresh_token_enc as string, secret, f),
+  };
+}
 
+export async function createDraft(cardId: string, userId: string, deps: Deps): Promise<DraftResult> {
   const { data: card, error } = await deps.db.from("cards").select("*").eq("id", cardId).maybeSingle();
   if (error) throw new DraftError("save_failed", error.message);
   if (!card) throw new DraftError("not_found", "Card not found.");
   const c = card as CardRow;
   if (c.lot_id) throw new DraftError("in_lot", "This card is part of a lot. Cancel the lot (or sell it) before listing the card on its own.");
 
-  const { data: tok } = await deps.db.from("ebay_tokens").select("refresh_token_enc").eq("user_id", userId).maybeSingle();
-  if (!tok) throw new DraftError("not_connected", "Connect your eBay account first.");
-
+  const conn = await connection(userId, deps);
+  const { f, base, warnings } = conn;
   const sku = skuFor(c.id);
 
   const { data: existing } = await deps.db
     .from("listings").select("id, external_id").eq("card_id", c.id).eq("channel", "ebay").eq("status", "draft").limit(1).maybeSingle();
   if (existing?.external_id) {
-    return { offerId: existing.external_id as string, listingId: existing.id as string, sku, draftsUrl: DRAFTS_URL, already: true };
+    // The local row is a claim, eBay is the truth: a draft deleted in Seller Hub must not haunt the card forever.
+    const headers = { authorization: `Bearer ${await conn.access()}`, "content-language": "en-US" };
+    const live = await ebayFetch(`${base}/offer/${encodeURIComponent(existing.external_id as string)}`, { method: "GET", headers }, f, deps.sleep, { allow404: true });
+    if (live.status !== 404) {
+      if ((live.body as { status?: string } | null)?.status === "PUBLISHED") {
+        throw new DraftError("ebay_error", "This card's offer is already live on eBay. Manage it in Seller Hub.");
+      }
+      return { offerId: existing.external_id as string, listingId: existing.id as string, sku, draftsUrl: DRAFTS_URL, already: true, warnings };
+    }
+    const { error: dropErr } = await deps.db.from("listings").delete().eq("id", existing.id as string);
+    if (dropErr) throw new DraftError("save_failed", `The old eBay draft is gone from Seller Hub, but removing the local row failed: ${dropErr.message}`);
+    // fall through: make a fresh draft
   }
 
   // the stored cents are euro (owner ruling 2026-12-14): the EBAY_US offer needs USD
@@ -212,29 +310,21 @@ export async function createDraft(cardId: string, userId: string, deps: Deps): P
   const offer = buildOffer(c, sku, deps.env, eurToUsdCents(priceCents(c) as number, rate.rate)); // validates the price before any eBay call
   conditionFor(c); // and the grade, likewise
 
-  let access: string;
-  try {
-    access = (await refreshAccessToken(cfg, decrypt(tok.refresh_token_enc as string, secret), f)).accessToken;
-  } catch {
-    throw new DraftError("not_connected", "Your eBay connection expired. Connect your eBay account again.");
+  const headers = { authorization: `Bearer ${await conn.access()}`, "content-type": "application/json", "content-language": "en-US" };
+
+  // Look at the SKU's offers BEFORE the inventory-item PUT: that PUT rewrites the item a PUBLISHED listing is
+  // built from, so it must never run when the SKU is live. A leftover unpublished offer (a previous attempt
+  // that made the offer but failed to save it here) is adopted.
+  const offers = await listOffers(base, headers, sku, f, deps.sleep);
+  const blocking = offers.find((o) => !isDraftStatus(o));
+  if (blocking) {
+    throw new DraftError("ebay_error", `This card already has an eBay offer in state ${blocking.status ?? "unknown"}. Manage it in Seller Hub; nothing was changed.`);
   }
-  const headers = { authorization: `Bearer ${access}`, "content-type": "application/json", "content-language": "en-US" };
-  const base = `${apiBase(cfg)}/sell/inventory/v1`;
+  let offerId = offers[0]?.offerId;
 
   await ebayFetch(`${base}/inventory_item/${sku}`, { method: "PUT", headers, body: JSON.stringify(buildInventoryItem(c)) }, f, deps.sleep);
-  // A previous attempt may have made the offer and then failed to save it here (save_failed): adopt it.
-  let offerId: string | undefined;
-  const probe = await f(`${base}/offer?sku=${encodeURIComponent(sku)}`, { method: "GET", headers });
-  if (probe.status !== 404) { // 404 = no offers for this SKU yet, the normal first-time case
-    const body = await probe.json().catch(() => null);
-    if (!probe.ok) throw new DraftError("ebay_error", ebayErrorMessage(probe.status, body));
-    const offers = (body as { offers?: { offerId?: string; status?: string }[] } | null)?.offers ?? [];
-    offerId = offers.find((o) => o.status === "UNPUBLISHED" || o.status === "DRAFT")?.offerId;
-  }
-  if (!offerId) {
-    const created = await ebayFetch(`${base}/offer`, { method: "POST", headers, body: JSON.stringify(offer) }, f, deps.sleep);
-    offerId = (created.body as { offerId?: string } | null)?.offerId;
-  }
+
+  if (!offerId) offerId = await createOfferOnce(base, headers, sku, offer, f, deps.sleep);
   if (!offerId) throw new DraftError("ebay_error", "eBay accepted the request but returned no offer id.");
 
   const { data: row, error: saveErr } = await deps.db
@@ -243,7 +333,63 @@ export async function createDraft(cardId: string, userId: string, deps: Deps): P
     .select("id")
     .single();
   if (saveErr) throw new DraftError("save_failed", `The eBay draft exists (offer ${offerId}) but saving it here failed: ${saveErr.message}`);
-  return { offerId, listingId: row.id as string, sku, draftsUrl: DRAFTS_URL, already: false };
+  return { offerId, listingId: row.id as string, sku, draftsUrl: DRAFTS_URL, already: false, warnings };
+}
+
+/**
+ * POST /offer exactly once per attempt, never retried blindly: when eBay answers 5xx (or does not answer) the
+ * offer may have been created anyway, so the SKU is probed before any further POST. Whatever happens, a
+ * SKU ends with one offer: the probe adopts what the earlier attempt made.
+ */
+export async function createOfferOnce(base: string, headers: Record<string, string>, sku: string, offer: unknown, f: FetchLike, sleep: Sleep = defaultSleep): Promise<string | undefined> {
+  let last: DraftError | undefined;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const created = await ebayFetch(`${base}/offer`, { method: "POST", headers, body: JSON.stringify(offer) }, f, sleep, { retry5xx: false });
+      return (created.body as { offerId?: string } | null)?.offerId;
+    } catch (e) {
+      if (!isAmbiguous(e)) throw e;
+      last = e;
+    }
+    const found = (await listOffers(base, headers, sku, f, sleep)).find(isDraftStatus);
+    if (found?.offerId) return found.offerId;
+    if (attempt < 2) await sleep(500 * 2 ** attempt);
+  }
+  throw last!;
+}
+
+export type ReconcileResult = { checked: number; dropped: string[]; live: string[]; failed: number };
+
+/**
+ * Compares the user's local eBay draft rows with eBay. A draft whose offer 404s (deleted in Seller Hub) is dropped
+ * from the local list; one that is PUBLISHED is reported, not touched. A transient failure on one row leaves that
+ * row alone and is counted, it never drops anything.
+ */
+export async function reconcileDrafts(userId: string, deps: Deps): Promise<ReconcileResult> {
+  const conn = await connection(userId, deps);
+  const { data: rows, error } = await deps.db
+    .from("listings").select("id, card_id, external_id").eq("channel", "ebay").eq("status", "draft").not("external_id", "is", null).limit(50);
+  if (error) throw new DraftError("save_failed", error.message);
+  const out: ReconcileResult = { checked: 0, dropped: [], live: [], failed: 0 };
+  const list = (rows ?? []) as { id: string; card_id: string; external_id: string }[];
+  if (!list.length) return out;
+  const headers = { authorization: `Bearer ${await conn.access()}`, "content-language": "en-US" };
+  for (const r of list) {
+    try {
+      const res = await ebayFetch(`${conn.base}/offer/${encodeURIComponent(r.external_id)}`, { method: "GET", headers }, conn.f, deps.sleep, { allow404: true });
+      out.checked++;
+      if (res.status === 404) {
+        const { error: delErr } = await deps.db.from("listings").delete().eq("id", r.id);
+        if (delErr) out.failed++;
+        else out.dropped.push(r.card_id);
+      } else if ((res.body as { status?: string } | null)?.status === "PUBLISHED") {
+        out.live.push(r.card_id);
+      }
+    } catch {
+      out.failed++;
+    }
+  }
+  return out;
 }
 
 export type ReleaseResult = { released: true; ebayOfferDeleted: boolean };
@@ -254,39 +400,24 @@ export type ReleaseResult = { released: true; ebayOfferDeleted: boolean };
  * PUBLISHED offer is refused - that one is ended in Seller Hub, not here. A card with no
  * eBay connection is refused rather than blindly deleting the local row. */
 export async function releaseDraft(cardId: string, userId: string, deps: Deps): Promise<ReleaseResult> {
-  const f = deps.fetch ?? fetch;
   const cfg = ebayConfig(deps.env);
-  const secret = deps.env.EBAY_TOKEN_ENCRYPTION_KEY;
-  if (!cfg || !secret) throw new DraftError("not_configured", "eBay is not configured on the server (missing EBAY_* settings).");
+  if (!cfg || !deps.env.EBAY_TOKEN_ENCRYPTION_KEY) throw new DraftError("not_configured", "eBay is not configured on the server (missing EBAY_* settings).");
 
   const { data: row } = await deps.db.from("listings").select("id, external_id").eq("card_id", cardId).eq("channel", "ebay").eq("status", "draft").limit(1).maybeSingle();
   if (!row) throw new DraftError("not_found", "This card has no eBay draft to release.");
 
-  const { data: tok } = await deps.db.from("ebay_tokens").select("refresh_token_enc").eq("user_id", userId).maybeSingle();
-  if (!tok) throw new DraftError("not_connected", "Connect your eBay account first.");
-
-  let access: string;
-  try {
-    access = (await refreshAccessToken(cfg, decrypt(tok.refresh_token_enc as string, secret), f)).accessToken;
-  } catch {
-    throw new DraftError("not_connected", "Your eBay connection expired. Connect your eBay account again.");
-  }
-  const headers = { authorization: `Bearer ${access}`, "content-language": "en-US" };
-  const base = `${apiBase(cfg)}/sell/inventory/v1`;
+  const conn = await connection(userId, deps);
+  const { f, base } = conn;
+  const headers = { authorization: `Bearer ${await conn.access()}`, "content-language": "en-US" };
   const offerId = row.external_id as string;
   let ebayOfferDeleted = false;
   if (offerId) {
-    const probe = await f(`${base}/offer/${encodeURIComponent(offerId)}`, { method: "GET", headers });
+    const probe = await ebayFetch(`${base}/offer/${encodeURIComponent(offerId)}`, { method: "GET", headers }, f, deps.sleep, { allow404: true });
     if (probe.status !== 404) {
-      if (!probe.ok) throw new DraftError("ebay_error", ebayErrorMessage(probe.status, await probe.json().catch(() => null)));
-      const offer = (await probe.json().catch(() => null)) as { status?: string } | null;
-      if (offer?.status === "PUBLISHED") throw new DraftError("ebay_error", "This draft is already live on eBay. End it in Seller Hub first; then this release cleans up the local row.");
-      const del = await f(`${base}/offer/${encodeURIComponent(offerId)}`, { method: "DELETE", headers });
-      if (del.status !== 204 && del.status !== 404) throw new DraftError("ebay_error", ebayErrorMessage(del.status, await del.json().catch(() => null)));
-      ebayOfferDeleted = true;
-    } else {
-      ebayOfferDeleted = true; // already gone on eBay
+      if ((probe.body as { status?: string } | null)?.status === "PUBLISHED") throw new DraftError("ebay_error", "This draft is already live on eBay. End it in Seller Hub first; then this release cleans up the local row.");
+      await ebayFetch(`${base}/offer/${encodeURIComponent(offerId)}`, { method: "DELETE", headers }, f, deps.sleep, { allow404: true });
     }
+    ebayOfferDeleted = true; // deleted just now, or already gone on eBay
   }
   const { error: delErr } = await deps.db.from("listings").delete().eq("id", row.id as string);
   if (delErr) throw new DraftError("save_failed", `The eBay offer is gone, but deleting the local draft row failed: ${delErr.message}`);

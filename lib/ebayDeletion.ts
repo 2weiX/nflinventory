@@ -63,10 +63,19 @@ export function deletionTarget(payload: unknown): { userId: string | null; usern
 
 type DbLike = { from: (t: string) => any };
 
+/** What an erase clears besides the listings rows and the token: eBay ids on lots and on imported sales. */
+const NULLED: [table: string, columns: string[]][] = [
+  ["lots", ["ebay_sku", "ebay_offer_id", "ebay_item_id"]],
+  ["sales", ["ebay_item_id", "ebay_transaction_id"]],
+];
+
 /**
  * Erases the stored eBay data of the account named in a deletion notice. Every delete result is checked;
  * failures are collected, not thrown, so one bad table does not stop the rest.
- * eBay ids and tokens go; the cards themselves are the user's own inventory and stay.
+ * eBay ids and tokens go: listings rows are deleted, the eBay ids on lots and sales are nulled.
+ * The cards, lots and sales themselves are the user's own inventory and bookkeeping and stay (owner scope
+ * decision recorded in docs/EBAY_LIMITS.md). The token row goes LAST and only when everything else
+ * worked: it is how a retried notice finds the owner again.
  */
 export async function eraseEbayData(db: DbLike, target: { userId: string | null; username: string | null }): Promise<{ erased: number; failed: string[] }> {
   const failed: string[] = [];
@@ -79,17 +88,44 @@ export async function eraseEbayData(db: DbLike, target: { userId: string | null;
   }
   if (!owners.size) return { erased: 0, failed };
   const ids = [...owners];
-  const steps: [string, () => Promise<{ error: { message: string } | null }>][] = [
-    ["listings", () => db.from("listings").delete().eq("channel", "ebay").in("user_id", ids)],
-    ["ebay_tokens", () => db.from("ebay_tokens").delete().in("user_id", ids)],
-  ];
-  for (const [table, run] of steps) {
+  const attempt = async (what: string, run: () => Promise<{ error: { message: string } | null }>) => {
     try {
       const { error } = await run();
-      if (error) failed.push(`${table}: ${error.message}`);
+      if (error) failed.push(`${what}: ${error.message}`);
     } catch (e) {
-      failed.push(`${table}: ${e instanceof Error ? e.message : String(e)}`);
+      failed.push(`${what}: ${e instanceof Error ? e.message : String(e)}`);
     }
+  };
+  await attempt("listings", () => db.from("listings").delete().eq("channel", "ebay").in("user_id", ids));
+  for (const [table, columns] of NULLED) {
+    await attempt(table, () => db.from(table).update(Object.fromEntries(columns.map((c) => [c, null]))).in("user_id", ids));
   }
+  if (!failed.length) await attempt("ebay_tokens", () => db.from("ebay_tokens").delete().in("user_id", ids));
   return { erased: failed.length ? 0 : ids.length, failed };
+}
+
+/**
+ * An erase that did not complete must not live only in a log line: eBay may not retry (it does not once it
+ * has seen a 200), and a retry that finds nothing left to do hides the residue. Writes an owner-visible row
+ * to ebay_alerts (shown on the eBay page). Returns whether the alert was stored.
+ */
+export async function recordEraseAlert(
+  db: DbLike | null,
+  target: { userId: string | null; username: string | null } | null,
+  failed: string[],
+): Promise<boolean> {
+  if (!failed.length) return true;
+  const message = `An eBay account-deletion notice could not be fully honoured: ${failed.join("; ")}. Some eBay data may still be stored - check and erase it by hand.`;
+  console.error("eBay account deletion ALERT:", message);
+  if (!db) return false;
+  try {
+    // user_id stays null: the notice names an eBay account, and the app is the owner's own (null rows are
+    // readable by every signed-in user, public sign-ups are off)
+    const { error } = await db.from("ebay_alerts").insert({ user_id: null, kind: "ebay_erase_failed", message, detail: { target, failed } });
+    if (error) console.error("eBay account deletion: storing the alert failed:", error.message);
+    return !error;
+  } catch (e) {
+    console.error("eBay account deletion: storing the alert failed:", e instanceof Error ? e.message : e);
+    return false;
+  }
 }

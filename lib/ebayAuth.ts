@@ -1,7 +1,7 @@
 // eBay OAuth (user-token flow) helpers for S11. Server-only: never import from client code.
 // Refresh tokens are stored AES-256-GCM encrypted; the key comes from EBAY_TOKEN_ENCRYPTION_KEY.
 
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from "node:crypto";
 
 export type EbayEnv = Record<string, string | undefined>;
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
@@ -31,47 +31,45 @@ export function authorizeUrl(c: EbayConfig, state: string): string {
 }
 
 // --- encryption -------------------------------------------------------------------------------
+// One master secret, one derived key per purpose (HKDF-SHA256), so a key leaked or misused for one
+// purpose is useless for another. Rows written before the HKDF change used sha256(secret) directly:
+// decrypt() still reads them, encrypt() never writes that form again.
 
-const keyFrom = (secret: string) => createHash("sha256").update(secret).digest();
+export const REFRESH_TOKEN_PURPOSE = "ebay-refresh-token-v1";
+
+const deriveKey = (secret: string, purpose: string) =>
+  Buffer.from(hkdfSync("sha256", secret, "nflinventory", purpose, 32));
+const legacyKey = (secret: string) => createHash("sha256").update(secret).digest();
 
 /** AES-256-GCM, output `base64url(iv).base64url(tag).base64url(ciphertext)`. */
-export function encrypt(plain: string, secret: string): string {
+export function encrypt(plain: string, secret: string, purpose = REFRESH_TOKEN_PURPOSE): string {
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", keyFrom(secret), iv);
+  const cipher = createCipheriv("aes-256-gcm", deriveKey(secret, purpose), iv);
   const data = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
   return [iv, cipher.getAuthTag(), data].map((b) => b.toString("base64url")).join(".");
 }
 
-export function decrypt(blob: string, secret: string): string {
+export function decrypt(blob: string, secret: string, purpose = REFRESH_TOKEN_PURPOSE): string {
   const [iv, tag, data] = blob.split(".").map((p) => Buffer.from(p, "base64url"));
   if (!iv || !tag || !data) throw new Error("malformed ciphertext");
-  const d = createDecipheriv("aes-256-gcm", keyFrom(secret), iv);
-  d.setAuthTag(tag);
-  return Buffer.concat([d.update(data), d.final()]).toString("utf8");
-}
-
-// --- state: carries the user's Supabase access token through the eBay round trip ------------------
-// The callback is a plain browser redirect with no Authorization header, so the signed-in user's
-// token travels inside the (encrypted, short-lived) `state`. RLS then scopes the token write.
-
-export type OAuthState = { at: string; ret: string; exp: number; nonce?: string };
-
-export const NONCE_COOKIE = "ebay_oauth_nonce";
-export const newNonce = () => randomBytes(16).toString("base64url");
-
-export function makeState(accessToken: string, ret: string, secret: string, now = Date.now(), nonce?: string): string {
-  const s: OAuthState = { at: accessToken, ret: safeReturnPath(ret), exp: now + 15 * 60_000, nonce };
-  return encrypt(JSON.stringify(s), secret);
-}
-
-export function readState(state: string, secret: string, now = Date.now()): OAuthState | null {
+  const open = (key: Buffer) => {
+    const d = createDecipheriv("aes-256-gcm", key, iv);
+    d.setAuthTag(tag);
+    return Buffer.concat([d.update(data), d.final()]).toString("utf8");
+  };
   try {
-    const s = JSON.parse(decrypt(state, secret)) as OAuthState;
-    return s.exp > now && typeof s.at === "string" ? { ...s, ret: safeReturnPath(s.ret) } : null;
+    return open(deriveKey(secret, purpose));
   } catch {
-    return null;
+    return open(legacyKey(secret)); // a token stored before per-purpose keys
   }
 }
+
+// --- consent round trip ---------------------------------------------------------------------------
+// The callback is a plain browser redirect with no Authorization header. The `state` parameter that eBay
+// sees (and logs) is an opaque random handle: who started the flow lives in a server-side row
+// (lib/ebayOAuthState.ts), never in the URL. A second secret rides only in an HttpOnly cookie.
+
+export const NONCE_COOKIE = "ebay_oauth_nonce";
 
 /** Only same-site paths, so the callback can never be turned into an open redirect. */
 export function safeReturnPath(p: string | null | undefined): string {
@@ -82,24 +80,49 @@ export function safeReturnPath(p: string | null | undefined): string {
 
 export type TokenResult = { accessToken: string; refreshToken?: string; refreshExpiresIn?: number };
 
+/** Why a token call failed: `invalid_grant` = the grant is dead, reconnect; `transient` = eBay or the network, retry. */
+export type EbayAuthFailure = "invalid_grant" | "transient" | "other";
+
+export class EbayAuthError extends Error {
+  kind: EbayAuthFailure;
+  constructor(kind: EbayAuthFailure, message: string) {
+    super(message);
+    this.kind = kind;
+  }
+}
+
 async function tokenRequest(c: EbayConfig, body: Record<string, string>, f: FetchLike): Promise<TokenResult> {
-  const res = await f(`${apiBase(c)}/identity/v1/oauth2/token`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/x-www-form-urlencoded",
-      authorization: `Basic ${Buffer.from(`${c.clientId}:${c.clientSecret}`).toString("base64")}`,
-    },
-    body: new URLSearchParams(body).toString(),
-  });
+  let res: Response;
+  try {
+    res = await f(`${apiBase(c)}/identity/v1/oauth2/token`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        authorization: `Basic ${Buffer.from(`${c.clientId}:${c.clientSecret}`).toString("base64")}`,
+      },
+      body: new URLSearchParams(body).toString(),
+    });
+  } catch (e) {
+    throw new EbayAuthError("transient", `eBay sign-in could not reach eBay: ${e instanceof Error ? e.message : String(e)}`);
+  }
   const j = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok || typeof j.access_token !== "string") {
-    throw new Error(`eBay sign-in failed: ${String(j.error_description ?? j.error ?? res.status)}`);
+    const kind: EbayAuthFailure = j.error === "invalid_grant" ? "invalid_grant" : res.status === 429 || res.status >= 500 ? "transient" : "other";
+    throw new EbayAuthError(kind, `eBay sign-in failed: ${String(j.error_description ?? j.error ?? res.status)}`);
   }
   return {
     accessToken: j.access_token,
     refreshToken: typeof j.refresh_token === "string" ? j.refresh_token : undefined,
     refreshExpiresIn: typeof j.refresh_token_expires_in === "number" ? j.refresh_token_expires_in : undefined,
   };
+}
+
+/** The refresh token lives ~18 months. `soon` = lapses within 30 days, `expired` = already lapsed. */
+export const REFRESH_WARN_MS = 30 * 24 * 60 * 60_000;
+export function refreshExpiry(expiresAt: string | null | undefined, now = Date.now()): "ok" | "soon" | "expired" | "unknown" {
+  const t = expiresAt ? Date.parse(expiresAt) : NaN;
+  if (!Number.isFinite(t)) return "unknown";
+  return t <= now ? "expired" : t - now <= REFRESH_WARN_MS ? "soon" : "ok";
 }
 
 export const exchangeCode = (c: EbayConfig, code: string, f: FetchLike = fetch) =>

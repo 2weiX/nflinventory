@@ -102,7 +102,8 @@ export default function ImportPage() {
   async function onLink() {
     setBusy(true);
     setErr(null);
-    const res = await fetch(`/api/sheet?url=${encodeURIComponent(link)}`);
+    const { data: auth } = await supabase.auth.getSession();
+    const res = await fetch(`/api/sheet?url=${encodeURIComponent(link)}`, { headers: { authorization: `Bearer ${auth.session?.access_token ?? ""}` } });
     const text = await res.text();
     setBusy(false);
     if (!res.ok) return setErr(text);

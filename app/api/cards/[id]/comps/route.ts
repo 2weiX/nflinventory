@@ -5,8 +5,12 @@
 //   3. stale/missing and no MCP reachable -> return whatever is cached (maybe nothing) with status "unavailable"
 // The caller's own Supabase token is used, so row-level security applies; no service key.
 import { createClient } from "@supabase/supabase-js";
+import { createCompsGate } from "@/lib/compsGate";
+import { userFromToken } from "@/lib/ebayServer";
 import { COMPS_TTL_MS, compsQuery, isFresh, normalizeComps, type Comp } from "@/lib/values";
 import { convertCompsToEur, eurUsdRate, type FxRate } from "@/lib/fx";
+
+const gate = createCompsGate();
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
@@ -40,6 +44,8 @@ async function searchViaMcp(query: string): Promise<Comp[]> {
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   if (!token) return json({ error: "Sign in first." }, 401);
+  const user = await userFromToken(token);
+  if (!user) return json({ error: "Sign in first." }, 401);
   const { id } = await ctx.params;
   const refresh = new URL(req.url).searchParams.get("refresh") === "1";
 
@@ -54,6 +60,16 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     status, comps: normalizeComps(cached?.comps), fetched_at: cached?.fetched_at ?? null, query: cached?.query ?? query, error,
   });
   if (cached && cached.query === query && isFresh(cached.fetched_at, Date.now(), COMPS_TTL_MS) && !refresh) return json(cachedBody("cached"));
+
+  // The MCP's 20/min cap is shared by every user: a refresh right after a fetch is answered from the cache, and
+  // each user (and all users together) get a smaller budget than the cap.
+  const verdict = gate.check(user.userId, { refresh, cachedAt: cached && cached.query === query ? cached.fetched_at : null }, Date.now());
+  if (verdict === "cooldown") return json(cachedBody("cached"));
+  if (verdict !== "go") { // 200 like every other 'unavailable': the page keeps showing the cached comps
+    return json(cachedBody("unavailable", verdict === "user_limited"
+      ? "You are refreshing prices too fast. Wait a minute and try again."
+      : "Price lookups are busy right now. Try again in a minute."));
+  }
 
   try {
     let comps = await searchViaMcp(query);

@@ -1,8 +1,10 @@
 // S11: begin the eBay consent flow. Called with fetch + Bearer token (the browser's address bar can't
-// send one); answers { url } and the page navigates there. The Supabase token rides in the encrypted state.
+// send one); answers { url } and the page navigates there. The `state` is an opaque handle to a server-side
+// row: no Supabase token ever appears in the URL eBay sees.
 
-import { authorizeUrl, ebayConfig, makeState, newNonce, NONCE_COOKIE, safeReturnPath } from "@/lib/ebayAuth";
-import { json, userFromRequest } from "@/lib/ebayServer";
+import { authorizeUrl, ebayConfig, NONCE_COOKIE, safeReturnPath } from "@/lib/ebayAuth";
+import { createOAuthState } from "@/lib/ebayOAuthState";
+import { adminClient, json, userFromRequest } from "@/lib/ebayServer";
 
 export const dynamic = "force-dynamic";
 
@@ -23,11 +25,20 @@ export async function GET(req: Request) {
                   message: `eBay is not configured on the server. Missing: ${missing.join(", ")}.` }, 503);
   }
 
+  const admin = adminClient();
+  if (!admin) return json({ error: "not_configured", message: "eBay is not configured on the server. Missing: SUPABASE_SECRET_KEY." }, 503);
+
   const ret = safeReturnPath(new URL(req.url).searchParams.get("return"));
-  // The nonce rides in the encrypted state and in this cookie; the callback needs both to match, so a
-  // copied callback URL replayed from another browser is refused.
-  const nonce = newNonce();
-  const res = json({ url: authorizeUrl(cfg, makeState(user.token, ret, secret, Date.now(), nonce)) });
-  res.headers.append("set-cookie", `${NONCE_COOKIE}=${nonce}; Path=/api/ebay/auth; Max-Age=900; HttpOnly; SameSite=Lax${process.env.NODE_ENV === "production" ? "; Secure" : ""}`);
+  // `state` is the handle to the server-side row; the browser secret rides only in this HttpOnly cookie, so
+  // a callback URL replayed from another browser (or lifted from a log) is refused.
+  let flow;
+  try {
+    flow = await createOAuthState(admin, user.userId, ret);
+  } catch (e) {
+    console.error("ebay auth start failed:", e instanceof Error ? e.message : e);
+    return json({ error: "state_failed", message: "Could not start the eBay connection. Try again." }, 500);
+  }
+  const res = json({ url: authorizeUrl(cfg, flow.state) });
+  res.headers.append("set-cookie", `${NONCE_COOKIE}=${flow.browserSecret}; Path=/api/ebay/auth; Max-Age=900; HttpOnly; SameSite=Lax${process.env.NODE_ENV === "production" ? "; Secure" : ""}`);
   return res;
 }
