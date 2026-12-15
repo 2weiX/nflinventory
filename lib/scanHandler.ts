@@ -308,7 +308,13 @@ export async function handleScan(
   if (rateLimited(userId, (deps.now ?? Date.now)())) {
     return { status: 429, json: { error: `Too many scans: the limit is ${SCAN_LIMIT} per minute. Wait a moment and try again.` } };
   }
-  const body = await readBody();
+  let body: ScanBody;
+  try {
+    body = await readBody();
+  } catch (e) {
+    if (e instanceof ScanError) return { status: e.status, json: { error: e.message } };
+    throw e;
+  }
   // the harness contract caps the hint at 300 characters: cut it here, once, for every path below
   if (body && typeof body.hint === "string" && body.hint.length > MAX_HINT_CHARS) body.hint = body.hint.slice(0, MAX_HINT_CHARS);
   if (body && body.read_pair && typeof body.read_pair === "object") {
@@ -459,15 +465,49 @@ export async function handleSheet(body: NonNullable<ScanBody>, deps: ScanDeps): 
   };
 }
 
-/** Reads the JSON or multipart body of a scan request. */
+/** The biggest request body worth reading: a sheet at the cap, base64-inflated for JSON, plus a little for the envelope. */
+export const MAX_BODY_BYTES = Math.ceil((MAX_SHEET_BYTES * 4) / 3) + 64 * 1024;
+
+/** Reads a request body up to `limit` bytes, counting as it streams: a body that is too big (or lies about its
+ * Content-Length) is cut off with a 413 instead of being buffered whole. */
+export async function readCapped(req: Request, limit = MAX_BODY_BYTES): Promise<Uint8Array> {
+  const tooBig = () => new ScanError("That upload is too large. Shrink the photo and try again.", 413);
+  const declared = Number(req.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > limit) throw tooBig();
+  if (!req.body) return new Uint8Array();
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => {});
+      throw tooBig();
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
+
+/** Reads the JSON or multipart body of a scan request. Throws ScanError(413) past the size caps. */
 export async function readScanBody(req: Request): Promise<ScanBody> {
-  if ((req.headers.get("content-type") ?? "").startsWith("multipart/form-data")) {
-    const form = await req.formData().catch(() => null);
+  const type = req.headers.get("content-type") ?? "";
+  const bytes = await readCapped(req);
+  if (type.startsWith("multipart/form-data")) {
+    const form = await new Response(new Blob([bytes as BlobPart]), { headers: { "content-type": type } }).formData().catch(() => null);
     const file = form?.get("file");
     if (!(file instanceof File)) return null;
+    // the size is known before the bytes are copied into a base64 string (that copy is what spiked memory)
+    if (file.size > MAX_SHEET_BYTES) throw new ScanError("That sheet photo is over 40 MB. Shrink it and try again.", 413);
     return { image_b64: Buffer.from(await file.arrayBuffer()).toString("base64"), media_type: file.type, hint: String(form?.get("hint") ?? ""), rows: form?.get("rows") ?? undefined, cols: form?.get("cols") ?? undefined, sheet: form?.get("sheet") ?? undefined, scan_scale: form?.get("scan_scale") ?? undefined };
   }
-  return req.json().catch(() => null);
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
 }
 
 /** The whole route, with the Supabase client injected. The client is used for auth.getUser and nothing else. */

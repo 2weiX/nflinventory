@@ -5,7 +5,7 @@
 // Pure of Next and Supabase: fetch is injectable so tests never touch the network.
 
 import { execFile, type ExecFileOptions } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -53,7 +53,8 @@ export const DEFAULT_MODELS: Record<Provider, string> = {
   cli: "claude-haiku-5-5",
 };
 
-export const DEFAULT_CLI_BIN = "/home/dennis/.hermes/tools/node-26.7.0-linux-x64/bin/claude";
+// No machine path in a public repo: the CLI is found on PATH unless SCAN_CLI_BIN names it (the harness sets that).
+export const DEFAULT_CLI_BIN = "claude";
 export const CLI_TIMEOUT_MS = 120_000;
 
 export const SYSTEM_PROMPT = `You read photos of sports trading cards (American football) and report what is printed on them.
@@ -237,10 +238,19 @@ export const cliAllowedTools = () => `Read(/${join(tmpdir(), "nflscan-*", "**")}
 
 const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
 
-/** The CLI must use the subscription: no API key in its env, and the print-mode env scrub on. */
-export function cliEnv(env: Env = process.env): NodeJS.ProcessEnv {
+/** Secrets no spawned child (the CLI, the crop service) has any business seeing. */
+export const CHILD_SECRET_VARS = ["ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "NFL_MCP_TOKEN", "EBAY_TOKEN_ENCRYPTION_KEY"] as const;
+
+/** A copy of the environment for a child process, with the app's secrets removed. */
+export function scrubbedEnv(env: Record<string, string | undefined> = process.env): NodeJS.ProcessEnv {
   const out = { ...env } as NodeJS.ProcessEnv;
-  delete out.ANTHROPIC_API_KEY;
+  for (const k of CHILD_SECRET_VARS) delete out[k];
+  return out;
+}
+
+/** The CLI must use the subscription: no API key (or any other app secret) in its env, and the print-mode env scrub on. */
+export function cliEnv(env: Env = process.env): NodeJS.ProcessEnv {
+  const out = scrubbedEnv(env);
   out.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB = "1";
   return out;
 }
@@ -253,14 +263,51 @@ export function cliResultText(stdout: string): string {
   } catch {
     throw new Error("cli output is not JSON");
   }
-  if (!env || typeof env !== "object" || env.is_error || typeof env.result !== "string") throw new Error("cli reported an error");
+  if (!env || typeof env !== "object" || env.is_error || typeof env.result !== "string") {
+    // a login/auth failure will not fix itself on a second spawn
+    const text = typeof env?.result === "string" ? env.result : "";
+    throw Object.assign(new Error("cli reported an error"), { permanent: env?.is_error === true && /log ?in|auth|credential|api key|401/i.test(text) });
+  }
   return env.result.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
 }
 
 export const CLI_KILL_GRACE_MS = 5_000;
 
+/** Spawn failures a second try cannot fix: the binary is missing or not executable. */
+export function isPermanentCliFailure(e: unknown): boolean {
+  const o = e as { code?: unknown; permanent?: unknown } | null;
+  return o?.permanent === true || o?.code === "ENOENT" || o?.code === "EACCES";
+}
+
+/**
+ * Removes nflscan-* / nflsheet-* temp dirs a crashed or killed process left behind. Only dirs older than `maxAgeMs`
+ * go, so a scan running in another process is never touched. Best effort; returns how many were removed.
+ */
+export async function sweepStaleTmp(dir: string = tmpdir(), maxAgeMs = 60 * 60_000, now = Date.now()): Promise<number> {
+  let removed = 0;
+  for (const name of await readdir(dir).catch(() => [] as string[])) {
+    if (!/^nfl(scan|sheet)-/.test(name)) continue;
+    try {
+      const full = join(dir, name);
+      if (now - (await stat(full)).mtimeMs < maxAgeMs) continue;
+      await rm(full, { recursive: true, force: true });
+      removed++;
+    } catch { /* gone already, or not ours to remove */ }
+  }
+  return removed;
+}
+
+let swept = false;
+/** The startup sweep, run once per process on the first scan that spawns something. */
+export function sweepStaleTmpOnce(): void {
+  if (swept) return;
+  swept = true;
+  void sweepStaleTmp();
+}
+
 export function cliCall(model: string, exec: ExecFn = defaultExec, env: Env = process.env, timeoutMs = CLI_TIMEOUT_MS, graceMs = CLI_KILL_GRACE_MS): Call {
   return async (input, reminder) => {
+    sweepStaleTmpOnce();
     const dir = await mkdtemp(join(tmpdir(), "nflscan-"));
     try {
       const path = join(dir, `card.${EXT[input.mediaType] ?? "jpg"}`);
@@ -286,7 +333,8 @@ export function cliCall(model: string, exec: ExecFn = defaultExec, env: Env = pr
           const timedOut = (e as { killed?: boolean })?.killed === true;
           // execFile's own timeout kills only the leader; take the whole group down.
           if (pid) try { process.kill(-pid, "SIGKILL"); } catch { /* already gone */ }
-          if (attempt === 0 && !timedOut) continue; // non-zero exit or bad envelope: one retry; a timeout is not retried
+          // non-zero exit or bad envelope: one retry; a timeout, a missing binary and an auth failure are not retried
+          if (attempt === 0 && !timedOut && !isPermanentCliFailure(e)) continue;
           throw new ScanError(
             timedOut ? "The Claude CLI took too long to read that photo. Try again." : "The Claude CLI could not read that photo. Check that claude is installed and logged in on the harness.",
             502,

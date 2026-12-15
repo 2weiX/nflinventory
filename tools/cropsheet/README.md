@@ -7,7 +7,7 @@ Stage B's geometry is borrowed from neonbinder/neonbinder-app, `cropper/tiered.p
 (cardlister issue thread; see docs/STORIES.md External references). No BiRefNet, no SAM.
 
 ```
-sheet scan --split_sheet.py--> bands (one per card) --refine_card.py--> quad or null (keep band)
+sheet scan --split_sheet.py [--refine]--> one crop per card (refined to the card extent, else the band)
 ```
 
 ## Setup and use
@@ -16,7 +16,6 @@ sheet scan --split_sheet.py--> bands (one per card) --refine_card.py--> quad or 
 cd tools/cropsheet
 python3 -m venv .venv && .venv/bin/pip install opencv-python-headless numpy   # .venv is git-ignored
 .venv/bin/python split_sheet.py sheet.jpg -o crops/          # JSON on stdout, crops/card_NN.jpg
-.venv/bin/python refine_card.py crops/card_01.jpg -o card.jpg  # quad JSON, optional warped card
 .venv/bin/python -m unittest test_split -v
 ```
 
@@ -44,15 +43,14 @@ Output per band: `bbox [x,y,w,h]` (original px), `long_px`, `short_px`, `work_sc
 `col`, `row`, `widened`, `size_ok`. Order is column-major (left column top to bottom, then the
 next). Work resolution is bounded (long side 2400); crops always come from the original.
 
-## Stage B: `refine_card.py`
+## Refine: `split_sheet.py --refine`
 
-Candidates: LAB distance from the border colour at L-weights 0.5 and 1.0, plus Canny hulls.
-Each: components, merge close fragments, hull, `minAreaRect`. If hull/rect >= 0.9 it is
-rectangular and the corners come from a 4-line fit; a corner more than ~12 deg from 90 means a
-line was dragged, so the oriented box is used instead. Candidates are scored by the background
-residual of a provisional work-res crop; frame-filling ones are demoted x0.4 and never pass QC.
-If the input band is already card-sized, the refine must land card-sized too, else `null`.
-`null` means the caller keeps the band. `warp_card()` snaps the warp to 2.5:3.5 within 6%.
+The refine step (cut15's snap) lives in `split_sheet.py` itself: the longest foreground run per axis,
+an aspect gate and the physical size gate. A band that fails it stays as the band
+(`refined: false`). The earlier standalone `refine_card.py` was never wired in and is gone.
+
+Inputs under 4 px a side exit 2 with a JSON error; `OPENCV_IO_MAX_IMAGE_PIXELS` is capped at ~120 Mpx
+(decompression-bomb guard) unless the environment already sets it.
 
 ## Not in scope here
 
