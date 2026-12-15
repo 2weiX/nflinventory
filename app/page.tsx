@@ -4,7 +4,12 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { centsToInput, download, MONEY_HINT, money, toCents, toCsv, variantLabel } from "@/lib/format";
-import { STATUS_LABEL, STATUS_STYLE, type Card, type Status } from "@/lib/types";
+import { STATUS_LABEL, STATUS_STYLE, type Card, type Channel, type Status } from "@/lib/types";
+import {
+  BULK_EDIT_STATUSES, cardSalePrice, editFormProblem, outcomeLines, planDelete, planEdit, planMarkSold, pruneSelection, selectAllIds,
+  selectedCards, summarize, toggleIds, type Outcome, type SaleMode,
+} from "@/lib/massActions";
+import { loadGuards, runDelete, runEdit, runMarkSold } from "@/lib/massRun";
 
 type SortKey = "estimate" | "player" | "number" | "newest";
 
@@ -34,6 +39,17 @@ export default function InventoryPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [lotMsg, setLotMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [lotBusy, setLotBusy] = useState(false);
+  const [panel, setPanel] = useState<"delete" | "edit" | "sold" | null>(null);
+  const [includeSold, setIncludeSold] = useState(false);
+  const [editStatus, setEditStatus] = useState<Status | "">("");
+  const [editNote, setEditNote] = useState("");
+  const [noteMode, setNoteMode] = useState<"replace" | "append">("append");
+  const [saleKind, setSaleKind] = useState<SaleMode["kind"]>("card_price");
+  const [salePrice, setSalePrice] = useState("");
+  const [saleChannel, setSaleChannel] = useState<Channel>("other");
+  const [saleDate, setSaleDate] = useState(new Date().toISOString().slice(0, 10));
+  const [massBusy, setMassBusy] = useState(false);
+  const [massResult, setMassResult] = useState<{ title: string; summary: string; lines: string[]; ok: boolean } | null>(null);
 
   const reload = () => loadAllCards().then(setCards).catch((e) => setError(e.message));
   useEffect(() => { reload(); }, []);
@@ -77,19 +93,74 @@ export default function InventoryPage() {
     return list.sort(cmp[sort]);
   }, [filtered, group, sort]);
 
+  // selection is per current view: a card that left the view (filter change, deletion) leaves the selection
+  useEffect(() => {
+    setSelected((sel) => {
+      const next = pruneSelection(sel, filtered.map((c) => c.id));
+      return next.size === sel.size ? sel : next;
+    });
+  }, [filtered]);
+
   const totals = useMemo(() => {
     const est = filtered.reduce((s, c) => s + (worth(c) ?? 0), 0);
     return { count: filtered.length, est };
   }, [filtered]);
 
-  async function bulkStatus(s: Status) {
-    const ids = [...selected];
-    if ((cards ?? []).some((c) => selected.has(c.id) && c.lot_id)) return alert("Some selected cards are in a lot. Cancel or sell the lot first.");
-    const { error } = await supabase.from("cards").update({ status: s }).in("id", ids);
-    if (error) return alert(error.message);
-    setSelected(new Set());
-    reload();
+  const picked = selectedCards(filtered, selected);
+
+  function openPanel(next: "delete" | "edit" | "sold") {
+    setPanel(panel === next ? null : next);
+    setMassResult(null);
+    setIncludeSold(false);
   }
+
+  /** Runs one mass action: fresh guards, per-card writes, one summary. Never throws into the UI. */
+  async function runMass(title: string, verb: string, go: (cards: Card[], guards: Awaited<ReturnType<typeof loadGuards>>) => Promise<Outcome[]>) {
+    setMassBusy(true);
+    setMassResult(null);
+    try {
+      const guards = await loadGuards(supabase, picked);
+      const outcomes = await go(picked, guards);
+      const summary = summarize(verb, outcomes);
+      setMassResult({ title, summary, lines: outcomeLines(outcomes), ok: outcomes.every((o) => o.result === "done") });
+      setPanel(null);
+      setSelected(new Set());
+      await reload();
+    } catch (e) {
+      setMassResult({ title, summary: `Nothing was changed: ${(e as Error).message}`, lines: [], ok: false });
+    } finally {
+      setMassBusy(false);
+    }
+  }
+
+  const doDelete = () =>
+    runMass("Delete", "deleted", async (cards, g) => {
+      const plan = planDelete(cards, g, { includeSold });
+      return [...(await runDelete(supabase, plan.todo)), ...plan.skipped];
+    });
+
+  const doEdit = () => {
+    const form = { status: editStatus || null, note: editNote.trim() ? { text: editNote, mode: noteMode } : null };
+    const problem = editFormProblem(form);
+    if (problem) return setMassResult({ title: "Edit", summary: problem, lines: [], ok: false });
+    return runMass("Edit", "edited", async (cards, g) => {
+      const plan = planEdit(cards, g, form);
+      return [...(await runEdit(supabase, plan.todo)), ...plan.skipped];
+    });
+  };
+
+  const doSold = () => {
+    let mode: SaleMode = { kind: saleKind } as SaleMode;
+    if (saleKind === "fixed") {
+      const cents = toCents(salePrice);
+      if (!cents || cents <= 0) return setMassResult({ title: "Mark sold", summary: `${MONEY_HINT}, for example 12.50 (a positive amount).`, lines: [], ok: false });
+      mode = { kind: "fixed", cents };
+    }
+    return runMass("Mark sold", "marked sold", async (cards, g) => {
+      const plan = planMarkSold(cards, g, mode);
+      return [...(await runMarkSold(supabase, plan.todo, { channel: saleChannel, date: saleDate })), ...plan.skipped];
+    });
+  };
 
   async function listAsLot() {
     const picked = (cards ?? []).filter((c) => selected.has(c.id));
@@ -123,12 +194,8 @@ export default function InventoryPage() {
     download(`nfl-inventory-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(data));
   }
 
-  const toggle = (ids: string[]) => {
-    const next = new Set(selected);
-    const all = ids.every((i) => next.has(i));
-    ids.forEach((i) => (all ? next.delete(i) : next.add(i)));
-    setSelected(next);
-  };
+  const toggle = (ids: string[]) => setSelected(toggleIds(selected, ids));
+  const allIds = filtered.map((c) => c.id);
 
   if (error) return <p className="text-red-600">{error}</p>;
   if (!cards) return <p className="text-sm text-zinc-500">Loading cards…</p>;
@@ -191,12 +258,14 @@ export default function InventoryPage() {
           {selected.size > 0 && (
             <>
               <span className="self-center text-zinc-500">{selected.size} selected →</span>
-              {selected.size >= 2 && <button className="btn-primary" disabled={lotBusy} onClick={listAsLot}>{lotBusy ? "Creating lot…" : "List as a lot"}</button>}
-              {(Object.keys(STATUS_LABEL) as Status[]).map((s) => (
-                <button key={s} className="btn" onClick={() => bulkStatus(s)}>{STATUS_LABEL[s]}</button>
-              ))}
+              <button className="btn" disabled={massBusy} onClick={() => openPanel("delete")}>Delete</button>
+              <button className="btn" disabled={massBusy} onClick={() => openPanel("edit")}>Edit</button>
+              {selected.size >= 2 && <button className="btn-primary" disabled={lotBusy || massBusy} onClick={listAsLot}>{lotBusy ? "Creating lot…" : "Lot"}</button>}
+              <button className="btn" disabled={massBusy} onClick={() => openPanel("sold")}>Mark sold</button>
+              <button className="btn" onClick={() => setSelected(new Set())}>Clear</button>
             </>
           )}
+          <button className="btn" onClick={() => setSelected(selectAllIds(allIds))} disabled={!allIds.length || selected.size === allIds.length}>Select all {allIds.length} filtered</button>
           <button className="btn" onClick={exportCsv}>Export CSV</button>
         </div>
       </div>
@@ -207,11 +276,97 @@ export default function InventoryPage() {
         </p>
       )}
 
+      {selected.size > 0 && <p className="text-xs text-zinc-500">Selection applies to this view only: changing the search or filters drops cards that are no longer shown.</p>}
+
+      {panel === "delete" && (() => {
+        const soldCount = picked.filter((c) => c.status === "sold").length;
+        return (
+          <div className="card space-y-2 border-red-200 p-4 text-sm">
+            <p className="font-semibold">Delete {picked.length} card{picked.length === 1 ? "" : "s"}?</p>
+            <p className="text-zinc-600">This cannot be undone. Cards in a live lot or with a live eBay draft are skipped and listed in the summary (checked again right before deleting).</p>
+            {soldCount > 0 && (
+              <label className="flex items-start gap-1.5 text-red-700">
+                <input type="checkbox" className="mt-0.5" checked={includeSold} onChange={(e) => setIncludeSold(e.target.checked)} />
+                <span>Also delete the {soldCount} sold card{soldCount === 1 ? "" : "s"}. Warning: sold cards are financial records, and deleting one deletes its sale record and its profit.</span>
+              </label>
+            )}
+            <div className="flex gap-2">
+              <button className="btn-primary" disabled={massBusy} onClick={doDelete}>{massBusy ? "Deleting…" : `Yes, delete ${includeSold ? picked.length : picked.length - soldCount} card${(includeSold ? picked.length : picked.length - soldCount) === 1 ? "" : "s"}`}</button>
+              <button className="btn" disabled={massBusy} onClick={() => setPanel(null)}>Cancel</button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {panel === "edit" && (
+        <div className="card space-y-3 p-4 text-sm">
+          <p className="font-semibold">Edit {picked.length} card{picked.length === 1 ? "" : "s"}</p>
+          <p className="text-xs text-zinc-500">Only shared fields: status and note. Prices are per card by design (use the card page). Leave a field empty to keep it. Sold cards and cards in a live lot keep their status.</p>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label className="label">Status</label>
+              <select className="input" value={editStatus} onChange={(e) => setEditStatus(e.target.value as Status | "")}>
+                <option value="">(keep)</option>
+                {BULK_EDIT_STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="label">Note / location</label>
+              <input className="input" placeholder="e.g. Box 3, binder 2" value={editNote} onChange={(e) => setEditNote(e.target.value)} />
+              <div className="mt-1 flex gap-3 text-xs">
+                <label className="flex items-center gap-1"><input type="radio" checked={noteMode === "append"} onChange={() => setNoteMode("append")} /> add to existing notes</label>
+                <label className="flex items-center gap-1"><input type="radio" checked={noteMode === "replace"} onChange={() => setNoteMode("replace")} /> replace notes</label>
+              </div>
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <button className="btn-primary" disabled={massBusy} onClick={doEdit}>{massBusy ? "Applying…" : `Apply to ${picked.length}`}</button>
+            <button className="btn" disabled={massBusy} onClick={() => setPanel(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
+
+      {panel === "sold" && (
+        <div className="card space-y-3 p-4 text-sm">
+          <p className="font-semibold">Mark {picked.length} card{picked.length === 1 ? "" : "s"} sold</p>
+          <p className="text-xs text-zinc-500">The sale record drives profit. Cards that already have a sale just change status. Cards in a live lot or with a live eBay draft are skipped.</p>
+          <div className="space-y-1">
+            <label className="flex items-center gap-1.5"><input type="radio" checked={saleKind === "card_price"} onChange={() => setSaleKind("card_price")} /> Record a sale at each card&apos;s own price (list price, else comp, else estimate; {picked.filter((c) => cardSalePrice(c) === null).length} without a price are skipped)</label>
+            <label className="flex items-center gap-1.5"><input type="radio" checked={saleKind === "fixed"} onChange={() => setSaleKind("fixed")} /> Record every sale at one price each:
+              <input className="input w-24" inputMode="decimal" placeholder="12.50" value={salePrice} onChange={(e) => setSalePrice(e.target.value)} disabled={saleKind !== "fixed"} />
+            </label>
+            <label className="flex items-center gap-1.5"><input type="radio" checked={saleKind === "status_only"} onChange={() => setSaleKind("status_only")} /> Status only, no sale record (profit will not count these)</label>
+          </div>
+          <div className="grid max-w-md grid-cols-2 gap-2">
+            <select className="input" value={saleChannel} onChange={(e) => setSaleChannel(e.target.value as Channel)}>
+              <option value="ebay">eBay</option><option value="whatnot">Whatnot</option><option value="show">Card show</option><option value="other">Other</option>
+            </select>
+            <input className="input" type="date" value={saleDate} onChange={(e) => setSaleDate(e.target.value)} />
+          </div>
+          <div className="flex gap-2">
+            <button className="btn-primary" disabled={massBusy} onClick={doSold}>{massBusy ? "Marking…" : `Mark ${picked.length} sold`}</button>
+            <button className="btn" disabled={massBusy} onClick={() => setPanel(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
+
+      {massResult && (
+        <div className="card space-y-1 p-4 text-sm">
+          <p className={`font-semibold ${massResult.ok ? "text-emerald-700" : "text-amber-700"}`}>{massResult.title}: {massResult.summary}</p>
+          {massResult.lines.length > 0 && (
+            <details open={!massResult.ok}>
+              <summary className="cursor-pointer text-xs text-zinc-500">Per card ({massResult.lines.length})</summary>
+              <ul className="mt-1 max-h-64 list-disc space-y-0.5 overflow-y-auto pl-5 text-xs text-zinc-700">{massResult.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+            </details>
+          )}
+        </div>
+      )}
+
       <div className="card overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="border-b border-zinc-200 bg-zinc-50 text-left text-xs text-zinc-500">
             <tr>
-              <th className="w-8 p-2"></th>
+              <th className="w-8 p-2"><input type="checkbox" aria-label="Select all shown" checked={allIds.length > 0 && selected.size === allIds.length} onChange={() => toggle(allIds)} /></th>
               <th className="p-2">Card</th>
               <th className="p-2">Player</th>
               <th className="p-2">Variant</th>
@@ -228,7 +383,7 @@ export default function InventoryPage() {
               const ids = g.map((x) => x.id);
               return (
                 <tr key={c.id} className="border-b border-zinc-100 last:border-0 hover:bg-zinc-50">
-                  <td className="p-2"><input type="checkbox" checked={ids.every((i) => selected.has(i))} onChange={() => toggle(ids)} disabled={!!c.lot_id} title={c.lot_id ? "In a lot" : ""} /></td>
+                  <td className="p-2"><input type="checkbox" checked={ids.every((i) => selected.has(i))} onChange={() => toggle(ids)} title={c.lot_id ? "In a lot (a mass action will skip it)" : ""} /></td>
                   <td className="whitespace-nowrap p-2">
                     <Link href={`/cards/${c.id}`} className="font-medium hover:underline">#{c.card_number}</Link>
                     <div className="text-xs text-zinc-500">{[c.year, c.set_name].filter(Boolean).join(" ")}</div>
