@@ -5,14 +5,13 @@
 //   3. stale/missing and no MCP reachable -> return whatever is cached (maybe nothing) with status "unavailable"
 // The caller's own Supabase token is used, so row-level security applies; no service key.
 import { createClient } from "@supabase/supabase-js";
-import { COMPS_TTL_MS, compsQuery, isFresh, normalizeComps, type Comp } from "@/lib/values";
-import { convertCompsToEur, eurUsdRate, type FxRate } from "@/lib/fx";
+import { handleComps } from "@/lib/compsGate";
+import { userFromToken } from "@/lib/ebayServer";
+import { normalizeComps, type Comp } from "@/lib/values";
+import { eurUsdRate } from "@/lib/fx";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
-
-type Body = { status: "cached" | "fetched" | "unavailable"; comps: Comp[]; fetched_at: string | null; query: string | null; error?: string };
-const json = (b: Body | { error: string }, status = 200) => Response.json(b, { status });
 
 async function searchViaMcp(query: string): Promise<Comp[]> {
   const mcp = process.env.CC_MCP_URL;
@@ -38,34 +37,11 @@ async function searchViaMcp(query: string): Promise<Comp[]> {
 }
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
-  const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-  if (!token) return json({ error: "Sign in first." }, 401);
   const { id } = await ctx.params;
-  const refresh = new URL(req.url).searchParams.get("refresh") === "1";
-
-  const db = createClient(url, key, { global: { headers: { Authorization: `Bearer ${token}` } } });
-  const { data: card, error } = await db.from("cards").select("year, brand, set_name, subset, player_names, card_number, parallel, serial_to").eq("id", id).maybeSingle();
-  if (error) return json({ error: error.message }, 400);
-  if (!card) return json({ error: "Card not found." }, 404);
-  const query = compsQuery(card);
-
-  const { data: cached } = await db.from("ebay_comps_cache").select("query, comps, fetched_at").eq("card_id", id).maybeSingle();
-  const cachedBody = (status: Body["status"], error?: string): Body => ({
-    status, comps: normalizeComps(cached?.comps), fetched_at: cached?.fetched_at ?? null, query: cached?.query ?? query, error,
+  return handleComps(req, id, {
+    getUser: async (token) => (await userFromToken(token))?.userId ?? null,
+    dbFor: (token) => createClient(url, key, { global: { headers: { Authorization: `Bearer ${token}` } } }),
+    searchMcp: searchViaMcp,
+    fxRate: () => eurUsdRate().catch(() => null),
   });
-  if (cached && cached.query === query && isFresh(cached.fetched_at, Date.now(), COMPS_TTL_MS) && !refresh) return json(cachedBody("cached"));
-
-  try {
-    let comps = await searchViaMcp(query);
-    // owner ruling: comps are recorded and shown in EUR - convert the USD asks here
-    const rate = await eurUsdRate().catch(() => null as unknown as FxRate);
-    if (!rate?.rate) throw new Error("the euro/dollar reference rate is unavailable right now");
-    comps = convertCompsToEur(comps, rate.rate);
-    const fetched_at = new Date().toISOString();
-    const { error: upErr } = await db.from("ebay_comps_cache").upsert({ card_id: id, query, comps, fetched_at });
-    if (upErr) return json({ error: upErr.message }, 400);
-    return json({ status: "fetched", comps, fetched_at, query });
-  } catch (e) {
-    return json(cachedBody("unavailable", e instanceof Error ? e.message : String(e)));
-  }
 }

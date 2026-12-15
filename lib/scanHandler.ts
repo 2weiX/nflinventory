@@ -3,6 +3,7 @@
 // happens only when the review UI posts a confirmed card to the add-card path.
 
 import { base64Bytes, MEDIA_TYPES, ScanError, scanCard, type Env, type ScanResult, type CardCandidate } from "./cardScan.ts";
+import { createLimiter } from "./rateLimit.ts";
 import { splitSheet, type SplitResult } from "./sheetSplit.ts";
 
 export type ScanDeps = {
@@ -283,18 +284,9 @@ const SHEET_SCAN_CONCURRENCY = 3;
 // Per-user limit, in memory (per server instance: a cost guard, not a security boundary).
 export const SCAN_LIMIT = 20;
 export const SCAN_WINDOW_MS = 60_000;
-const hits = new Map<string, number[]>();
+const scanLimiter = createLimiter(SCAN_LIMIT, SCAN_WINDOW_MS);
 
-export function rateLimited(userId: string, now: number): boolean {
-  const recent = (hits.get(userId) ?? []).filter((t) => now - t < SCAN_WINDOW_MS);
-  if (recent.length >= SCAN_LIMIT) {
-    hits.set(userId, recent);
-    return true;
-  }
-  recent.push(now);
-  hits.set(userId, recent);
-  return false;
-}
+export const rateLimited = (userId: string, now: number): boolean => scanLimiter.limited(userId, now);
 
 /** `readBody` is only called after sign-in and the rate limit pass, so an unauthenticated request never has its body consumed. */
 export async function handleScan(

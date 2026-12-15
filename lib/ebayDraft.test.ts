@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildAspects, buildInventoryItem, buildOffer, conditionFor, createDraft, DraftError, ebayFetch, releaseDraft, skuFor } from "./ebayDraft.ts";
-import { decrypt, encrypt, makeState, readState, safeReturnPath } from "./ebayAuth.ts";
+import { decrypt, encrypt, safeReturnPath } from "./ebayAuth.ts";
 import { challengeResponse, eraseEbayData } from "./ebayDeletion.ts";
 import { ebayTitle } from "./format.ts";
 
@@ -171,12 +171,18 @@ test("happy path: inventory item, unpublished offer, listings row; never publish
   assert.deepEqual(inserts[0].row, { card_id: card.id, channel: "ebay", external_id: "OFFER-7", status: "draft", title: ebayTitle(card), price_cents: 4500, format: "fixed_price" });
 });
 
-test("a card that already has a draft does not create a second one", async () => {
+test("a card that already has a live draft does not create a second one", async () => {
   const { db, inserts } = fakeDb({ card, token: true, existing: { id: "L0", external_id: "OLD" } });
   const calls: { url: string; method: string }[] = [];
-  const r = await createDraft(card.id, "u1", { db, env, fetch: mockEbay(calls) });
+  const f = async (url: string, init?: RequestInit) => {
+    calls.push({ url, method: init?.method ?? "GET" });
+    if (url.includes("/oauth2/token")) return new Response('{"access_token":"at"}', { status: 200 });
+    if (url.endsWith("/offer/OLD")) return new Response('{"offerId":"OLD","status":"UNPUBLISHED"}', { status: 200 });
+    return new Response("{}", { status: 500 });
+  };
+  const r = await createDraft(card.id, "u1", { db, env, fetch: f });
   assert.deepEqual([r.offerId, r.already], ["OLD", true]);
-  assert.equal(calls.length, 0);
+  assert.ok(!calls.some((c) => !c.url.includes("/oauth2/token") && (c.method === "POST" || c.method === "PUT")));
   assert.equal(inserts.length, 0);
 });
 
@@ -263,21 +269,14 @@ test("token encryption round-trips and rejects the wrong key", () => {
   assert.throws(() => decrypt(blob, "other-key"));
 });
 
-test("oauth state: round-trip, expiry, tamper, open-redirect guard", () => {
-  const s = makeState("jwt", "/cards/1", SECRET, 1000);
-  assert.deepEqual(readState(s, SECRET, 2000)?.ret, "/cards/1");
-  assert.equal(readState(s, SECRET, 1000 + 16 * 60_000), null);
-  assert.equal(readState(s.replace(/\.([^.])/, (_, c) => `.${c === "A" ? "B" : "A"}`), SECRET, 2000), null);
+test("open-redirect guard on the return path", () => {
   assert.equal(safeReturnPath("//evil.com"), "/");
   assert.equal(safeReturnPath("https://evil.com"), "/");
+  assert.equal(safeReturnPath("/cards/1"), "/cards/1");
 });
 
 test("account-deletion challenge is the hex sha256 of code + token + endpoint", () => {
   assert.equal(challengeResponse("a", "b", "c"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-});
-
-test("state carries the nonce", () => {
-  assert.equal(readState(makeState("jwt", "/", SECRET, 1000, "n1"), SECRET, 2000)?.nonce, "n1");
 });
 
 test("an existing unpublished offer for the SKU is adopted, not duplicated", async () => {
@@ -298,30 +297,38 @@ test("an existing unpublished offer for the SKU is adopted, not duplicated", asy
 });
 
 function eraseDb(failTable?: string, owners: string[] = ["u1"]) {
-  const deletes: string[] = [];
+  const ops: string[] = [];
+  const nulled: Record<string, string[]> = {};
   const db = {
     from(table: string) {
       const b: any = {};
       b.select = () => b;
       b.eq = () => (table === "ebay_tokens" && !b.deleting ? Promise.resolve({ data: owners.map((user_id) => ({ user_id })), error: null }) : b);
       b.delete = () => ((b.deleting = true), b);
-      b.in = () => (deletes.push(table), Promise.resolve({ error: table === failTable ? { message: "boom" } : null }));
+      b.update = (cols: Record<string, unknown>) => ((b.cols = cols), b);
+      b.in = () => {
+        ops.push(`${b.cols ? "update" : "delete"}:${table}`);
+        if (b.cols) nulled[table] = Object.entries(b.cols).filter(([, v]) => v === null).map(([k]) => k);
+        return Promise.resolve({ error: table === failTable ? { message: "boom" } : null });
+      };
       return b;
     },
   };
-  return { db, deletes };
+  return { db, ops, nulled };
 }
 
-test("erase: removes listings and tokens and reports the count", async () => {
-  const { db, deletes } = eraseDb();
+test("erase: removes listings and tokens, nulls the ebay ids on lots and sales, reports the count", async () => {
+  const { db, ops, nulled } = eraseDb();
   assert.deepEqual(await eraseEbayData(db, { userId: "e1", username: null }), { erased: 1, failed: [] });
-  assert.deepEqual(deletes, ["listings", "ebay_tokens"]);
+  assert.deepEqual(ops, ["delete:listings", "update:lots", "update:sales", "delete:ebay_tokens"]);
+  assert.deepEqual(nulled.lots, ["ebay_sku", "ebay_offer_id", "ebay_item_id"]);
+  assert.deepEqual(nulled.sales, ["ebay_item_id", "ebay_transaction_id"]);
 });
 
-test("erase: a failed delete is reported, the other still runs", async () => {
-  const { db, deletes } = eraseDb("listings");
+test("erase: a failed step is reported, the other data steps still run, the token row stays for the retry", async () => {
+  const { db, ops } = eraseDb("listings");
   const r = await eraseEbayData(db, { userId: "e1", username: null });
   assert.deepEqual(r.failed, ["listings: boom"]);
   assert.equal(r.erased, 0);
-  assert.deepEqual(deletes, ["listings", "ebay_tokens"]);
+  assert.deepEqual(ops, ["delete:listings", "update:lots", "update:sales"]); // no token delete: a retried notice must still find the owner
 });

@@ -1,4 +1,6 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
+@source "../app";
+@source "../components";
 
 :root { color-scheme: light; }
 body { @apply bg-zinc-50 text-zinc-900 antialiased; }

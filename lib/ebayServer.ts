@@ -25,3 +25,11 @@ export async function userFromToken(token: string) {
   const { data, error } = await db.auth.getUser(token);
   return error || !data.user ? null : { db, userId: data.user.id, token };
 }
+
+/** The server's secret-key client (bypasses RLS): only for flows with no user session, scoped by hand. Null when unset. */
+export function adminClient(): SupabaseClient | null {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SECRET_KEY;
+  if (!url || !key) return null;
+  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+}

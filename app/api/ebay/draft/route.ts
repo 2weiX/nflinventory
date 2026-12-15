@@ -5,6 +5,7 @@ import { createDraft, DraftError, releaseDraft } from "@/lib/ebayDraft";
 import { json, userFromRequest } from "@/lib/ebayServer";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60; // lib/ebayDraft.ts cuts its own eBay calls off at 50 s so this answers cleanly
 
 const STATUS = { not_configured: 503, not_connected: 409, not_found: 404, no_price: 422, no_grade: 422, ebay_error: 502, save_failed: 500, in_lot: 409 } as const;
 

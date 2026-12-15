@@ -4,8 +4,8 @@
 // Publishing is only reachable through publishLot (an explicit user action); createLotDraft never publishes.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { apiBase, decrypt, ebayConfig, refreshAccessToken, type EbayEnv, type FetchLike } from "./ebayAuth.ts";
-import { DRAFTS_URL, DraftError, MARKETPLACE, ebayErrorMessage, ebayFetch, type Sleep } from "./ebayDraft.ts";
+import { apiBase, ebayConfig, type EbayEnv, type FetchLike } from "./ebayAuth.ts";
+import { DRAFTS_URL, DraftError, MARKETPLACE, createOfferOnce, ebayErrorMessage, ebayFetch, userAccessToken, withDeadline, type Sleep } from "./ebayDraft.ts";
 import { ACTIVE_LISTING_STATUSES, activeListingBlock } from "./lotGuard.ts";
 import {
   LOT_CATEGORY_ID, MIN_LOT_CARDS, lotAspects, lotBlock, lotCondition, lotDescription, lotSku, lotTitle, soldCascade, type LotCard,
@@ -52,18 +52,13 @@ export function buildLotOffer(cards: LotCard[], sku: string, priceCents: number,
 
 /** Config + a fresh access token for this user, or the plain-words DraftError. */
 async function ebaySession(userId: string, deps: Deps) {
-  const f = deps.fetch ?? fetch;
   const cfg = ebayConfig(deps.env);
   const secret = deps.env.EBAY_TOKEN_ENCRYPTION_KEY;
   if (!cfg || !secret) throw new DraftError("not_configured", "eBay is not configured on the server (missing EBAY_* settings).");
   const { data: tok } = await deps.db.from("ebay_tokens").select("refresh_token_enc").eq("user_id", userId).maybeSingle();
   if (!tok) throw new DraftError("not_connected", "Connect your eBay account first.");
-  let access: string;
-  try {
-    access = (await refreshAccessToken(cfg, decrypt(tok.refresh_token_enc as string, secret), f)).accessToken;
-  } catch {
-    throw new DraftError("not_connected", "Your eBay connection expired. Connect your eBay account again.");
-  }
+  const f = withDeadline(deps.fetch ?? fetch);
+  const access = await userAccessToken(cfg, tok.refresh_token_enc as string, secret, f);
   const headers = { authorization: `Bearer ${access}`, "content-type": "application/json", "content-language": "en-US" };
   return { f, headers, base: `${apiBase(cfg)}/sell/inventory/v1` };
 }
@@ -135,8 +130,8 @@ export async function createLotDraft(cardIds: string[], priceCents: number, user
   try {
     const { f, headers, base } = session;
     await ebayFetch(`${base}/inventory_item/${sku}`, { method: "PUT", headers, body: JSON.stringify(item) }, f, deps.sleep);
-    const created = await ebayFetch(`${base}/offer`, { method: "POST", headers, body: JSON.stringify(offer) }, f, deps.sleep);
-    offerId = (created.body as { offerId?: string } | null)?.offerId;
+    // never a blind 5xx retry on a create (S21): probe the SKU for an offer the first try may have made
+    offerId = await createOfferOnce(base, headers, sku, offer, f, deps.sleep);
     if (!offerId) throw new DraftError("ebay_error", "eBay accepted the request but returned no offer id.");
   } catch (e) {
     await releaseLot(deps.db, lotId); // eBay refused: leave no half-made lot behind
