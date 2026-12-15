@@ -376,3 +376,34 @@ test("sweepStaleTmp: removes old nflscan-/nflsheet- dirs only", async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+// A real child process that ignores SIGTERM and leaves a child of its own, driven through the real defaultExec.
+test("cliCall: a CLI that ignores SIGTERM is SIGKILLed with its whole process group, and nothing is left running", async (t) => {
+  const { mkdtempSync, writeFileSync, chmodSync, readFileSync, rmSync, existsSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { defaultExec } = await import("./cardScan.ts");
+  const dir = mkdtempSync(join(tmpdir(), "stubcli-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bin = join(dir, "claude");
+  const pids = join(dir, "pids");
+  writeFileSync(bin, `#!/bin/sh\ntrap '' TERM HUP\nsleep 300 &\necho "$$ $!" > "${pids}"\nwhile :; do sleep 1; done\n`);
+  chmodSync(bin, 0o755);
+  // a killed process nobody has reaped yet (zombie) still answers kill(pid, 0): read its state instead
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return !/^\d+ \(.*\) Z/.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+    } catch {
+      return false;
+    }
+  };
+
+  const t0 = Date.now();
+  await assert.rejects(cliCall("m", defaultExec, { SCAN_CLI_BIN: bin }, 300, 300)(IMG, false), (e: ScanError) => e.status === 502 && /too long/.test(e.message));
+  assert.ok(Date.now() - t0 < 5000, "gave up on time, not after the CLI's 120 s");
+  assert.ok(existsSync(pids), "the stub really started");
+  const [leader, grandchild] = readFileSync(pids, "utf8").trim().split(" ").map(Number);
+  await new Promise((r) => setTimeout(r, 200)); // let the kernel reap
+  assert.equal(alive(leader), false, "the CLI itself is dead");
+  assert.equal(alive(grandchild), false, "and so is what it spawned");
+});

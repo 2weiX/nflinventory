@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { callTool, centsToDollars, dollarsToCents, parseCardFields, summarize, TOOLS } from "./mcpTools.ts";
+import { callTool, centsToDollars, dollarsToCents, groupCards, parseCardFields, summarize, TOOLS, yearInZone } from "./mcpTools.ts";
 import { handleMessage } from "./mcpServer.ts";
 
 type Op = { method: string; args: unknown[] };
@@ -16,7 +16,7 @@ function fakeDb(respond: (c: Call) => Result) {
       const call: Call = { table, ops: [] };
       calls.push(call);
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "insert", "update", "delete", "eq", "in", "ilike", "or", "not", "is", "gte", "order", "limit", "range", "single", "maybeSingle"]) {
+      for (const m of ["select", "insert", "update", "delete", "eq", "neq", "in", "ilike", "or", "not", "is", "gte", "order", "limit", "range", "single", "maybeSingle"]) {
         b[m] = (...args: unknown[]) => {
           call.ops.push({ method: m, args });
           return b;
@@ -128,6 +128,7 @@ test("record_sale stores cents, marks the card sold and returns profit", async (
   const { db, calls } = fakeDb((c) => {
     if (c.table === "cards" && op(c, "maybeSingle")) return { data: { id: ID, cost_cents: 500, status: "in_stock" } };
     if (c.table === "sales") return { data: { id: "s1", card_id: ID, price_cents: 17500, fees_cents: 2300, shipping_cents: 100 } };
+    if (c.table === "cards" && op(c, "update")) return { data: [{ id: ID }] };
     return {};
   });
   const out = (await callTool("record_sale", { card_id: ID, channel: "ebay", price: 175, fees: 23, shipping: 1, sold_at: "2026-11-28" }, db)) as { profit: number; card_status: string; sale: Record<string, unknown> };
@@ -164,16 +165,18 @@ test("record_sale removes the sale if the card can't be marked sold", async () =
   assert.ok(calls.some((c) => c.table === "sales" && op(c, "delete")));
 });
 
-test("inventory_summary counts, values and year-to-date profit", async () => {
-  const year = new Date().getUTCFullYear();
-  const { db } = fakeDb((c) =>
-    c.table === "cards"
-      ? { data: [
-          { status: "in_stock", year: 2026, brand: "Topps", set_name: "Flagship", comp_cents: 1000, estimate_cents: 500, cost_cents: 200 },
-          { status: "in_stock", year: 2026, brand: "Topps", set_name: "Flagship", comp_cents: null, estimate_cents: 500, cost_cents: null },
-          { status: "sold", year: 2026, brand: "Topps", set_name: "Inception", comp_cents: null, estimate_cents: null, cost_cents: 100 },
-        ] }
-      : { data: [{ sold_at: `${year}-03-01`, price_cents: 4000, fees_cents: 500, shipping_cents: 100, cost_cents: 1000, profit_cents: 2400 }] },
+const SUMMARY_CARDS = [
+  { status: "in_stock", year: 2026, brand: "Topps", set_name: "Flagship", comp_cents: 1000, estimate_cents: 500, cost_cents: 200 },
+  { status: "in_stock", year: 2026, brand: "Topps", set_name: "Flagship", comp_cents: null, estimate_cents: 500, cost_cents: null },
+  { status: "sold", year: 2026, brand: "Topps", set_name: "Inception", comp_cents: null, estimate_cents: null, cost_cents: 100 },
+];
+
+test("inventory_summary counts, values and year-to-date profit (view not migrated yet: pages the cards)", async () => {
+  const year = yearInZone(new Date(), "Europe/Berlin");
+  const { db, calls } = fakeDb((c) =>
+    c.table === "card_rollup" ? { error: { message: "relation does not exist" } }
+    : c.table === "cards" ? { data: SUMMARY_CARDS }
+    : { data: [{ sold_at: `${year}-03-01`, price_cents: 4000, fees_cents: 500, shipping_cents: 100, cost_cents: 1000, profit_cents: 2400 }] },
   );
   const out = (await callTool("inventory_summary", {}, db)) as ReturnType<typeof summarize>;
   assert.equal(out.total_cards, 3);
@@ -181,6 +184,81 @@ test("inventory_summary counts, values and year-to-date profit", async () => {
   assert.deepEqual(Object.keys(out.in_stock_by_set), ["2026 Topps Flagship"]);
   assert.equal(out.profit_year_to_date.profit, 24);
   assert.equal(out.profit_year_to_date.fees_and_shipping, 6);
+  // paging by sold_at alone can repeat or skip rows that share a date: card_id breaks the tie
+  const profitCall = calls.find((c) => c.table === "card_profit")!;
+  assert.deepEqual(profitCall.ops.filter((o) => o.method === "order").map((o) => o.args[0]), ["sold_at", "card_id"]);
+});
+
+test("inventory_summary reads one row per set from the card_rollup view, never one row per card", async () => {
+  const { db, calls } = fakeDb((c) =>
+    c.table === "card_rollup" ? { data: groupCards(SUMMARY_CARDS) } : { data: [] },
+  );
+  const out = (await callTool("inventory_summary", {}, db)) as ReturnType<typeof summarize>;
+  assert.equal(out.total_cards, 3);
+  assert.deepEqual(out.by_status.in_stock, { count: 2, value: 15, cost: 2 });
+  assert.ok(!calls.some((c) => c.table === "cards"), "the cards table is not paged when the rollup exists");
+});
+
+test("inventory_summary: the paged fallback is capped and says the totals are partial", async () => {
+  const page = Array.from({ length: 1000 }, () => SUMMARY_CARDS[0]);
+  const { db, calls } = fakeDb((c) => (c.table === "card_rollup" ? { error: { message: "nope" } } : c.table === "cards" ? { data: page } : { data: [] }));
+  const out = (await callTool("inventory_summary", {}, db)) as ReturnType<typeof summarize> & { truncated?: boolean };
+  assert.equal(out.truncated, true);
+  assert.equal(out.total_cards, 10_000);
+  assert.equal(calls.filter((c) => c.table === "cards").length, 10);
+  assert.match(out.note, /partial/);
+});
+
+test("the year boundary is the owner's, not UTC's", () => {
+  const nye = new Date("2026-12-31T23:30:00Z"); // already 2027 in Berlin, still 2026 in New York and UTC
+  assert.equal(yearInZone(nye, "Europe/Berlin"), 2027);
+  assert.equal(yearInZone(nye, "America/New_York"), 2026);
+  assert.equal(yearInZone(nye, "Not/AZone"), 2026, "an unknown zone falls back to UTC instead of throwing");
+});
+
+test("record_sale: a card that is claimed by someone else between lookup and update loses its sale row and says so", async () => {
+  const { db, calls } = fakeDb((c) => {
+    if (c.table === "cards" && op(c, "maybeSingle")) return { data: { id: ID, cost_cents: null, status: "in_stock" } };
+    if (c.table === "sales" && op(c, "insert")) return { data: { id: "s-loser" } };
+    if (c.table === "cards" && op(c, "update")) return { data: [] }; // the other call already flipped it
+    return {};
+  });
+  await assert.rejects(callTool("record_sale", { card_id: ID, channel: "show", price: 10 }, db), /already recorded as sold/);
+  const del = calls.find((c) => c.table === "sales" && op(c, "delete"))!;
+  assert.deepEqual(op(del, "eq")?.args, ["id", "s-loser"]);
+});
+
+test("record_sale twice at once on one card: exactly one sale survives", async () => {
+  // a stateful stand-in for the database: the status flip is atomic, like the real UPDATE ... WHERE status <> 'sold'
+  let status = "in_stock";
+  const sales = new Set<string>();
+  let n = 0;
+  const { db } = fakeDb((c) => {
+    if (c.table === "cards" && op(c, "maybeSingle")) return { data: { id: ID, cost_cents: null, status } };
+    if (c.table === "sales" && op(c, "insert")) { const id = `s${++n}`; sales.add(id); return { data: { id } }; }
+    if (c.table === "sales" && op(c, "delete")) { sales.delete(String(op(c, "eq")!.args[1])); return {}; }
+    if (c.table === "cards" && op(c, "update")) { if (status === "sold") return { data: [] }; status = "sold"; return { data: [{ id: ID }] }; }
+    return {};
+  });
+  const args = { card_id: ID, channel: "ebay", price: 10 };
+  const results = await Promise.allSettled([callTool("record_sale", args, db), callTool("record_sale", args, db)]);
+  assert.deepEqual(results.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
+  assert.equal(sales.size, 1);
+});
+
+test("update_card: a grade needs a grader, from the patch or from the card (like add_card)", async () => {
+  const noGrader = fakeDb((c) => (c.table === "cards" && op(c, "maybeSingle") ? { data: { grader: null } } : {}));
+  await assert.rejects(callTool("update_card", { card_id: ID, grade: "9" }, noGrader.db), /grade needs a grader/);
+  assert.ok(!noGrader.calls.some((c) => op(c, "update")), "nothing is written");
+  const missing = fakeDb(() => ({ data: null }));
+  await assert.rejects(callTool("update_card", { card_id: ID, grade: "9" }, missing.db), /No card/);
+  // the card already has a grader, or the patch brings one: fine
+  const has = fakeDb((c) => (op(c, "update") ? { data: { id: ID, grade: "9" } } : { data: { grader: "PSA" } }));
+  await callTool("update_card", { card_id: ID, grade: "9" }, has.db);
+  assert.deepEqual(op(has.calls.find((c) => op(c, "update"))!, "update")?.args[0], { grade: "9" });
+  const both = fakeDb(() => ({ data: { id: ID } }));
+  await callTool("update_card", { card_id: ID, grade: "9", grader: "PSA" }, both.db);
+  assert.equal(both.calls.length, 1, "no extra lookup when the patch carries the grader");
 });
 
 test("protocol: initialize, notifications, bad input as tool errors", async () => {

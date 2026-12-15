@@ -32,3 +32,15 @@ Money is dollars in arguments and results, cents in the database. Bad input retu
 | `inventory_summary` | `{}` → counts and values by status and set, profit year-to-date |
 
 Value in summaries = Price (`comp`), else Est. price (`estimate`).
+
+## Limits
+- A JSON-RPC batch holds at most 20 messages. A bigger one is refused whole with `-32600` (it is never cut to 20, which
+  would leave a client waiting for replies that never come).
+- The request body is capped at 256 KB (`413`), and each signed-in user gets 120 requests a minute (`429`, `Retry-After: 60`;
+  per server instance).
+- `inventory_summary` reads one row per (status, set) from the `card_rollup` view (migration 0013); before that migration
+  is applied it pages the cards instead, capped at 10,000, and says so when the totals are partial. "Year to date" starts on
+  1 January in `OWNER_TIMEZONE` (default Europe/Berlin), not UTC.
+- `update_card` refuses a `grade` when the card has no grader (like `add_card`). `unverified:false` clears the unverified flag.
+- `record_sale` on a card that another call just sold loses cleanly: its own sale row is removed and it answers "already recorded as sold".
+

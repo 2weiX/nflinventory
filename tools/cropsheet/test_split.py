@@ -12,6 +12,7 @@ Two layers, by design:
 """
 import glob
 import os
+import sys
 import unittest
 
 import numpy as np
@@ -89,6 +90,111 @@ class RefineTests(unittest.TestCase):
         self.assertGreater(x1, 640)
 
 
+def sheet_image(rows, cols, cell=(240, 170), gap=24, margin=30):
+    """A synthetic sheet: rows x cols dark 'cards' on white paper, gap pixels between them."""
+    import cv2
+    h = margin * 2 + rows * cell[0] + (rows - 1) * gap
+    w = margin * 2 + cols * cell[1] + (cols - 1) * gap
+    img = np.full((h, w, 3), 250, np.uint8)
+    for r in range(rows):
+        for c in range(cols):
+            y = margin + r * (cell[0] + gap)
+            x = margin + c * (cell[1] + gap)
+            cv2.rectangle(img, (x, y), (x + cell[1], y + cell[0]), (90, 50, 120), -1)
+    return img
+
+
+class OddInputTests(unittest.TestCase):
+    """Fixtures the corpus never had: other grids, a blank sheet, a tiny image, an EXIF-rotated photo."""
+
+    def test_grids_other_than_3x2(self):
+        for rows, cols in [(1, 1), (2, 2), (1, 4), (4, 3), (4, 4)]:
+            with self.subTest(grid=f"{rows}x{cols}"):
+                recs = split_sheet.split_sheet(sheet_image(rows, cols), rows, cols)
+                self.assertEqual(len(recs), rows * cols)
+                self.assertEqual(sorted((r["row"], r["col"]) for r in recs), [(r, c) for r in range(rows) for c in range(cols)])
+                for rec in recs:
+                    x, y, w, h = rec["bbox"]
+                    self.assertGreater(w, 0)
+                    self.assertGreater(h, 0)
+
+    def test_blank_sheet_does_not_crash_and_claims_no_card(self):
+        blank = np.full((900, 600, 3), 255, np.uint8)
+        recs = split_sheet.split_sheet(blank, 3, 2, do_refine=True)
+        self.assertEqual(len(recs), 6)
+        self.assertFalse(any(r["size_ok"] for r in recs), "paper is not a card")
+        self.assertFalse(any(r["refined"] for r in recs))
+
+    def test_tiny_image_is_a_clean_refusal_not_an_opencv_assertion(self):
+        for side in (1, 3, 8):
+            with self.subTest(side=side):
+                with self.assertRaises(ValueError) as cm:
+                    split_sheet.split_sheet(np.full((side, side, 3), 200, np.uint8), 3, 2)
+                self.assertIn("too small", str(cm.exception))
+
+    def test_cli_tiny_image_exits_2_with_a_json_error(self):
+        import contextlib
+        import io
+        import json
+        import tempfile
+        import cv2
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "tiny.png")
+            cv2.imwrite(path, np.full((6, 6, 3), 200, np.uint8))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = split_sheet.main([path, "-o", os.path.join(td, "o")])
+            self.assertEqual(code, 2)
+            self.assertIn("too small", json.loads(out.getvalue())["error"])
+
+    def test_unreadable_file_exits_2(self):
+        import contextlib
+        import io
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "junk.jpg")
+            with open(path, "wb") as f:
+                f.write(b"not an image")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(split_sheet.main([path]), 2)
+
+    def test_exif_rotated_photo_is_split_in_its_displayed_orientation(self):
+        # A phone photo is stored sideways with EXIF Orientation=6 ("rotate 90 CW to display").
+        # cv2.imread applies it, so the sheet is split as the owner sees it: a 2x3 grid stays 2x3.
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow not installed")
+        import contextlib
+        import io
+        import json
+        import tempfile
+        import cv2
+        upright = sheet_image(3, 2)  # portrait: taller than wide
+        h, w = upright.shape[:2]
+        self.assertGreater(h, w)
+        stored = cv2.rotate(upright, cv2.ROTATE_90_COUNTERCLOCKWISE)  # what the sensor wrote: landscape
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "phone.jpg")
+            im = Image.fromarray(cv2.cvtColor(stored, cv2.COLOR_BGR2RGB))
+            exif = Image.Exif()
+            exif[0x0112] = 6
+            im.save(path, "JPEG", quality=95, exif=exif)
+            read = cv2.imread(path)
+            self.assertEqual(read.shape[:2], (h, w), "imread must honour the EXIF orientation")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = split_sheet.main([path, "-o", os.path.join(td, "o"), "--rows", "3", "--cols", "2"])
+            self.assertEqual(code, 0)
+            recs = json.loads(out.getvalue())
+            self.assertEqual(len(recs), 6)
+            for rec in recs:
+                x, y, bw, bh = rec["bbox"]
+                self.assertLessEqual(x + bw, w)
+                self.assertLessEqual(y + bh, h)
+            self.assertEqual(len(glob.glob(os.path.join(td, "o", "card_*.jpg"))), 6)
+
+
 @unittest.skipUnless(CORPUS and os.path.isfile(CUT13), "ebay corpus not mounted")
 class CorpusTests(unittest.TestCase):
     """The regression test that matters: the port == cut13 on the real sheets."""
@@ -129,8 +235,7 @@ class CorpusTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             out = os.path.join(td, "crops")
             import subprocess
-            venv_py = os.path.join(os.path.dirname(os.path.abspath(split_sheet.__file__)),
-                                   ".venv", "bin", "python")
+            venv_py = sys.executable  # whichever interpreter runs the tests has cv2: no hard-wired venv path
             r = subprocess.run([venv_py, "split_sheet.py", path, "-o", out, "--rows", "3",
                                 "--cols", "2", "--refine"],
                                capture_output=True, text=True, timeout=180)

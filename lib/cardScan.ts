@@ -4,7 +4,7 @@
 // credited per the license note in docs/STORIES.md; the cardlister lineage (edvedafi/cardlister) likewise.
 // Pure of Next and Supabase: fetch is injectable so tests never touch the network.
 
-import { execFile, type ExecFileOptions } from "node:child_process";
+import { spawn, type SpawnOptions } from "node:child_process";
 import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -214,7 +214,7 @@ export function openrouterCall(apiKey: string, model: string, f: FetchFn = fetch
 // The image goes in as a temp file the CLI reads with its Read tool; the file is removed afterwards.
 
 export type ExecResult = { stdout: string };
-/** execFile, promisified. Injectable so tests never spawn a process. */
+/** Runs a program to completion. Injectable so tests never spawn a process. */
 export type ExecFn = (
   file: string,
   args: string[],
@@ -222,14 +222,40 @@ export type ExecFn = (
 ) => Promise<ExecResult>;
 
 /**
- * SIGKILL on timeout (a CLI that ignores SIGTERM cannot hang the call) and a detached child, so it leads its own
- * process group and the caller can kill the whole group with -pid. `onSpawn` hands the pid to that outer timer.
+ * The real exec. The child leads its own process group (spawn's `detached`; execFile silently drops that option,
+ * so the group kill below would hit nothing), and on timeout or overflow the WHOLE group gets SIGKILL: a CLI
+ * that ignores SIGTERM, or leaves children behind, cannot hang the call or outlive it. `onSpawn` hands the pid
+ * to the caller's outer timer.
  */
-export const defaultExec: ExecFn = (file, args, { onSpawn, ...opts }) =>
+export const defaultExec: ExecFn = (file, args, { onSpawn, timeout, env, cwd, maxBuffer }) =>
   new Promise((resolve, reject) => {
-    const child = execFile(file, args, { ...opts, killSignal: "SIGKILL", detached: true } as ExecFileOptions, (err, stdout) => (err ? reject(err) : resolve({ stdout: String(stdout) })));
+    const child = spawn(file, args, { env, cwd, detached: true, stdio: ["ignore", "pipe", "pipe"] }); // stdin closed: print mode must not wait on it
     onSpawn?.(child.pid);
-    child.stdin?.end(); // print mode must not wait on an open stdin
+    const killGroup = () => {
+      try { process.kill(-child.pid!, "SIGKILL"); } catch { try { child.kill("SIGKILL"); } catch { /* already gone */ } }
+    };
+    let out = "";
+    let done = false;
+    const finish = (settle: () => void) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      settle();
+    };
+    const timer = setTimeout(() => {
+      killGroup();
+      finish(() => reject(Object.assign(new Error("cli timed out"), { killed: true })));
+    }, timeout);
+    child.stdout!.on("data", (d: Buffer) => {
+      out += d;
+      if (out.length > maxBuffer) {
+        killGroup();
+        finish(() => reject(new Error("cli output too large")));
+      }
+    });
+    child.stderr!.resume(); // drained and dropped: a chatty CLI must not block on a full pipe
+    child.on("error", (e) => finish(() => reject(e)));
+    child.on("close", (code) => finish(() => (code === 0 ? resolve({ stdout: out }) : reject(Object.assign(new Error(`cli exited with code ${code}`), { code })))));
   });
 
 /** Tools the CLI may use: Read, and only on the temp dir this adapter writes the image into. Everything else is denied. */
@@ -320,7 +346,7 @@ export function cliCall(model: string, exec: ExecFn = defaultExec, env: Env = pr
         let pid: number | undefined;
         let timer: ReturnType<typeof setTimeout> | undefined;
         const opts = { timeout: timeoutMs, env: cliEnv(env), cwd: dir, maxBuffer: 10 * 1024 * 1024, onSpawn: (p: number | undefined) => { pid = p; } };
-        // Backstop for execFile's own timeout: when the process never settles, kill its group and give up.
+        // Backstop for the exec timeout: when the process never settles, kill its group and give up.
         const backstop = new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
             if (pid) try { process.kill(-pid, "SIGKILL"); } catch { /* already gone */ }
@@ -331,7 +357,7 @@ export function cliCall(model: string, exec: ExecFn = defaultExec, env: Env = pr
           return cliResultText((await Promise.race([exec(bin, args, opts), backstop])).stdout);
         } catch (e) {
           const timedOut = (e as { killed?: boolean })?.killed === true;
-          // execFile's own timeout kills only the leader; take the whole group down.
+          // the exec kills on timeout; make sure nothing in the group outlives the call.
           if (pid) try { process.kill(-pid, "SIGKILL"); } catch { /* already gone */ }
           // non-zero exit or bad envelope: one retry; a timeout, a missing binary and an auth failure are not retried
           if (attempt === 0 && !timedOut && !isPermanentCliFailure(e)) continue;

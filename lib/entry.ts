@@ -37,9 +37,11 @@ export const setKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 export const cardKey = (s: string) => s.toLowerCase().replace(/^#/, "").replace(/\s+/g, "").replace(/^0+(?=\d)/, "");
 export const BRANDS = ["Upper Deck", "Topps", "Panini", "Donruss", "Bowman", "Leaf", "Score", "Fleer"];
 
-/** Year and brand from a set label ("2026 Topps Chrome"); null where it can't tell. Mirrors migration 0006. */
+/** Year and brand from a set label ("2026 Topps Chrome"); null where it can't tell. Mirrors migration 0006
+ * exactly, including its strictness: the year must be the very first characters (the database does not trim,
+ * so neither do we; lib/entryParity.test.ts pins the agreement). */
 export function parseSetLabel(label: string): { year: number | null; brand: string | null } {
-  const y = /^((?:19|20)\d{2})(?!\d)/.exec(label.trim());
+  const y = /^((?:19|20)[0-9]{2})(?![0-9])/.exec(label);
   const brand = BRANDS.find((b) => new RegExp(`(^|[^a-z])${b}([^a-z]|$)`, "i").test(label));
   return { year: y ? Number(y[1]) : null, brand: brand ?? null };
 }

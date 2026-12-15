@@ -9,6 +9,8 @@ export type Card = CardDraft & {
   updated_at: string;
   import_batch_id: string | null;
   lot_id?: string | null;
+  /** true until the identity is confirmed: created by mass entry/scan with no checklist match. See supabase/tests/README.md. */
+  unverified?: boolean;
 };
 
 export type Sale = {

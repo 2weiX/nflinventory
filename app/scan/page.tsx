@@ -13,6 +13,7 @@ import type { SheetScanResult } from "@/lib/scanHandler";
 import { nameKey, namesByIndex, pairFrontsWithBacks, pickPartner, rowByIndex, slimSheetForPair } from "@/lib/sheetPairing";
 import { mergeBackAuthority } from "@/lib/pairMerge";
 import { planFinalCut, type CutSpec } from "@/lib/finalCut";
+import { InFlight } from "@/lib/inFlight";
 import { canConfirm, lookupKeys, resolveForm, setVariants, unverifiedCard, type ReviewForm } from "@/lib/scanReview";
 
 const MAX_EDGE = 1600;
@@ -333,7 +334,7 @@ export default function ScanPage() {
 
   // ids whose save is in flight: rendered from state so the row's buttons disable while it runs
   const [saving, setSaving] = useState<ReadonlySet<number>>(new Set());
-  const savingIds = useRef<Set<number>>(new Set()); // the synchronous guard behind the state (a double click lands before a re-render)
+  const savingIds = useRef(new InFlight<number>()); // the synchronous guard behind the state (a double click lands before a re-render)
   const [confirmingAll, setConfirmingAll] = useState(false);
 
   const patch = useCallback((id: number, p: Partial<Item>) => setItems((cur) => cur.map((i) => (i.id === id ? { ...i, ...p } : i))), []);
@@ -674,9 +675,8 @@ export default function ScanPage() {
   }
 
   async function confirm(item: Item, res: Resolution | null): Promise<string | null> {
-    if (savingIds.current.has(item.id)) return null; // already saving: a second click must not insert the card twice
-    savingIds.current.add(item.id);
-    setSaving(new Set(savingIds.current));
+    if (!savingIds.current.start(item.id)) return null; // already saving: a second click must not insert the card twice
+    setSaving(savingIds.current.snapshot());
     let cardId: string | null = null;
     try {
       cardId = await save(item, res);
@@ -691,8 +691,8 @@ export default function ScanPage() {
       setMsg(e instanceof Error ? e.message : "Could not save.");
       return null;
     } finally {
-      savingIds.current.delete(item.id);
-      setSaving(new Set(savingIds.current));
+      savingIds.current.finish(item.id);
+      setSaving(savingIds.current.snapshot());
     }
     return cardId;
   }

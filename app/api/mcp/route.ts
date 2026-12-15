@@ -4,6 +4,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { handleMessage } from "@/lib/mcpServer";
+import { MAX_BATCH, mcpRateLimited, readCappedText, MAX_BODY_BYTES, RATE_LIMIT } from "@/lib/mcpGuard";
 
 export const dynamic = "force-dynamic";
 
@@ -35,16 +36,27 @@ export async function POST(req: Request) {
   const { data, error } = await db.auth.getUser(token);
   if (error || !data.user) return unauthorized(req, "The access token is invalid or expired");
 
+  // After sign-in, so an unauthenticated caller never has its body read.
+  if (mcpRateLimited(data.user.id, Date.now())) {
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32000, message: `Too many requests: the limit is ${RATE_LIMIT} per minute` } }), {
+      status: 429,
+      headers: { "content-type": "application/json", "retry-after": "60" },
+    });
+  }
+  const text = await readCappedText(req);
+  if (text === null) return json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: `Request body is over ${MAX_BODY_BYTES / 1024} KB` } }, 413);
   let body: unknown;
   try {
-    body = await req.json();
+    body = JSON.parse(text);
   } catch {
     return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
   }
 
   if (Array.isArray(body)) {
     if (!body.length) return json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Empty batch" } }, 400);
-    const replies = (await Promise.all(body.slice(0, 20).map((m) => handleMessage(m, db)))).filter((r) => r !== null);
+    // Never truncate: a client waiting for 21 replies would hang on 20.
+    if (body.length > MAX_BATCH) return json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: `Batch too large: at most ${MAX_BATCH} messages` } }, 400);
+    const replies = (await Promise.all(body.map((m) => handleMessage(m, db)))).filter((r) => r !== null);
     return replies.length ? json(replies) : new Response(null, { status: 202 });
   }
   const reply = await handleMessage(body, db);
