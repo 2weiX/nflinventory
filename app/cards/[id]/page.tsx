@@ -10,6 +10,7 @@ import type { CardDraft } from "@/lib/importer";
 import ValueHistory from "@/components/ValueHistory";
 import { lotMemberBlock } from "@/lib/lotGuard";
 import { duplicateCardRow, saleRollbackMessage } from "@/lib/cardCopy";
+import { STALE_MESSAGE, interpretUpdate, saveNext } from "@/lib/cardSave";
 
 const EMPTY: CardDraft = {
   year: 2026, brand: "Topps", set_name: "", subset: null, card_number: "", player_names: "", team: null,
@@ -40,6 +41,7 @@ export default function CardPage() {
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [loadedStatus, setLoadedStatus] = useState<Status | null>(null); // the status as stored, to spot a status change on save
+  const [loadedAt, setLoadedAt] = useState<string | null>(null); // updated_at as loaded: the stale-row guard on save
 
   useEffect(() => {
     if (isNew) return;
@@ -48,6 +50,7 @@ export default function CardPage() {
       const c = data as Card;
       setCard(c);
       setLoadedStatus(c.status);
+      setLoadedAt(c.updated_at);
       setMoney({ cost: centsToInput(c.cost_cents), comp: centsToInput(c.comp_cents), estimate: centsToInput(c.estimate_cents), list: centsToInput(c.list_price_cents) });
     });
     supabase.from("sales").select("*").eq("card_id", id).order("sold_at").then(({ data }) => setSales((data as Sale[]) ?? []));
@@ -78,20 +81,39 @@ export default function CardPage() {
       estimate_cents: estimate.cents,
       list_price_cents: list.cents,
     };
-    const res = isNew
-      ? await supabase.from("cards").insert(row).select("id").single()
-      : await supabase.from("cards").update(row).eq("id", id).select("id").single();
+    const next = saveNext(isNew, andNew);
+    let savedId: string | null = null;
+    if (isNew) {
+      const res = await supabase.from("cards").insert(row).select("id").single();
+      if (res.error) { setSaving(false); return setMsg(res.error.message); }
+      savedId = res.data.id;
+    } else {
+      // only apply if nobody else changed the card since it was loaded; no loaded version, no save
+      if (!loadedAt) { setSaving(false); return setMsg(STALE_MESSAGE); }
+      const res = await supabase.from("cards").update(row).eq("id", id).eq("updated_at", loadedAt).select("*");
+      const out = interpretUpdate(res.error, (res.data as Card[] | null) ?? null);
+      if (out.kind !== "saved") { setSaving(false); return setMsg(out.message); }
+      if (next === "stay") {
+        // refresh the state in place from the stored row; the card stays mounted
+        const c = out.row;
+        setCard(c);
+        setLoadedStatus(c.status);
+        setLoadedAt(c.updated_at);
+        setMoney({ cost: centsToInput(c.cost_cents), comp: centsToInput(c.comp_cents), estimate: centsToInput(c.estimate_cents), list: centsToInput(c.list_price_cents) });
+      }
+    }
     setSaving(false);
-    if (res.error) return setMsg(res.error.message);
-    if (andNew) {
+    if (next === "next-card") {
       // keep set + player context for fast entry of the next card
       setCard({ ...EMPTY, year: card.year, brand: card.brand, set_name: card.set_name, team: card.team });
       setMoney({ cost: "", comp: "", estimate: "", list: "" });
       setMsg("Saved. Next card:");
       if (!isNew) router.push("/cards/new");
-      return;
+    } else if (next === "open-saved") {
+      router.push(`/cards/${savedId}`);
+    } else {
+      setMsg("Saved.");
     }
-    router.push(isNew ? `/cards/${res.data.id}` : "/");
   }
 
   async function remove() {
@@ -181,7 +203,7 @@ export default function CardPage() {
           </div>
         </Section>
 
-        {msg && <p className="text-sm text-red-600">{msg}</p>}
+        {msg && <p className={msg.startsWith("Saved") ? "text-sm text-green-700" : "text-sm text-red-600"}>{msg}</p>}
         <div className="flex flex-wrap gap-2">
           <button className="btn-primary" disabled={saving} onClick={() => save()}>Save</button>
           <button className="btn" disabled={saving} onClick={() => save(true)}>Save & add another</button>
