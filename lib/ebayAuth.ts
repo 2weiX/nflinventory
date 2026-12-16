@@ -128,8 +128,8 @@ export function refreshExpiry(expiresAt: string | null | undefined, now = Date.n
 export const exchangeCode = (c: EbayConfig, code: string, f: FetchLike = fetch) =>
   tokenRequest(c, { grant_type: "authorization_code", code, redirect_uri: c.runame }, f);
 
-export const refreshAccessToken = (c: EbayConfig, refreshToken: string, f: FetchLike = fetch) =>
-  tokenRequest(c, { grant_type: "refresh_token", refresh_token: refreshToken, scope: SCOPES.join(" ") }, f);
+export const refreshAccessToken = (c: EbayConfig, refreshToken: string, f: FetchLike = fetch, scopes: string[] = SCOPES) =>
+  tokenRequest(c, { grant_type: "refresh_token", refresh_token: refreshToken, scope: scopes.join(" ") }, f);
 
 /** Best effort: who the eBay account is, so account-deletion notices can find the stored row. */
 export async function fetchIdentity(c: EbayConfig, accessToken: string, f: FetchLike = fetch) {

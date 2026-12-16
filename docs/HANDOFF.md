@@ -1,3 +1,11 @@
+## 2026-12-16 · Claude (S12 agent) · S12 Match cards to the eBay catalog (build)
+Status: In progress - built and gated, NOT live-verified against eBay (no user token available to this agent); not pushed, not merged
+Branch / PR: ovn/s12-catalog (not pushed)
+What changed: lib/ebayCatalog.ts (query builder from checklist fields + the parallel naming table, title scoring, Catalog product_summary search, Browse item_summary search as the workhorse, catalog product resolve for title + aspects); POST /api/ebay/catalog (read-only, returns ranked candidates, never writes); components/EbayCatalogMatch.tsx (candidates with title, aspects, matched fields, "Use this ePID" button - only the click saves ebay_epid + ebay_catalog_title); card page shows it when the card has no ePID; inventory view gets a "No eBay ID (unmatched)" filter and a per-row "Find ePID" (grouped duplicates get the same ePID on confirm). Token: the stored refresh token minted with scope api_scope via the existing userAccessToken (no new credential path); refreshAccessToken/userAccessToken got an optional scopes argument, connection() is exported.
+Evidence: npm test 433 tests, 429 pass, 0 fail, 4 skipped (new lib/ebayCatalog.test.ts: queries, scoring, ranking, Catalog 204, Browse grouping, full lookup with faked eBay incl. no-write and not_connected); npm run typecheck clean; next build succeeds (with .env.example public values). Environment note: this worktree's filesystem refuses symlinks, so `npm install` needed --no-bin-links and the build ran as `node node_modules/next/dist/bin/next build`.
+Open issues / next step: (1) live check: with the owner connected, press "Find eBay catalog match" on one real card. The Browse call assumes the user token minted with api_scope is accepted by buy/browse (documented, not yet observed); the 204 catalog behaviour is the probe's. (2) Browse listings are only candidates if eBay attaches an epid; listings without one are counted and reported in a note. (3) Parallel names come from data/parallel-names.json; unreviewed entries may rank low.
+Anything Dennis must do: try one card live after deploy.
+
 ## 2026-12-16 · Claude (S12 agent) · S12 Match cards to the eBay catalog
 Status: Blocked on access to a user token (the binding user-token probe is UNTESTED; UI deliberately not built, per the brief)
 Branch / PR: ovn/s12-catalog (not pushed)
