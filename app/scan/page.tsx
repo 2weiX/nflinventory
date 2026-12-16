@@ -10,7 +10,8 @@ import { supabase } from "@/lib/supabase";
 import { setKey, type CacheRow, type Resolution } from "@/lib/entry";
 import type { CardCandidate } from "@/lib/cardScan";
 import type { SheetScanResult } from "@/lib/scanHandler";
-import { nameKey, namesByIndex, pairFrontsWithBacks, pickPartner, rowByIndex, slimSheetForPair } from "@/lib/sheetPairing";
+import { rowByIndex, slimSheetForPair } from "@/lib/sheetPairing";
+import { pairPile, type PileCard } from "@/lib/pilePairing";
 import { mergeBackAuthority } from "@/lib/pairMerge";
 import { planFinalCut, type CutSpec } from "@/lib/finalCut";
 import { InFlight } from "@/lib/inFlight";
@@ -431,7 +432,6 @@ export default function ScanPage() {
     // by player-name overlap, and merge with orientation voting.
     const geometryCard = (c: SheetScanResult["cards"][number]): c is Extract<SheetScanResult["cards"][number], { box: unknown }> => "box" in (c as object);
     const fileOf = (res: { file: File }): File => res.file;  // the sheet's OWN file: duplicate names (12 x ebay.jpeg) can no longer cross wires
-    const nameOf = (f: ReviewForm) => nameKey(f.player_names);
     const built = new Map<number, Item[]>();
     for (const res of sheetResults) {
       const cards: Item[] = await Promise.all(res.r.cards.map(async (c) => {
@@ -564,56 +564,54 @@ export default function ScanPage() {
       if (note) setMsg(note);
       return;
     }
-    // Model replies (mode auto - phone photos): there are no measured boxes, so
-    // the pair_sheets path above cannot run. The pairing trusts ONLY the player
-    // names the reads found - the model's side field is noise. The merge fills
-    // only empty fields, so a wrong pair is a no-op, not a corruption.
+    // Model replies (mode auto - phone photos): there are no measured boxes, so the pair_sheets
+    // path above cannot run. The pile is paired the card-scan-splitter way (lib/pilePairing.ts):
+    // photos pair by card layout (same / mirror_lr / mirror_tb), the image with more text is the back
+    // (never file order; the side field only breaks a tie both photos agree on), and the relation is
+    // the one whose matched cards share the most identifying words. A front with no evidence stays its own
+    // row, flagged. The merge fills only empty fields and the front keeps the player.
     if (sheetResults.length >= 2) {
-      // names are keyed by the reader's card index (a blank slot for every card that did not read),
-      // so the pairing mappings and the merge below speak the same index space
-      const asReady = (c: Item) => ({ index: c.index, ready: c.state === "ready", item: c });
-      const groups = sheetResults.map((sr) => {
-        const rows = (built.get(sr.id) ?? []).map(asReady);
-        return { id: sr.id, names: namesByIndex(rows, (r) => nameOf(r.item.form)), readyCount: rows.filter((r) => r.ready).length };
+      const allRows = sheetResults.flatMap((sr) => (built.get(sr.id) ?? []).map((row) => ({ row, image: String(sr.id), slots: sr.r.cards.length })));
+      const ready = allRows.filter(({ row }) => row.state === "ready");
+      const pile: PileCard[] = ready.map(({ row, image, slots }) => {
+        const c = row.candidate;
+        const f = row.form;
+        const textWords = c?.text_words ?? [];
+        const fieldCount = Object.values(f).filter((v) => (typeof v === "string" ? v.trim() !== "" : v === true)).length;
+        return {
+          key: String(row.id), image, index: row.index, slots,
+          words: [...textWords, f.player_names, f.team],
+          textAmount: textWords.length || fieldCount,
+          player: f.player_names, team: f.team, jersey: f.jersey_number, side: c?.side ?? null,
+        };
       });
-      const taken = new Set<number>();
-      let pairNote = "";
-      for (let fi = 0; fi < groups.length; fi++) {
-        if (taken.has(fi)) continue;
-        const pick = pickPartner(groups, fi, taken);
-        if (!pick) {
-          const readyCount = (built.get(sheetResults[fi].id) ?? []).filter((c) => c.state === "ready").length;
-          pairNote = pairNote || sheetResults[fi].r.note
-            || `Read ${readyCount} card(s). The matching backs photo has not been dropped yet.`;
-          continue;
-        }
-        taken.add(pick.frontIdx);
-        taken.add(pick.backIdx);
-        const fres = sheetResults[pick.frontIdx], bres = sheetResults[pick.backIdx];
-        const fcards = built.get(fres.id) ?? [];
-        const bcards = built.get(bres.id) ?? [];
-        const fcardIds = new Set(fcards.map((c) => c.id));
-        const backIds = new Set(bcards.map((c) => c.id));
-        let mergedCount = 0;
-        const mergedRows = pairFrontsWithBacks(fcards.map(asReady), bcards.map(asReady), pick.mapping).map(({ front, back: backRow }) => {
-          const f = front.item;
-          const back = backRow?.item;
-          if (!back) return f;
-          mergedCount++;
-          resolutions.current[f.id] = null;
-          const m = mergeBackAuthority(f.form, back.form);
-          return { ...f, form: m.form, flags: [...(f.flags ?? []), ...m.mismatches], preview2: back.preview, reviewed: false, pick: undefined };
-        });
-        // the built rows already replaced their placeholders (flatMap above):
-        // remove every row of both groups and append the merged rows
-        setItems((cur) => {
-          const kept = cur.filter((i) => !backIds.has(i.id) && !fcardIds.has(i.id));
-          return [...kept, ...mergedRows];
-        });
-        pairNote = `Merged the backs into ${mergedCount} front(s) by player name.`
-          + (mergedCount < fcards.length ? ` (${fcards.length - mergedCount} row(s) had no readable back.)` : "");
+      const rowOf = new Map(ready.map(({ row }) => [String(row.id), row]));
+      const pairing = pairPile(pile);
+      const mergedRows: Item[] = [];
+      for (const p of pairing.pairs) {
+        const f = rowOf.get(p.front)!, back = rowOf.get(p.back)!;
+        resolutions.current[f.id] = null;
+        const m = mergeBackAuthority(f.form, back.form);
+        mergedRows.push({ ...f, form: m.form, flags: [...(f.flags ?? []), ...p.flags, ...m.mismatches], preview2: back.preview, reviewed: false, pick: undefined });
       }
-      if (pairNote) setMsg(pairNote);
+      for (const u of pairing.unpairedFronts) {
+        const f = rowOf.get(u.key)!;
+        mergedRows.push({ ...f, flags: [...(f.flags ?? []), ...u.flags] });
+      }
+      for (const u of pairing.unpairedBacks) {
+        const b = rowOf.get(u.key)!;
+        mergedRows.push({ ...b, name: `${b.name} (back only)`, flags: [...(b.flags ?? []), ...u.flags], finalBack: b.preview });
+      }
+      // the built rows already replaced their placeholders (flatMap above): the merged and
+      // standalone rows replace every ready row of the pile; unreadable rows stay as they are
+      const readyIds = new Set(ready.map(({ row }) => row.id));
+      setItems((cur) => [...cur.filter((i) => !readyIds.has(i.id)), ...mergedRows]);
+      const n = pairing.pairs.length;
+      const left = pairing.unpairedFronts.length + pairing.unpairedBacks.length;
+      const weak = pairing.pairs.filter((p) => p.flags.length).length;
+      setMsg(`Paired ${n} card(s) by the text on the backs`
+        + (weak ? ` - ${weak} flagged, compare front and back` : "")
+        + (left ? ` (${left} photo(s) had no matching partner and stay as their own rows).` : "."));
       return;
     }
     } catch (e) {
