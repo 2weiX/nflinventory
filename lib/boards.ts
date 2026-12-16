@@ -150,6 +150,24 @@ export function edge(s: SpotView, discount = 0): number | null {
 
 export const isCancelled = (status: string | null | undefined) => status === "cancelled" || status === "canceled" || status === "refunded";
 
+export type BuySettlement = { spentCents: number; owedCents: number; refundedCents: number };
+
+/**
+ * What bought spots mean for profit. On a live or completed board every buy is spend. On a cancelled board a buy never ran:
+ * until the refund is confirmed it is excluded from profit and shown as money owed back; once confirmed it enters the books
+ * as refunded (net cost zero).
+ */
+export function settleBuys(buys: { price_cents: number; refund_confirmed: boolean }[], boardStatus: string | null): BuySettlement {
+  const out: BuySettlement = { spentCents: 0, owedCents: 0, refundedCents: 0 };
+  const cancelled = isCancelled(boardStatus);
+  for (const b of buys) {
+    if (!cancelled) out.spentCents += b.price_cents;
+    else if (b.refund_confirmed) out.refundedCents += b.price_cents;
+    else out.owedCents += b.price_cents;
+  }
+  return out;
+}
+
 /** A good buy: priced, still open (not sold), board not cancelled, and the max bid beats the effective ask. */
 export function isBuyFlag(s: SpotView, discount = 0, boardStatus: string | null = null): boolean {
   if (isUnpriced(s) || (s.sold_cents !== null && s.sold_cents !== undefined) || isCancelled(boardStatus)) return false;

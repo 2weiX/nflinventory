@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  ageLabel, edge, effectiveAsk, FALLBACK_MARGIN_CENTS, hasDiscount, isBuyFlag, isUnpriced, isUpcomingOrLive, maxBid, moneyIn, parseBreakId,
+  ageLabel, edge, effectiveAsk, FALLBACK_MARGIN_CENTS, hasDiscount, isBuyFlag, isUnpriced, isUpcomingOrLive, maxBid, moneyIn, parseBreakId, settleBuys,
   sortByEdge, staleness, validateIngest, wholeBoardRatio, STALE_MS, STALE_VOLATILE_MS,
 } from "./boards.ts";
 
@@ -206,4 +206,22 @@ test("money is shown in the board's own currency, no conversion", () => {
   assert.match(moneyIn(3100, "EUR"), /31,00\s€/);
   assert.match(moneyIn(3100, "USD"), /31,00\s\$/);
   assert.equal(moneyIn(null, "EUR"), "—");
+});
+
+test("settleBuys: a live or completed board counts every buy as spend", () => {
+  const buys = [{ price_cents: 3000, refund_confirmed: false }, { price_cents: 1200, refund_confirmed: true }];
+  for (const st of [null, "scheduled", "live", "completed"]) assert.deepEqual(settleBuys(buys, st), { spentCents: 4200, owedCents: 0, refundedCents: 0 });
+});
+
+test("settleBuys: cancelled board, refund NOT confirmed: excluded from profit, shown as owed", () => {
+  for (const st of ["cancelled", "canceled", "refunded"]) assert.deepEqual(settleBuys([{ price_cents: 3000, refund_confirmed: false }], st), { spentCents: 0, owedCents: 3000, refundedCents: 0 });
+});
+
+test("settleBuys: cancelled board, refund confirmed: no spend, no money owed, counted as refunded", () => {
+  assert.deepEqual(settleBuys([{ price_cents: 3000, refund_confirmed: true }], "cancelled"), { spentCents: 0, owedCents: 0, refundedCents: 3000 });
+});
+
+test("settleBuys: mixed refund states on one cancelled board are split per spot", () => {
+  const r = settleBuys([{ price_cents: 3000, refund_confirmed: true }, { price_cents: 500, refund_confirmed: false }], "cancelled");
+  assert.deepEqual(r, { spentCents: 0, owedCents: 500, refundedCents: 3000 });
 });

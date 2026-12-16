@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { toCents } from "@/lib/format";
 import {
-  ageLabel, edge, effectiveAsk, hasDiscount, isBuyFlag, isCancelled, isRandomTeam, isUnpriced, maxBid, MECHANIC_LABEL, moneyIn, sortByEdge, staleness, wholeBoardRatio,
+  ageLabel, edge, effectiveAsk, hasDiscount, isBuyFlag, isCancelled, isRandomTeam, isUnpriced, maxBid, MECHANIC_LABEL, moneyIn, settleBuys, sortByEdge, staleness, wholeBoardRatio,
 } from "@/lib/boards";
 
 type Board = {
@@ -78,10 +78,8 @@ export default function BoardPage() {
   const ratio = wholeBoardRatio(spots, board.boxes, board.box_cost_cents);
   const flags = spots.filter((s) => isBuyFlag(s, board.discount, board.status)).length;
   const bought = spots.filter((s) => buys.has(s.idx));
-  // A bought spot on a cancelled board never ran: it is never spend or future profit, confirmed refund or not.
-  // Unconfirmed ones are shown separately as money still owed back.
-  const spent = cancelled ? 0 : bought.reduce((n, s) => n + buys.get(s.idx)!.price_cents, 0);
-  const owed = cancelled ? bought.filter((s) => !buys.get(s.idx)!.refund_confirmed).reduce((n, s) => n + buys.get(s.idx)!.price_cents, 0) : 0;
+  // A bought spot on a cancelled board never ran: excluded from profit until the refund is confirmed (see settleBuys).
+  const { spentCents: spent, owedCents: owed } = settleBuys(bought.map((s) => buys.get(s.idx)!), board.status);
 
   return (
     <div className="space-y-4">
@@ -98,7 +96,7 @@ export default function BoardPage() {
           {board.url ? ": check the board itself on Whatnot." : "."}
         </p>
       )}
-      {cancelled && <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900">This board was cancelled or refunded. Spots you bought there never ran: they do not count as spend or profit. Confirm the refund once the money is back.</p>}
+      {cancelled && <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900">This board was cancelled or refunded. Spots you bought there never ran: they stay out of profit until you confirm the refund. Confirm it once the money is back.</p>}
 
       <dl className="card grid grid-cols-2 gap-x-6 gap-y-2 p-3 text-sm sm:grid-cols-4">
         <div><dt className="label">Mechanic</dt><dd>{MECHANIC_LABEL[board.mechanic] ?? board.mechanic}{isRandomTeam(board.mechanic) && <span className="ml-1 rounded bg-violet-100 px-1 text-xs text-violet-800">random team</span>}</dd></div>
