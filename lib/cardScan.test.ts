@@ -407,3 +407,12 @@ test("cliCall: a CLI that ignores SIGTERM is SIGKILLed with its whole process gr
   assert.equal(alive(leader), false, "the CLI itself is dead");
   assert.equal(alive(grandchild), false, "and so is what it spawned");
 });
+
+test("parseCandidate: text_words are upper-cased, trimmed, capped at 12; junk becomes null", () => {
+  const words = ["lomu", " Utah ", 7, "", ...Array.from({ length: 14 }, (_, i) => `w${i}`)];
+  const c = parseCandidate(JSON.stringify({ ...GOOD, text_words: words }));
+  assert.equal(c.text_words?.length, 12);
+  assert.deepEqual(c.text_words?.slice(0, 2), ["LOMU", "UTAH"]);
+  assert.equal(parseCandidate(JSON.stringify({ ...GOOD, text_words: "LOMU" })).text_words, null);
+  assert.equal(parseCandidate(JSON.stringify(GOOD)).text_words, null);
+});

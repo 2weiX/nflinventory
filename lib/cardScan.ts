@@ -35,6 +35,7 @@ export type CardCandidate = {
   is_patch?: boolean | null;
   confidence?: number | null; // 0..1
   turns_ccw?: number | null;  // quarter-turns counterclockwise to stand the card upright (0 = already upright)
+  text_words?: string[] | null; // up to ~12 significant words read on the image, upper case: the pairing evidence
 };
 
 export type ScanInput = { imageB64: string; mediaType: string; hint?: string };
@@ -65,7 +66,9 @@ card_number (string, exactly as printed), parallel (string, colour or finish if 
 is_patch (boolean), serial_to (integer: the denominator of a printed serial, e.g. 225 for /225 or 25 for 05/25),
 serial_number (integer: the numerator, e.g. 5 for 05/25), confidence (number 0 to 1, how sure you are of the whole reading),
 turns_ccw (integer 0 to 3: how many quarter-turns COUNTERCLOCKWISE the photo must be rotated so the card stands upright;
-0 when it is already upright).
+0 when it is already upright), text_words (array of up to 12 significant words you can read on this image, UPPER CASE,
+for example player names, college, team, stat or bio words; skip brand and set boilerplate such as TOPPS, CHROME, PANINI,
+NFL; a back photo has many, a front photo few).
 Rules: use null for any field you cannot read or are not sure of. NEVER invent or guess digits: a card number, year or
 serial you cannot read clearly is null. Do not infer the set from the player alone.
 is_patch is true ONLY when a fabric or logo patch is clearly visible in a window; a photo, a plain paper panel or
@@ -95,6 +98,9 @@ export function parseCandidate(text: string): CardCandidate {
   const cn = typeof o.card_number === "number" ? String(o.card_number) : str(o.card_number);
   const conf = typeof o.confidence === "number" && o.confidence >= 0 && o.confidence <= 1 ? o.confidence : null;
   const turns = typeof o.turns_ccw === "number" && Number.isInteger(o.turns_ccw) && o.turns_ccw >= 0 && o.turns_ccw <= 3 ? o.turns_ccw : null;
+  const words = Array.isArray(o.text_words)
+    ? o.text_words.filter((w: unknown): w is string => typeof w === "string" && w.trim().length > 0).map((w: string) => w.trim().toUpperCase()).slice(0, 12)
+    : null;
   let serialTo: number | null = typeof o.serial_to === "number" && o.serial_to > 0 ? Math.trunc(o.serial_to) : null;
   const serialNumber = typeof o.serial_number === "number" && o.serial_number >= 0 ? Math.trunc(o.serial_number) : null;
   return {
@@ -126,6 +132,7 @@ export function parseCandidate(text: string): CardCandidate {
     is_patch: bool(o.is_patch),
     confidence: conf,
     turns_ccw: turns,
+    text_words: words,
   };
 }
 
