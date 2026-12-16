@@ -137,6 +137,22 @@ type Match = { relation: Relation; pairs: [PileCard, PileCard][]; hits: number; 
 
 export function pairPile(cards: PileCard[]): PilePairing {
   const photos = photosOf(cards);
+  // Single-card photos (the scanner-app pile: one card per image, every file named the same):
+  // the front/back split by text amount is unreliable here - a read card produces about as many
+  // fields whether it shows front or back, so a hard split scatters the real backs and half the
+  // pile can never pair. Pair by WORD EVIDENCE first (the front's words live on its own back),
+  // then assign the roles per pair: more text is the back; the reader's side field breaks a tie
+  // when both agree; past that the merge is front-keeps-the-player, so a wrong call is visible
+  // in review, not a corruption.
+  // the split path needs the text amounts to SEPARATE: with the reader's text_words absent every
+  // read card produces a similar field count and the split is a coin flip (a real back stranded
+  // outside the split can never pair). Only trust the split when the two halves separate cleanly;
+  // otherwise the single-card evidence pairing takes over.
+  const sorted = photos.map((p) => p.amount).sort((a, b) => b - a);
+  const half = Math.floor(sorted.length / 2);
+  const splitViable = sorted.length >= 4 && sorted[half - 1] > sorted[half];
+  if (photos.length >= 4 && photos.every((p) => p.slots <= 1) && !splitViable) return pairSingles(photos);
+  // multi-card photos keep the scan-split path below
   // the backs of the pile, for the identifying words: the top half of the photos by text amount
   // (every photo tied at the cut stays in, so the order of the drop never matters; a tied photo whose
   // cards all say "front" is left out: the side field may break a tie when it is the only evidence)
@@ -235,5 +251,50 @@ export function pairPile(cards: PileCard[]): PilePairing {
     unpairedFronts: left.filter((c) => !backImages.has(c.image)).map((c) => ({ key: c.key, flags: ["unpaired_front", ...flagFront(c, null)] })),
     unpairedBacks: left.filter((c) => backImages.has(c.image)).map((c) => ({ key: c.key, flags: ["unpaired_back"] })),
     backImages: [...backImages],
+  };
+}
+
+/** The scanner-app pile: one card per photo. Pair first by word evidence (the front's words -
+ * its player, its team, any text the reader saw - live on the card's own back), then decide
+ * which of the two is the back. No hard front/back split: with the reader's text_words absent
+ * a split by field count is a coin flip, and a wrong split strands half the pile unpaired. */
+export function pairSingles(photos: Photo[]): PilePairing {
+  const ws = new Map(photos.map((p) => [p.image, wordSet(p.cards.flatMap((c) => c.words))]));
+  const team = new Map(photos.map((p) => [p.image, normTeam(p.cards.map((c) => c.team).find((v) => v))]));
+  const jersey = new Map(photos.map((p) => [p.image, normJersey(p.cards.map((c) => c.jersey).find((v) => v))]));
+  const n = photos.length;
+  const evidence = (i: number, j: number) => {
+    if (i === j) return -1;
+    let hits = [...ws.get(photos[i].image)!].filter((w) => ws.get(photos[j].image)!.has(w)).length;
+    if (team.get(photos[i].image) && team.get(photos[i].image) === team.get(photos[j].image)) hits += 0.5;
+    if (jersey.get(photos[i].image) && jersey.get(photos[i].image) === jersey.get(photos[j].image)) hits += 0.5;
+    return hits;
+  };
+  const cost: number[][] = photos.map((_, i) => photos.map((_, j) => -evidence(i, j)));
+  const assign = hungarian(cost);
+  const pairs: PilePair[] = [];
+  const left: Photo[] = [];
+  const seen = new Set<number>();
+  for (let i = 0; i < n; i++) {
+    const j = assign[i];
+    if (j < 0 || seen.has(i) || seen.has(j) || evidence(i, j) < 1) continue;
+    seen.add(i);
+    seen.add(j);
+    const a = photos[i], b = photos[j];
+    // the role: more text is the back; the reader's side field breaks a tie when both agree
+    let back = backOfPair({ amount: a.amount, side: a.side }, { amount: b.amount, side: b.side });
+    if (back === null) back = a.amount >= b.amount ? "a" : "b";
+    const frontPhoto = back === "a" ? b : a;
+    const backPhoto = back === "a" ? a : b;
+    const fc = frontPhoto.cards[0], bc = backPhoto.cards[0];
+    const flags = evidence(i, j) < 2 ? ["pairing_by_position_only"] : [];
+    pairs.push({ front: fc.key, back: bc.key, flags, uniqueHits: Math.floor(evidence(i, j)), relation: "same" });
+  }
+  for (const p of photos) if (!seen.has(photos.indexOf(p))) left.push(p);
+  return {
+    pairs,
+    unpairedFronts: left.map((p) => ({ key: p.cards[0].key, flags: ["unpaired_front", "pairing_by_position_only"] })),
+    unpairedBacks: [],
+    backImages: [],
   };
 }

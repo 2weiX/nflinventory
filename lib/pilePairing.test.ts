@@ -169,3 +169,19 @@ describe("helpers", () => {
     assert.deepEqual(c, [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]);
   });
 });
+
+describe("the scanner-app pile: one card per photo, all files named the same, no text_words from the reader", () => {
+  it("pairs by word evidence and never gives a Mendoza front a Boutte back (the owner 00:49 failure)", () => {
+    const out = pairPile([...FRONTS, ...BACKS]);
+    const playerOf = (key: string) => [...FRONTS, ...BACKS].find((c) => c.key === key)?.player ?? "";
+    for (const p of out.pairs) {
+      const fp = playerOf(p.front), bp = playerOf(p.back);
+      if (fp.startsWith("Fernando")) {
+        assert.ok(!bp.startsWith("Kayshon"), `a Mendoza front was paired with a Boutte back (${p.front} <-> ${p.back})`);
+      }
+    }
+    assert.ok(out.pairs.length >= 4, `expected >= 4 pairs, got ${out.pairs.length}`);
+    const unpairedPlayers = [...out.unpairedFronts, ...out.unpairedBacks].map((u) => playerOf(u.key));
+    assert.equal(unpairedPlayers.filter((m) => m.startsWith("Fernando")).length, 2, "both Mendoza reads stay unpaired, not corrupted");
+  });
+});
