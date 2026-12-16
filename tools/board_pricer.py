@@ -454,7 +454,7 @@ def run(args, now=None):
     for bid, r in rows.items():
         if bid not in wanted and is_candidate(r, now, args.max_age_days):
             wanted[bid] = False
-    mcp_token = None if args.no_card_values else read_env_value("FOOTBALL_MCP_TOKEN")
+    mcp_token = None if args.no_card_values else (read_env_value("FOOTBALL_MCP_TOKEN") or read_env_value("CC_MCP_TOKEN"))  # the football price MCP is the cc-mcp; its token is CC_MCP_TOKEN
     if not args.no_card_values and not mcp_token:
         print("FOOTBALL_MCP_TOKEN is not set (env or ~/.hermes/.env): card values and max bids stay null", file=sys.stderr)
     values = CardValues(McpClient(read_env_value("FOOTBALL_MCP_URL") or DEFAULT_MCP_URL, mcp_token, args.mcp_pace) if mcp_token else None)
