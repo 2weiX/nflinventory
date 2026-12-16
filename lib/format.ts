@@ -68,13 +68,15 @@ export function ebayTitle(c: {
   is_patch: boolean;
   team: string | null;
 }) {
+  const core = [c.year, c.brand, c.set_name, c.subset, c.player_names].filter(Boolean);
   const bits = [
-    c.year, c.brand, c.set_name, c.subset, c.player_names, `#${c.card_number}`,
+    ...core, `#${c.card_number}`,
     c.parallel, c.serial_to ? `/${c.serial_to}` : null,
     c.is_rookie ? "RC" : null, c.is_auto ? "Auto" : null, c.is_patch ? "Patch" : null, c.team,
   ].filter(Boolean);
   let t = bits.join(" ");
-  while (t.length > 80 && bits.length > 1) {
+  // optional trailing parts go first; the player is never dropped (a too-long core is cut at 80 below)
+  while (t.length > 80 && bits.length > core.length) {
     bits.pop();
     t = bits.join(" ");
   }

@@ -74,3 +74,50 @@ test("cardKey: 007, #7 and 7 share one key (what checklist_cache.card_key stores
   assert.equal(cardKey("T-07"), "t-07");
   assert.equal(cardKey("0"), "0");
 });
+
+test("resolveRow: an empty or punctuation-only set is unverified no_set, never a match against an empty key", () => {
+  for (const set of ["", "   ", "!!!", "-/."]) {
+    assert.deepEqual(resolveRow({ set, cardNo: "35", hint: "" }, cache), { kind: "unverified", row: { set, cardNo: "35", hint: "" }, reason: "no_set" }, JSON.stringify(set));
+  }
+  assert.equal((resolveRow({ set: "2026 Topps Flagship", cardNo: "35", hint: "" }, []) as { reason: string }).reason, "no_set"); // empty cache
+});
+
+test("resolveRow: set matching ignores case, spacing and punctuation", () => {
+  const r = resolveRow({ set: "2026 TOPPS-flagship!", cardNo: "7", hint: "" }, cache);
+  assert.equal(r.kind === "matched" && r.match.id, "5");
+});
+
+test("resolveRow: an empty or punctuation-only card number finds no card", () => {
+  for (const cardNo of ["", "  ", "#"]) {
+    assert.equal((resolveRow({ set: "2026 Topps Flagship", cardNo, hint: "" }, cache) as { reason: string }).reason, "no_card", JSON.stringify(cardNo));
+  }
+});
+
+test("resolveRow: a punctuation-only hint (no words) falls back to the base card when there is one", () => {
+  const r = resolveRow({ set: "2026 Topps Flagship", cardNo: "35", hint: "---" }, cache);
+  assert.equal(r.kind === "matched" && r.match.id, "1"); // setKey('---') is '' and equals the base card's empty parallel key
+});
+
+test("resolveRow: a punctuation-only hint with no base card matches every candidate loosely (one = matched, several = review)", () => {
+  const noBase = [c("a", "9", "Gold"), c("b", "9", "Blue"), c("z", "8", "Gold")];
+  const many = resolveRow({ set: "2026 Topps Flagship", cardNo: "9", hint: "?!" }, noBase);
+  assert.equal(many.kind === "review" && many.candidates.length, 2);
+  const one = resolveRow({ set: "2026 Topps Flagship", cardNo: "8", hint: "?!" }, noBase);
+  assert.equal(one.kind === "matched" && one.match.id, "z");
+});
+
+test("resolveRow: hints match case-insensitively, word by word, across parallel AND subset, with NULL parallel/subset treated as empty", () => {
+  const rows = [c("p", "5", null, { subset: "Rookie Debut" }), c("q", "5", "Gold Refractor", { subset: null })];
+  const bySubset = resolveRow({ set: "2026 Topps Flagship", cardNo: "5", hint: "ROOKIE" }, rows);
+  assert.equal(bySubset.kind === "matched" && bySubset.match.id, "p");
+  const byBoth = resolveRow({ set: "2026 Topps Flagship", cardNo: "5", hint: "refractor GOLD" }, rows);
+  assert.equal(byBoth.kind === "matched" && byBoth.match.id, "q");
+  const none = resolveRow({ set: "2026 Topps Flagship", cardNo: "5", hint: "rookie gold" }, rows); // words split across two candidates: neither has both
+  assert.equal(none.kind === "unverified" && none.reason, "no_hint_match");
+});
+
+test("parsePaste: empty and whitespace-only input give no rows; a lone header gives no rows", () => {
+  assert.deepEqual(parsePaste(""), []);
+  assert.deepEqual(parsePaste("  \n\t\n"), []);
+  assert.deepEqual(parsePaste("Set\tCard #\tParallel"), []);
+});

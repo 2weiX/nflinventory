@@ -39,6 +39,32 @@ test("a token Supabase rejects: 401 invalid_token", async () => {
   assert.equal((await res.json()).error, "unauthorized");
 });
 
+test("Origin: the request's own origin passes", async () => {
+  withNet();
+  const res = await route.POST(post(URL_, ping(1), { ...authed, origin: "https://app.test" }));
+  assert.equal(res.status, 200);
+});
+
+test("Origin: a cross-origin request is 403 before auth, and Supabase is never called", async () => {
+  withNet();
+  const res = await route.POST(post(URL_, ping(1), { ...authed, origin: "https://evil.test" }));
+  assert.equal(res.status, 403);
+  assert.equal((await res.json()).error, "forbidden");
+  assert.equal(net!.calls.length, 0);
+});
+
+test("Origin: the same host on another scheme or port is cross-origin", async () => {
+  withNet();
+  for (const origin of ["http://app.test", "https://app.test:8443", "null"]) {
+    assert.equal((await route.POST(post(URL_, ping(1), { ...authed, origin }))).status, 403, origin);
+  }
+});
+
+test("Origin: no Origin header (curl, server-to-server) passes", async () => {
+  withNet();
+  assert.equal((await route.POST(post(URL_, ping(1), authed))).status, 200);
+});
+
 test("a non-bearer Authorization header is treated as no token", async () => {
   withNet();
   assert.equal((await route.POST(post(URL_, ping(1), { authorization: "Basic abc" }))).status, 401);

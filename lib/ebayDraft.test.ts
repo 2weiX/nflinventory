@@ -171,6 +171,24 @@ test("happy path: inventory item, unpublished offer, listings row; never publish
   assert.deepEqual(inserts[0].row, { card_id: card.id, channel: "ebay", external_id: "OFFER-7", status: "draft", title: ebayTitle(card), price_cents: 4500, format: "fixed_price" });
 });
 
+test("title limit: a card whose title is over 80 characters is sent truncated, not rejected; a short one is sent whole", async () => {
+  const long = { ...card, player_names: "Fernando Mendoza-Hernandez de la Santisima Trinidad Gonzalez Villanueva Montgomery", subset: null, parallel: null, team: null };
+  const run = async (c: Omit<typeof card, "team" | "parallel" | "subset"> & { team: string | null; parallel: string | null; subset: string | null }) => {
+    const { db, inserts } = fakeDb({ card: c, token: true, existing: null });
+    const calls: { url: string; method: string; body?: string }[] = [];
+    await createDraft(c.id, "u1", { db, env, fetch: mockEbay(calls) });
+    const put = calls.find((x) => x.method === "PUT" && x.url.includes("/inventory_item/"))!;
+    return { sent: JSON.parse(put.body!).product.title as string, row: inserts[0].row as { title: string } };
+  };
+  const over = await run(long);
+  assert.ok(`2026 Topps Chrome ${long.player_names}`.length > 80, "the fixture really is over-long");
+  assert.equal(over.sent.length, 80);
+  assert.ok(over.sent.startsWith("2026 Topps Chrome Fernando Mendoza-Hernandez"), "the player is kept, not dropped");
+  assert.equal(over.row.title, over.sent);
+  const short = await run(card);
+  assert.equal(short.sent, "2026 Topps Chrome Caleb Williams #101 Gold Refractor /50 RC Bears");
+});
+
 test("a card that already has a live draft does not create a second one", async () => {
   const { db, inserts } = fakeDb({ card, token: true, existing: { id: "L0", external_id: "OLD" } });
   const calls: { url: string; method: string }[] = [];

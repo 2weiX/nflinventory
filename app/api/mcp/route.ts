@@ -25,6 +25,9 @@ function unauthorized(req: Request, detail?: string) {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 export async function POST(req: Request) {
+  // A browser always sends Origin on a cross-site POST; curl and server-to-server clients send none.
+  const origin = req.headers.get("origin");
+  if (origin !== null && origin !== new URL(req.url).origin) return json({ error: "forbidden", error_description: "Cross-origin requests are not allowed" }, 403);
   if (!url || !key) return json({ error: "server is not configured" }, 500);
   const token = req.headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
   if (!token) return unauthorized(req);
