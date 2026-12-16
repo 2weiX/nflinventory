@@ -15,6 +15,7 @@ const NAV = [
   { href: "/scan", label: "Scan cards" },
   { href: "/import", label: "Import" },
   { href: "/lots", label: "Lots" },
+  { href: "/boards", label: "Boards" },
   { href: "/sales", label: "Sales & profit" },
   { href: "/ebay", label: "eBay" },
 ];

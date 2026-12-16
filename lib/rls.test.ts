@@ -21,7 +21,7 @@ const tables = [...all.matchAll(/create table (?:public\.)?(\w+)\s*\(([\s\S]*?)\
 
 test("the migrations create the tables this test knows about", () => {
   assert.deepEqual(tables.map((t) => t.name).sort(),
-    ["card_values", "cards", "checklist_cache", "ebay_alerts", "ebay_comps_cache", "ebay_oauth_states", "ebay_tokens", "import_batches", "listings", "lot_cards", "lots", "sales"]);
+    ["board_buys", "board_requests", "board_spots", "boards", "card_values", "cards", "checklist_cache", "ebay_alerts", "ebay_comps_cache", "ebay_oauth_states", "ebay_tokens", "import_batches", "listings", "lot_cards", "lots", "sales"]);
 });
 
 test("static: every table with a user_id enables row level security and has a policy", () => {
@@ -43,7 +43,12 @@ test("static: every card_id foreign key also pins the owner (composite (card_id,
 
 test("static: every user_id default is the claim expression after 0014, not auth.uid()", () => {
   const m13 = migrations.find((m) => m.f.startsWith("0014"))!.sql;
-  for (const { name } of tables) {
+  const bornAfter0014 = ["board_buys", "board_requests", "board_spots", "boards"]; // created with the claim default (0016)
+  for (const { name, body } of tables) {
+    if (bornAfter0014.includes(name)) {
+      assert.match(body, /user_id uuid not null default public\.request_user_id\(\)/i, `${name}: created without the claim default`);
+      continue;
+    }
     assert.match(m13, new RegExp(`alter table public\\.${name}\\s+alter column user_id set default public\\.request_user_id\\(\\)`, "i"), `${name}: default not switched`);
   }
   assert.match(m13, /current_setting\('request\.jwt\.claim\.sub', true\)/);
