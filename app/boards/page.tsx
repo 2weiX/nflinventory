@@ -29,7 +29,7 @@ export default function BoardsPage() {
     const [b, r, buys] = await Promise.all([
       supabase.from("boards")
         .select("id, break_id, url, seller, title, product, box_kind, boxes, mechanic, currency, starts_at, sold_out, box_cost_cents, status, volatile, discount, priced_at, last_ingested_at, board_spots(ask_cents, sold_cents, room_cents, card_cents, max_bid_cents)")
-        .order("starts_at", { ascending: false, nullsFirst: true }).limit(500),
+        .order("priced_at", { ascending: false }).limit(500),
       supabase.from("board_requests").select("id, break_id, url, status, reason, created_at").order("created_at", { ascending: false }).limit(20),
       supabase.from("board_buys").select("board_id"),
     ]);

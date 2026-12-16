@@ -11,7 +11,8 @@ Evidence: in a scratch copy of the tree (this worktree's node_modules is an empt
 Open issues / next step:
 - The sample script is in `tools/`, not `scripts/` as the story says: `scripts/` is a read-only device mount in the builder sandbox. `git mv tools/ingest_sample.mjs scripts/` if wanted (update the path in docs/INGEST.md).
 - Max-bid fallback margin when the harness sends no `max_bid_cents` is a guess: 2.00 off the room price (`FALLBACK_MARGIN_CENTS`).
-- "Profit" does not exist yet (S14): the board page shows spend per board, excluding bought spots of a cancelled board until "money is back" is clicked.
+- "Profit" does not exist yet (S14): the board page shows spend per board. A bought spot on a cancelled board is never spend (confirmed refund or not); unconfirmed ones show as "Refund outstanding".
+- Review fixes (same day): boards list now orders by `priced_at` desc (was `starts_at`); refund accounting fixed as above. Gates re-run with node_modules copied from the main checkout: `npm test` 453 pass / 4 skipped, typecheck clean, `next build` OK. Still NOT run: DB/RLS tests with 0016 applied and the live sample push (no psql, no RLS_TEST_DB_URL, no Supabase secret key or INGEST_TOKEN in this sandbox; a Supabase branch would be a paid action). `scripts/` is still a read-only sandbox mount, so the sample script stays in `tools/`.
 - Run the sample script against a preview/local app with a real INGEST_TOKEN, then paste a link on /boards first to watch waiting -> priced.
 Anything Dennis must do: (1) apply `0016_boards.sql` (additive); (2) set `INGEST_TOKEN` (value in the orchestrator's scratch note `~/.hermes/cache/scratch/claude-1000/S16_INGEST_TOKEN.note`), `OWNER_USER_ID` and `SUPABASE_SECRET_KEY` in Vercel production, and `INGEST_TOKEN` in ~/.hermes/.env; (3) the harness side (post after hourly pricing, poll /api/ingest/requests) is not in this repo.
 

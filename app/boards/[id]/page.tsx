@@ -78,7 +78,10 @@ export default function BoardPage() {
   const ratio = wholeBoardRatio(spots, board.boxes, board.box_cost_cents);
   const flags = spots.filter((s) => isBuyFlag(s, board.discount, board.status)).length;
   const bought = spots.filter((s) => buys.has(s.idx));
-  const spent = bought.filter((s) => !(cancelled && !buys.get(s.idx)!.refund_confirmed)).reduce((n, s) => n + buys.get(s.idx)!.price_cents, 0);
+  // A bought spot on a cancelled board never ran: it is never spend or future profit, confirmed refund or not.
+  // Unconfirmed ones are shown separately as money still owed back.
+  const spent = cancelled ? 0 : bought.reduce((n, s) => n + buys.get(s.idx)!.price_cents, 0);
+  const owed = cancelled ? bought.filter((s) => !buys.get(s.idx)!.refund_confirmed).reduce((n, s) => n + buys.get(s.idx)!.price_cents, 0) : 0;
 
   return (
     <div className="space-y-4">
@@ -95,7 +98,7 @@ export default function BoardPage() {
           {board.url ? ": check the board itself on Whatnot." : "."}
         </p>
       )}
-      {cancelled && <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900">This board was cancelled or refunded. Spots you bought count for profit only after you confirm the money came back.</p>}
+      {cancelled && <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900">This board was cancelled or refunded. Spots you bought there never ran: they do not count as spend or profit. Confirm the refund once the money is back.</p>}
 
       <dl className="card grid grid-cols-2 gap-x-6 gap-y-2 p-3 text-sm sm:grid-cols-4">
         <div><dt className="label">Mechanic</dt><dd>{MECHANIC_LABEL[board.mechanic] ?? board.mechanic}{isRandomTeam(board.mechanic) && <span className="ml-1 rounded bg-violet-100 px-1 text-xs text-violet-800">random team</span>}</dd></div>
@@ -109,6 +112,7 @@ export default function BoardPage() {
         {hasDiscount(board.discount) && <div><dt className="label">Standing discount</dt><dd>{Math.round(board.discount * 100)}% (effective ask shown)</dd></div>}
         {board.classification && <div><dt className="label">Spot classification</dt><dd>{board.classification === "hand-veto" ? "hand-checked" : "inferred from category (lower confidence)"}</dd></div>}
         {!!bought.length && <div><dt className="label">Spent on this board</dt><dd>{moneyIn(spent, cur)}</dd></div>}
+        {owed > 0 && <div><dt className="label">Refund outstanding</dt><dd>{moneyIn(owed, cur)}</dd></div>}
       </dl>
       {msg && <p className="text-sm text-red-600">{msg}</p>}
 
