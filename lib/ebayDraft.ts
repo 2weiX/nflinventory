@@ -89,7 +89,13 @@ export function buildAspects(c: CardDraft): Record<string, string[]> {
 /** Offer price in cents: list price wins, estimate is the fallback. */
 export const priceCents = (c: Pick<CardDraft, "list_price_cents" | "estimate_cents">) => c.list_price_cents ?? c.estimate_cents ?? null;
 
-export function buildInventoryItem(c: CardDraft) {
+/** The scanned card photos, served publicly by the harness's photo store (photos-static funnel path).
+ * Same pattern as the lot draft (draft_from_card): front.jpg + back.jpg per card. */
+export const PHOTO_BASE_URL = process.env.PHOTO_BASE_URL || "https://dennis.taila812b8.ts.net/photos";
+export const photoUrls = (cardId: string, userId: string) =>
+  [`${PHOTO_BASE_URL}/${userId}/${cardId}/front.jpg`, `${PHOTO_BASE_URL}/${userId}/${cardId}/back.jpg`];
+
+export function buildInventoryItem(c: CardDraft, imageUrls: string[] = []) {
   const cond = conditionFor(c);
   const title = ebayTitle(c);
   return {
@@ -100,6 +106,7 @@ export function buildInventoryItem(c: CardDraft) {
       title,
       description: `<p>${escapeHtml(title)}</p>`,
       aspects: buildAspects(c),
+      ...(imageUrls.length ? { imageUrls } : {}),
       ...(c.ebay_epid ? { epid: c.ebay_epid } : {}),
     },
   };
@@ -200,7 +207,10 @@ export async function ebayFetch(url: string, init: RequestInit, f: FetchLike, sl
       body = null;
     }
     if (opts.allow404 && res.status === 404) return { status: 404, body };
-    if (!res.ok) throw new DraftError("ebay_error", ebayErrorMessage(res.status, body), res.status);
+    if (!res.ok) {
+        console.error(`ebay ${res.status} on ${new URL(url).pathname}`);  // no headers, no body: which endpoint refused, for the logs
+        throw new DraftError("ebay_error", ebayErrorMessage(res.status, body), res.status);
+      }
     return { status: res.status, body };
   }
 }
@@ -347,7 +357,17 @@ async function createDraftOnce(cardId: string, userId: string, deps: Deps): Prom
   }
   let offerId = offers[0]?.offerId;
 
-  await ebayFetch(`${base}/inventory_item/${sku}`, { method: "PUT", headers, body: JSON.stringify(buildInventoryItem(c)) }, f, deps.sleep);
+  // the listing's photos: the scan store's front/back for this card (owner ruling 16 Dec: every
+  // listing carries the final photos). A card without photos drafts but cannot be published.
+  const photos = photoUrls(c.id, userId);
+  let hasPhotos = false;
+  try {
+    const head = await f(photos[0], { method: "HEAD" });
+    hasPhotos = head.ok;
+  } catch { /* a dead photo store drafts without images; publish will refuse */ }
+  if (!hasPhotos) warnings.push("No photo on file for this card - the draft is created, but eBay will refuse to publish it until images exist.");
+
+  await ebayFetch(`${base}/inventory_item/${sku}`, { method: "PUT", headers, body: JSON.stringify(buildInventoryItem(c, hasPhotos ? photos : [])) }, f, deps.sleep);
 
   if (!offerId) offerId = await createOfferOnce(base, headers, sku, offer, f, deps.sleep);
   if (!offerId) throw new DraftError("ebay_error", "eBay accepted the request but returned no offer id.");

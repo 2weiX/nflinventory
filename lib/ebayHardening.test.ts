@@ -219,8 +219,8 @@ test("createDraft warns when the grant lapses soon", async () => {
   const soon = new Date(Date.now() + 5 * 86_400_000).toISOString();
   const { db } = memDb(seed({ ebay_tokens: [{ user_id: "u1", refresh_token_enc: encrypt("r", SECRET), refresh_expires_at: soon }] }));
   const r = await createDraft(card.id, "u1", { db, env, fetch: fakeEbay().f, sleep: noSleep });
-  assert.equal(r.warnings.length, 1);
-  assert.match(r.warnings[0], /lapses on/);
+  assert.equal(r.warnings.length, 2); // the grant lapse + the photo-store HEAD failure (no photos in this fake)
+  assert.match(r.warnings.join(" "), /lapses on/);
 });
 
 // --- timeouts ------------------------------------------------------------------------------------------------------
