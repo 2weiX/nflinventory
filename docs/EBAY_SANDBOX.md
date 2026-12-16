@@ -35,9 +35,10 @@ Notes for whoever builds S11/S12:
   token (scope `api_scope`) mints fine and the taxonomy tree answers 200, but
   `commerce/catalog/v1_beta/product_summary/search` and `.../product/{epid}` both
   answer **HTTP 403, errorId 1100 "Access denied - Insufficient permissions to
-  fulfill the request"**. So catalog reads are NOT open to the plain app token; the
-  keyset needs the Catalog API enabled/approved by eBay. Whether the owner's
-  *user* token is accepted is still unproven: it needs a live consent token, which
+  fulfill the request"**. So the plain app token is refused. This is an observation only; it does
+  NOT show why (scope, grant type or keyset entitlement are all possible) and does
+  NOT answer the binding question. Whether the owner's *user* token is accepted
+  is UNTESTED: it needs a live consent token, which
   only the signed-in app holds (re-run `tools/ebay-catalog-probe.mjs` with
   `EBAY_USER_ACCESS_TOKEN` set).
 - The user-token flow needs a **redirect URL** registered in the eBay dev
