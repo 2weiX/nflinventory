@@ -8,6 +8,7 @@ import { centsToInput, ebayTitle, MONEY_HINT, money, moneyField } from "@/lib/fo
 import { STATUS_LABEL, type Card, type Channel, type Sale, type Status } from "@/lib/types";
 import type { CardDraft } from "@/lib/importer";
 import ValueHistory from "@/components/ValueHistory";
+import EbayCatalogMatch from "@/components/EbayCatalogMatch";
 import { lotMemberBlock } from "@/lib/lotGuard";
 import { duplicateCardRow, saleRollbackMessage } from "@/lib/cardCopy";
 import { STALE_MESSAGE, interpretUpdate, saveNext } from "@/lib/cardSave";
@@ -239,6 +240,9 @@ export default function CardPage() {
             <a className="tap block text-xs text-sky-700 hover:underline" href={`https://www.ebay.com/p/${card.ebay_epid}`} target="_blank" rel="noreferrer">
               {card.ebay_catalog_title ?? "Open catalog page"} ↗
             </a>
+          )}
+          {!isNew && !card.ebay_epid && (
+            <EbayCatalogMatch cardId={id} onConfirmed={(epid, title) => setCard((c) => (c ? { ...c, ebay_epid: epid, ebay_catalog_title: title } : c))} />
           )}
           {!isNew && ("lot_id" in card && (card as Card).lot_id ? (
             <p className="rounded bg-indigo-50 p-2 text-xs text-indigo-800">

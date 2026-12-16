@@ -10,6 +10,7 @@ import {
   selectedCards, summarize, toggleIds, type Outcome, type SaleMode,
 } from "@/lib/massActions";
 import { loadGuards, runDelete, runEdit, runMarkSold } from "@/lib/massRun";
+import EbayCatalogMatch from "@/components/EbayCatalogMatch";
 import { rowSelected, rowView, type RowView } from "@/lib/inventoryRow";
 
 type SortKey = "estimate" | "player" | "number" | "newest";
@@ -34,6 +35,8 @@ export default function InventoryPage() {
   const [status, setStatus] = useState<Status | "all" | "active">("active");
   const [setName, setSetName] = useState("all");
   const [onlyEbay, setOnlyEbay] = useState(false);
+  const [onlyUnmatched, setOnlyUnmatched] = useState(false);
+  const [matching, setMatching] = useState<string | null>(null);
   const [onlyGrade, setOnlyGrade] = useState(false);
   const [group, setGroup] = useState(true);
   const [sort, setSort] = useState<SortKey>("estimate");
@@ -68,6 +71,7 @@ export default function InventoryPage() {
       if (status !== "all" && status !== "active" && c.status !== status) return false;
       if (setName !== "all" && [c.year, c.brand, c.set_name].filter(Boolean).join(" ") !== setName) return false;
       if (onlyEbay && !c.ebay_epid) return false;
+      if (onlyUnmatched && c.ebay_epid) return false;
       if (onlyGrade && !(c.grading_candidate === "yes" || c.grading_candidate === "maybe")) return false;
       if (words.length) {
         const hay = [c.player_names, c.card_number, c.parallel, c.team, c.set_name, c.subset, c.serial_to ? `/${c.serial_to}` : ""]
@@ -76,7 +80,7 @@ export default function InventoryPage() {
       }
       return true;
     });
-  }, [cards, q, status, setName, onlyEbay, onlyGrade]);
+  }, [cards, q, status, setName, onlyEbay, onlyUnmatched, onlyGrade]);
 
   const rows = useMemo(() => {
     const groups = new Map<string, Card[]>();
@@ -246,6 +250,7 @@ export default function InventoryPage() {
         </div>
         <div className="col-span-2 flex flex-col text-sm sm:col-span-1 sm:gap-1">
           <label className="tick"><input type="checkbox" checked={onlyEbay} onChange={(e) => setOnlyEbay(e.target.checked)} /> Has eBay ID</label>
+          <label className="tick"><input type="checkbox" checked={onlyUnmatched} onChange={(e) => setOnlyUnmatched(e.target.checked)} /> No eBay ID (unmatched)</label>
           <label className="tick"><input type="checkbox" checked={onlyGrade} onChange={(e) => setOnlyGrade(e.target.checked)} /> Grading candidates</label>
         </div>
         <label className="tick col-span-2 text-sm sm:col-span-1"><input type="checkbox" checked={group} onChange={(e) => setGroup(e.target.checked)} /> Group duplicates</label>
@@ -369,7 +374,7 @@ export default function InventoryPage() {
           <>
             {/* phones: one card per row (below sm) */}
             <ul className="space-y-2 sm:hidden">
-              {views.map((v) => <InventoryCard key={v.id} v={v} checked={rowSelected(v, selected)} onToggle={() => toggle(v.ids)} />)}
+              {views.map((v) => <InventoryCard key={v.id} v={v} checked={rowSelected(v, selected)} onToggle={() => toggle(v.ids)} matching={matching === v.id} onMatch={setMatching} onMatched={reload} />)}
             </ul>
             {/* sm and up: the table, same data */}
             <div className="card hidden overflow-x-auto sm:block">
@@ -392,7 +397,7 @@ export default function InventoryPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {views.map((v) => <InventoryTableRow key={v.id} v={v} checked={rowSelected(v, selected)} onToggle={() => toggle(v.ids)} />)}
+                  {views.map((v) => <InventoryTableRow key={v.id} v={v} checked={rowSelected(v, selected)} onToggle={() => toggle(v.ids)} matching={matching === v.id} onMatch={setMatching} onMatched={reload} />)}
                 </tbody>
               </table>
             </div>
@@ -404,7 +409,12 @@ export default function InventoryPage() {
   );
 }
 
-type RowProps = { v: RowView; checked: boolean; onToggle: () => void };
+type RowProps = { v: RowView; checked: boolean; onToggle: () => void; matching: boolean; onMatch: (id: string | null) => void; onMatched: () => void };
+
+/** S12: one-click catalog match for a card without an ePID (opens the candidate list under the row). */
+function MatchButton({ v, matching, onMatch }: Pick<RowProps, "v" | "matching" | "onMatch">) {
+  return <button className="tap rounded-md px-2 text-xs text-sky-700 underline" onClick={() => onMatch(matching ? null : v.id)}>{matching ? "Close" : "Find ePID"}</button>;
+}
 
 const LOT_HINT = "In a lot (a mass action will skip it)";
 
@@ -422,7 +432,7 @@ function GradeBadge({ v }: { v: RowView }) {
 }
 
 /** Phone layout of one inventory row: the select box and the open-card tap stay >= 40 px. */
-function InventoryCard({ v, checked, onToggle }: RowProps) {
+function InventoryCard({ v, checked, onToggle, matching, onMatch, onMatched }: RowProps) {
   return (
     <li className="card flex gap-1 p-2">
       <label className="-m-0.5 flex size-11 shrink-0 items-start justify-center pt-2.5" title={v.inLot ? LOT_HINT : ""}>
@@ -438,16 +448,19 @@ function InventoryCard({ v, checked, onToggle }: RowProps) {
           <span><Badges v={v} /></span>
           <span className="tabular-nums"><b>{v.price}</b> <span className="text-xs text-zinc-500">est. {v.estimate}</span></span>
           {v.ebayCatalog && <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-700" title={v.ebayTitle}>catalog ✓</span>}
+          {!v.ebayCatalog && <MatchButton v={v} matching={matching} onMatch={onMatch} />}
           <Link href={v.href} className="tap ml-auto rounded-md px-2 text-sky-700 underline">Open</Link>
         </div>
+        {matching && <div className="pb-2"><EbayCatalogMatch cardId={v.id} alsoIds={v.ids} onConfirmed={() => { onMatch(null); onMatched(); }} /></div>}
       </div>
     </li>
   );
 }
 
 /** Table layout (sm and up) of the same row. */
-function InventoryTableRow({ v, checked, onToggle }: RowProps) {
+function InventoryTableRow({ v, checked, onToggle, matching, onMatch, onMatched }: RowProps) {
   return (
+    <>
     <tr className="border-b border-zinc-100 last:border-0 hover:bg-zinc-50">
       <td className="p-2">
         <label className="flex items-center justify-center pointer-coarse:size-10" title={v.inLot ? LOT_HINT : ""}>
@@ -467,8 +480,10 @@ function InventoryTableRow({ v, checked, onToggle }: RowProps) {
       <td className="p-2"><Badges v={v} /></td>
       <td className="p-2 text-right tabular-nums">{v.price}</td>
       <td className="p-2 text-right tabular-nums text-zinc-500">{v.estimate}</td>
-      <td className="p-2">{v.ebayCatalog ? <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-700" title={v.ebayTitle}>catalog ✓</span> : <span className="text-xs text-zinc-400">—</span>}</td>
+      <td className="p-2">{v.ebayCatalog ? <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-700" title={v.ebayTitle}>catalog ✓</span> : <MatchButton v={v} matching={matching} onMatch={onMatch} />}</td>
     </tr>
+    {matching && <tr className="border-b border-zinc-100 bg-zinc-50"><td colSpan={9} className="p-3"><div className="max-w-xl"><EbayCatalogMatch cardId={v.id} alsoIds={v.ids} onConfirmed={() => { onMatch(null); onMatched(); }} /></div></td></tr>}
+    </>
   );
 }
 

@@ -225,7 +225,7 @@ export function withDeadline(f: FetchLike, perCallMs = EBAY_CALL_TIMEOUT_MS, tot
 }
 
 /** A fresh user access token, with the failure told apart: a dead grant needs a reconnect, a blip needs a retry. */
-export async function userAccessToken(cfg: EbayConfig, refreshTokenEnc: string, secret: string, f: FetchLike): Promise<string> {
+export async function userAccessToken(cfg: EbayConfig, refreshTokenEnc: string, secret: string, f: FetchLike, scopes?: string[]): Promise<string> {
   let refresh: string;
   try {
     refresh = decrypt(refreshTokenEnc, secret);
@@ -233,7 +233,7 @@ export async function userAccessToken(cfg: EbayConfig, refreshTokenEnc: string, 
     throw new DraftError("not_connected", "The stored eBay connection cannot be read any more. Connect your eBay account again.");
   }
   try {
-    return (await refreshAccessToken(cfg, refresh, f)).accessToken;
+    return (await refreshAccessToken(cfg, refresh, f, scopes)).accessToken;
   } catch (e) {
     if (e instanceof DraftError) throw e;
     const kind = e instanceof EbayAuthError ? e.kind : "other";
@@ -265,7 +265,7 @@ export type DraftResult = { offerId: string; listingId: string | null; sku: stri
 type Deps = { db: SupabaseClient; env: EbayEnv; fetch?: FetchLike; sleep?: Sleep };
 
 /** Config, the user's stored grant, and a deadline-bound fetch. Throws the plain-words DraftError. */
-async function connection(userId: string, deps: Deps) {
+export async function connection(userId: string, deps: Deps) {
   const cfg = ebayConfig(deps.env);
   const secret = deps.env.EBAY_TOKEN_ENCRYPTION_KEY;
   if (!cfg || !secret) throw new DraftError("not_configured", "eBay is not configured on the server (missing EBAY_* settings).");
@@ -277,7 +277,7 @@ async function connection(userId: string, deps: Deps) {
   if (expiry === "soon") warnings.push(`Your eBay connection lapses on ${String(tok.refresh_expires_at).slice(0, 10)}. Reconnect on the eBay page before then.`);
   return {
     cfg, f, warnings, base: `${apiBase(cfg)}/sell/inventory/v1`,
-    access: () => userAccessToken(cfg, tok.refresh_token_enc as string, secret, f),
+    access: (scopes?: string[]) => userAccessToken(cfg, tok.refresh_token_enc as string, secret, f, scopes),
   };
 }
 

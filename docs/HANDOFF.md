@@ -1,3 +1,20 @@
+## 2026-12-16 · Claude (S12 agent) · S12 Match cards to the eBay catalog (build)
+Status: In progress - built and gated, NOT live-verified against eBay (no user token available to this agent); not pushed, not merged
+Branch / PR: ovn/s12-catalog (not pushed)
+What changed: lib/ebayCatalog.ts (query builder from checklist fields + the parallel naming table, title scoring, Catalog product_summary search, Browse item_summary search as the workhorse, catalog product resolve for title + aspects); POST /api/ebay/catalog (read-only, returns ranked candidates, never writes); components/EbayCatalogMatch.tsx (candidates with title, aspects, matched fields, "Use this ePID" button - only the click saves ebay_epid + ebay_catalog_title); card page shows it when the card has no ePID; inventory view gets a "No eBay ID (unmatched)" filter and a per-row "Find ePID" (grouped duplicates get the same ePID on confirm). Token: the stored refresh token minted with scope api_scope via the existing userAccessToken (no new credential path); refreshAccessToken/userAccessToken got an optional scopes argument, connection() is exported.
+Evidence: npm test 433 tests, 429 pass, 0 fail, 4 skipped (new lib/ebayCatalog.test.ts: queries, scoring, ranking, Catalog 204, Browse grouping, full lookup with faked eBay incl. no-write and not_connected); npm run typecheck clean; next build succeeds (with .env.example public values). Environment note: this worktree's filesystem refuses symlinks, so `npm install` needed --no-bin-links and the build ran as `node node_modules/next/dist/bin/next build`.
+Open issues / next step: (1) live check: with the owner connected, press "Find eBay catalog match" on one real card. The Browse call assumes the user token minted with api_scope is accepted by buy/browse (documented, not yet observed); the 204 catalog behaviour is the probe's. (2) Browse listings are only candidates if eBay attaches an epid; listings without one are counted and reported in a note. (3) Parallel names come from data/parallel-names.json; unreviewed entries may rank low.
+Anything Dennis must do: try one card live after deploy.
+
+## 2026-12-16 · Claude (S12 agent) · S12 Match cards to the eBay catalog
+Status: Blocked on access to a user token (the binding user-token probe is UNTESTED; UI deliberately not built, per the brief)
+Branch / PR: ovn/s12-catalog (not pushed)
+What changed: tools/ebay-catalog-probe.mjs (the probe); docs/EBAY_SANDBOX.md corrected (catalog is not a public-data/app-token endpoint).
+Evidence: the binding question (does production Catalog search accept the app's USER token?) is UNANSWERED. Only a client-credentials APP token was tested: production keyset, app token minted (200); taxonomy control call 200; Catalog `product_summary/search` and `product/{epid}` -> HTTP 403 `{"errorId":1100,"domain":"ACCESS","message":"Access denied","longMessage":"Insufficient permissions to fulfill the request."}`. The user-token variant could NOT be run from here: refresh tokens are encrypted in ebay_tokens behind the owner's RLS session and EBAY_TOKEN_ENCRYPTION_KEY, which this agent has not been given (and should not extract).
+Gates (VERIFIED 2026-12-16 in a copy under $TMPDIR, because node_modules/.bin in the worktree is read-only: `npm ci` there): `npm test` 426 tests, 422 pass, 0 fail, 4 skipped; `npm run typecheck` clean; `npm run build` succeeds (with the public values from .env.example). The tree is unchanged apart from docs and the probe script.
+Open issues / next step: run the untested user-token probe (or choose the fallback), then build the per-card lookup + "unmatched cards" inventory filter (owner rulings in the issue). Fallback if Catalog stays closed: Browse API / football MCP ebay_search keyword path from the brief.
+Anything Dennis must do: run `EBAY_USER_ACCESS_TOKEN=<token> node tools/ebay-catalog-probe.mjs` with a freshly minted user token (or tell me to proceed on the keyword fallback); if the user token also gets 403, only then look at Catalog API access for the keyset; the app-token 403 alone does not show that. Gates (test/typecheck/build): see the verification line below.
+
 ## 2026-12-16 · Claude (S16 builder) · S16 board prices from the harness: app half (0.5.15)
 Status: In progress (code, tests, docs done on the branch; not pushed, not merged; migration NOT applied)
 Branch / PR: ovn/s16-ingest, committed locally only
@@ -15,6 +32,8 @@ Open issues / next step:
 - Review fixes (same day): boards list now orders by `priced_at` desc (was `starts_at`); refund accounting fixed as above. Gates re-run with node_modules copied from the main checkout: `npm test` 453 pass / 4 skipped, typecheck clean, `next build` OK. Still NOT run: DB/RLS tests with 0016 applied and the live sample push (no psql, no RLS_TEST_DB_URL, no Supabase secret key or INGEST_TOKEN in this sandbox; a Supabase branch would be a paid action). `scripts/` is still a read-only sandbox mount, so the sample script stays in `tools/`.
 - Run the sample script against a preview/local app with a real INGEST_TOKEN, then paste a link on /boards first to watch waiting -> priced.
 Anything Dennis must do: (1) apply `0016_boards.sql` (additive); (2) set `INGEST_TOKEN` (value in the orchestrator's scratch note `~/.hermes/cache/scratch/claude-1000/S16_INGEST_TOKEN.note`), `OWNER_USER_ID` and `SUPABASE_SECRET_KEY` in Vercel production, and `INGEST_TOKEN` in ~/.hermes/.env; (3) the harness side (post after hourly pricing, poll /api/ingest/requests) is not in this repo.
+
+ovn/s12-catalog
 
 ## 2026-12-16 · Ultron (harness) · S19 pricing panel + naming table + design gate (0.5.14)
 Status: Done (merged, CI green, deployed)
