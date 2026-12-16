@@ -1,3 +1,21 @@
+## 2026-12-16 · Claude (S16 builder) · S16 board prices from the harness: app half (0.5.15)
+Status: In progress (code, tests, docs done on the branch; not pushed, not merged; migration NOT applied)
+Branch / PR: ovn/s16-ingest, committed locally only
+What changed:
+- Migration `0016_boards.sql` (additive): `boards`, `board_spots` (keyed by INDEX), `board_requests`, `board_buys` with RLS (owner reads boards/spots; NO write policy on them, only the secret key writes), plus `ingest_boards(p_user, p_boards)`: one transaction = upsert board by break id, replace spots, mark the request priced; executable by service_role only.
+- `POST /api/ingest/boards` (Bearer INGEST_TOKEN, constant-time compare; unset token = 503; 401 / 400 with every reason / 413 / 500 "nothing written"; the whole push is validated first, all-or-nothing). `GET /api/ingest/requests` (waiting links) and `POST /api/ingest/requests` (harness marks one failed with a reason).
+- `lib/boards.ts`: version-1 validation, effective ask (.20), edge, buy flag, board ratio, stale warning (2 h; 15 min for volatile boards), list scope (upcoming/live only, owner ruling), link parsing. UI: `/boards` (paste link -> waiting request, list with ratio/flags/last priced) and `/boards/[id]` (sorted by edge, unpriced label, random-team label, data-age warning, "I bought this spot", refunded/never-ran on cancelled boards). Nav entry "Boards".
+- Payload extras beyond the body's example (all optional, still version 1, in docs/INGEST.md): `status`, `volatile`, `classification`, `discount`, spot `product`, spot kind `division`.
+- `docs/INGEST.md`, `.env.example` (INGEST_TOKEN / OWNER_USER_ID documented with no value), `tools/ingest_sample.mjs`.
+Evidence: in a scratch copy of the tree (this worktree's node_modules is an empty read-only mount): `npm test` 457 tests, 453 pass, 0 fail, 4 skipped (DB tests need RLS_TEST_DB_URL); `npm run typecheck` clean. NOT run: `npm run build` (the scratch copy cannot resolve a symlinked node_modules under Next), the migration SQL against a Postgres (no psql here; read it before applying), the sample script against a live app.
+Open issues / next step:
+- The sample script is in `tools/`, not `scripts/` as the story says: `scripts/` is a read-only device mount in the builder sandbox. `git mv tools/ingest_sample.mjs scripts/` if wanted (update the path in docs/INGEST.md).
+- Max-bid fallback margin when the harness sends no `max_bid_cents` is a guess: 2.00 off the room price (`FALLBACK_MARGIN_CENTS`).
+- "Profit" does not exist yet (S14): the board page shows spend per board. A bought spot on a cancelled board is never spend (confirmed refund or not); unconfirmed ones show as "Refund outstanding".
+- Review fixes (same day): boards list now orders by `priced_at` desc (was `starts_at`); refund accounting fixed as above. Gates re-run with node_modules copied from the main checkout: `npm test` 453 pass / 4 skipped, typecheck clean, `next build` OK. Still NOT run: DB/RLS tests with 0016 applied and the live sample push (no psql, no RLS_TEST_DB_URL, no Supabase secret key or INGEST_TOKEN in this sandbox; a Supabase branch would be a paid action). `scripts/` is still a read-only sandbox mount, so the sample script stays in `tools/`.
+- Run the sample script against a preview/local app with a real INGEST_TOKEN, then paste a link on /boards first to watch waiting -> priced.
+Anything Dennis must do: (1) apply `0016_boards.sql` (additive); (2) set `INGEST_TOKEN` (value in the orchestrator's scratch note `~/.hermes/cache/scratch/claude-1000/S16_INGEST_TOKEN.note`), `OWNER_USER_ID` and `SUPABASE_SECRET_KEY` in Vercel production, and `INGEST_TOKEN` in ~/.hermes/.env; (3) the harness side (post after hourly pricing, poll /api/ingest/requests) is not in this repo.
+
 ## 2026-12-16 · Ultron (harness) · S19 pricing panel + naming table + design gate (0.5.14)
 Status: Done (merged, CI green, deployed)
 Branch: main (ovn/s19-pricing-panel merged; builder ran in a worktree)
