@@ -1,10 +1,10 @@
 ## 2026-12-16 · Claude (S12 agent) · S12 Match cards to the eBay catalog
 Status: Blocked (probe failed; UI deliberately not built, per the brief)
 Branch / PR: ovn/s12-catalog (not pushed)
-What changed: tools/ebay-catalog-probe.ts (the probe); docs/EBAY_SANDBOX.md corrected (catalog is not a public-data/app-token endpoint).
+What changed: tools/ebay-catalog-probe.mjs (the probe); docs/EBAY_SANDBOX.md corrected (catalog is not a public-data/app-token endpoint).
 Evidence: production keyset, client-credentials token minted (200); taxonomy control call 200; Catalog `product_summary/search` and `product/{epid}` -> HTTP 403 `{"errorId":1100,"domain":"ACCESS","message":"Access denied","longMessage":"Insufficient permissions to fulfill the request."}`. The user-token variant could NOT be run from here: refresh tokens are encrypted in ebay_tokens behind the owner's RLS session and EBAY_TOKEN_ENCRYPTION_KEY, which this agent has not been given (and should not extract).
 Open issues / next step: decide the token question, then build the per-card lookup + "unmatched cards" inventory filter (owner rulings in the issue). Fallback if Catalog stays closed: Browse API / football MCP ebay_search keyword path from the brief.
-Anything Dennis must do: run `EBAY_USER_ACCESS_TOKEN=<token> node tools/ebay-catalog-probe.ts` with a freshly minted user token (or tell me to proceed on the keyword fallback); if the 403 persists for the user token, request Catalog API access for the keyset in the eBay developer portal.
+Anything Dennis must do: run `EBAY_USER_ACCESS_TOKEN=<token> node tools/ebay-catalog-probe.mjs` with a freshly minted user token (or tell me to proceed on the keyword fallback); if the 403 persists for the user token, request Catalog API access for the keyset in the eBay developer portal.
 
 ## 2026-12-16 · Ultron (harness) · S19 pricing panel + naming table + design gate (0.5.14)
 Status: Done (merged, CI green, deployed)

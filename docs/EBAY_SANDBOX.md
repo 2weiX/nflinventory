@@ -38,7 +38,7 @@ Notes for whoever builds S11/S12:
   fulfill the request"**. So catalog reads are NOT open to the plain app token; the
   keyset needs the Catalog API enabled/approved by eBay. Whether the owner's
   *user* token is accepted is still unproven: it needs a live consent token, which
-  only the signed-in app holds (re-run `tools/ebay-catalog-probe.ts` with
+  only the signed-in app holds (re-run `tools/ebay-catalog-probe.mjs` with
   `EBAY_USER_ACCESS_TOKEN` set).
 - The user-token flow needs a **redirect URL** registered in the eBay dev
   portal; that is not recorded yet. The Mac-side Claude or the app agents
