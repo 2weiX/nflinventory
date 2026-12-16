@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { centsToInput, download, MONEY_HINT, money, toCents, toCsv, variantLabel } from "@/lib/format";
-import { STATUS_LABEL, STATUS_STYLE, type Card, type Channel, type Status } from "@/lib/types";
+import { centsToInput, download, MONEY_HINT, money, toCents, toCsv } from "@/lib/format";
+import { STATUS_LABEL, type Card, type Channel, type Status } from "@/lib/types";
 import {
   BULK_EDIT_STATUSES, cardSalePrice, editFormProblem, outcomeLines, planDelete, planEdit, planMarkSold, pruneSelection, selectAllIds,
   selectedCards, summarize, toggleIds, type Outcome, type SaleMode,
 } from "@/lib/massActions";
 import { loadGuards, runDelete, runEdit, runMarkSold } from "@/lib/massRun";
+import { rowSelected, rowView, type RowView } from "@/lib/inventoryRow";
 
 type SortKey = "estimate" | "player" | "number" | "newest";
 
@@ -214,8 +215,8 @@ export default function InventoryPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-60 flex-1">
+      <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-end">
+        <div className="col-span-2 sm:min-w-60 sm:flex-1">
           <label className="label">Search</label>
           <input className="input" placeholder="Player, card #, parallel, team, /99…" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
@@ -243,18 +244,18 @@ export default function InventoryPage() {
             <option value="newest">Newest</option>
           </select>
         </div>
-        <div className="flex flex-col gap-1 text-sm">
-          <label className="flex items-center gap-1.5"><input type="checkbox" checked={onlyEbay} onChange={(e) => setOnlyEbay(e.target.checked)} /> Has eBay ID</label>
-          <label className="flex items-center gap-1.5"><input type="checkbox" checked={onlyGrade} onChange={(e) => setOnlyGrade(e.target.checked)} /> Grading candidates</label>
+        <div className="col-span-2 flex flex-col text-sm sm:col-span-1 sm:gap-1">
+          <label className="tick"><input type="checkbox" checked={onlyEbay} onChange={(e) => setOnlyEbay(e.target.checked)} /> Has eBay ID</label>
+          <label className="tick"><input type="checkbox" checked={onlyGrade} onChange={(e) => setOnlyGrade(e.target.checked)} /> Grading candidates</label>
         </div>
-        <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={group} onChange={(e) => setGroup(e.target.checked)} /> Group duplicates</label>
+        <label className="tick col-span-2 text-sm sm:col-span-1"><input type="checkbox" checked={group} onChange={(e) => setGroup(e.target.checked)} /> Group duplicates</label>
       </div>
 
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <span className="text-zinc-500">
           <b className="text-zinc-900">{totals.count}</b> cards · worth <b className="text-zinc-900">{money(totals.est)}</b>
         </span>
-        <div className="ml-auto flex flex-wrap gap-2">
+        <div className="flex w-full flex-wrap gap-2 sm:ml-auto sm:w-auto">
           {selected.size > 0 && (
             <>
               <span className="self-center text-zinc-500">{selected.size} selected →</span>
@@ -285,12 +286,12 @@ export default function InventoryPage() {
             <p className="font-semibold">Delete {picked.length} card{picked.length === 1 ? "" : "s"}?</p>
             <p className="text-zinc-600">This cannot be undone. Cards in a live lot or with a live eBay draft are skipped and listed in the summary (checked again right before deleting).</p>
             {soldCount > 0 && (
-              <label className="flex items-start gap-1.5 text-red-700">
+              <label className="tick items-start text-red-700">
                 <input type="checkbox" className="mt-0.5" checked={includeSold} onChange={(e) => setIncludeSold(e.target.checked)} />
                 <span>Also delete the {soldCount} sold card{soldCount === 1 ? "" : "s"}. Warning: sold cards are financial records, and deleting one deletes its sale record and its profit.</span>
               </label>
             )}
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button className="btn-primary" disabled={massBusy} onClick={doDelete}>{massBusy ? "Deleting…" : `Yes, delete ${includeSold ? picked.length : picked.length - soldCount} card${(includeSold ? picked.length : picked.length - soldCount) === 1 ? "" : "s"}`}</button>
               <button className="btn" disabled={massBusy} onClick={() => setPanel(null)}>Cancel</button>
             </div>
@@ -313,9 +314,9 @@ export default function InventoryPage() {
             <div className="sm:col-span-2">
               <label className="label">Note / location</label>
               <input className="input" placeholder="e.g. Box 3, binder 2" value={editNote} onChange={(e) => setEditNote(e.target.value)} />
-              <div className="mt-1 flex gap-3 text-xs">
-                <label className="flex items-center gap-1"><input type="radio" checked={noteMode === "append"} onChange={() => setNoteMode("append")} /> add to existing notes</label>
-                <label className="flex items-center gap-1"><input type="radio" checked={noteMode === "replace"} onChange={() => setNoteMode("replace")} /> replace notes</label>
+              <div className="mt-1 flex flex-wrap gap-x-3 text-xs">
+                <label className="tick"><input type="radio" checked={noteMode === "append"} onChange={() => setNoteMode("append")} /> add to existing notes</label>
+                <label className="tick"><input type="radio" checked={noteMode === "replace"} onChange={() => setNoteMode("replace")} /> replace notes</label>
               </div>
             </div>
           </div>
@@ -331,13 +332,13 @@ export default function InventoryPage() {
           <p className="font-semibold">Mark {picked.length} card{picked.length === 1 ? "" : "s"} sold</p>
           <p className="text-xs text-zinc-500">The sale record drives profit. Cards that already have a sale just change status. Cards in a live lot or with a live eBay draft are skipped.</p>
           <div className="space-y-1">
-            <label className="flex items-center gap-1.5"><input type="radio" checked={saleKind === "card_price"} onChange={() => setSaleKind("card_price")} /> Record a sale at each card&apos;s own price (list price, else comp, else estimate; {picked.filter((c) => cardSalePrice(c) === null).length} without a price are skipped)</label>
-            <label className="flex items-center gap-1.5"><input type="radio" checked={saleKind === "fixed"} onChange={() => setSaleKind("fixed")} /> Record every sale at one price each:
+            <label className="tick items-start"><input type="radio" checked={saleKind === "card_price"} onChange={() => setSaleKind("card_price")} /> Record a sale at each card&apos;s own price (list price, else comp, else estimate; {picked.filter((c) => cardSalePrice(c) === null).length} without a price are skipped)</label>
+            <label className="tick flex-wrap"><input type="radio" checked={saleKind === "fixed"} onChange={() => setSaleKind("fixed")} /> Record every sale at one price each:
               <input className="input w-24" inputMode="decimal" placeholder="12.50" value={salePrice} onChange={(e) => setSalePrice(e.target.value)} disabled={saleKind !== "fixed"} />
             </label>
-            <label className="flex items-center gap-1.5"><input type="radio" checked={saleKind === "status_only"} onChange={() => setSaleKind("status_only")} /> Status only, no sale record (profit will not count these)</label>
+            <label className="tick items-start"><input type="radio" checked={saleKind === "status_only"} onChange={() => setSaleKind("status_only")} /> Status only, no sale record (profit will not count these)</label>
           </div>
-          <div className="grid max-w-md grid-cols-2 gap-2">
+          <div className="grid max-w-md gap-2 sm:grid-cols-2">
             <select className="input" value={saleChannel} onChange={(e) => setSaleChannel(e.target.value as Channel)}>
               <option value="ebay">eBay</option><option value="whatnot">Whatnot</option><option value="show">Card show</option><option value="other">Other</option>
             </select>
@@ -355,62 +356,119 @@ export default function InventoryPage() {
           <p className={`font-semibold ${massResult.ok ? "text-emerald-700" : "text-amber-700"}`}>{massResult.title}: {massResult.summary}</p>
           {massResult.lines.length > 0 && (
             <details open={!massResult.ok}>
-              <summary className="cursor-pointer text-xs text-zinc-500">Per card ({massResult.lines.length})</summary>
+              <summary className="tap cursor-pointer text-xs text-zinc-500">Per card ({massResult.lines.length})</summary>
               <ul className="mt-1 max-h-64 list-disc space-y-0.5 overflow-y-auto pl-5 text-xs text-zinc-700">{massResult.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
             </details>
           )}
         </div>
       )}
 
-      <div className="card overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="border-b border-zinc-200 bg-zinc-50 text-left text-xs text-zinc-500">
-            <tr>
-              <th className="w-8 p-2"><input type="checkbox" aria-label="Select all shown" checked={allIds.length > 0 && selected.size === allIds.length} onChange={() => toggle(allIds)} /></th>
-              <th className="p-2">Card</th>
-              <th className="p-2">Player</th>
-              <th className="p-2">Variant</th>
-              <th className="p-2 text-right">Qty</th>
-              <th className="p-2">Status</th>
-              <th className="p-2 text-right">Price</th>
-              <th className="p-2 text-right">Est. price</th>
-              <th className="p-2">eBay</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((g) => {
-              const c = g[0];
-              const ids = g.map((x) => x.id);
-              return (
-                <tr key={c.id} className="border-b border-zinc-100 last:border-0 hover:bg-zinc-50">
-                  <td className="p-2"><input type="checkbox" checked={ids.every((i) => selected.has(i))} onChange={() => toggle(ids)} title={c.lot_id ? "In a lot (a mass action will skip it)" : ""} /></td>
-                  <td className="whitespace-nowrap p-2">
-                    <Link href={`/cards/${c.id}`} className="font-medium hover:underline">#{c.card_number}</Link>
-                    <div className="text-xs text-zinc-500">{[c.year, c.set_name].filter(Boolean).join(" ")}</div>
-                  </td>
-                  <td className="p-2">
-                    <Link href={`/cards/${c.id}`} className="hover:underline">{c.player_names}</Link>
-                    <div className="text-xs text-zinc-500">{c.team}</div>
-                  </td>
-                  <td className="p-2">
-                    {variantLabel(c)}
-                    {(c.grading_candidate === "yes" || c.grading_candidate === "maybe") && (
-                      <span className="ml-1.5 rounded bg-violet-100 px-1.5 py-0.5 text-xs text-violet-800">grade {c.grading_candidate}</span>
-                    )}
-                  </td>
-                  <td className="p-2 text-right tabular-nums">{g.length > 1 ? `×${g.length}` : ""}</td>
-                  <td className="p-2"><span className={`rounded px-1.5 py-0.5 text-xs ${STATUS_STYLE[c.status]}`}>{STATUS_LABEL[c.status]}</span>{c.lot_id && <span className="ml-1 rounded bg-indigo-100 px-1.5 py-0.5 text-xs text-indigo-800">in lot</span>}</td>
-                  <td className="p-2 text-right tabular-nums">{money(c.comp_cents)}</td>
-                  <td className="p-2 text-right tabular-nums text-zinc-500">{money(c.estimate_cents)}</td>
-                  <td className="p-2">{c.ebay_epid ? <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-700" title={c.ebay_catalog_title ?? ""}>catalog ✓</span> : <span className="text-xs text-zinc-400">—</span>}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        {!rows.length && <p className="p-6 text-center text-sm text-zinc-500">No cards match these filters.</p>}
-      </div>
+      {(() => {
+        const views = rows.map(rowView);
+        return (
+          <>
+            {/* phones: one card per row (below sm) */}
+            <ul className="space-y-2 sm:hidden">
+              {views.map((v) => <InventoryCard key={v.id} v={v} checked={rowSelected(v, selected)} onToggle={() => toggle(v.ids)} />)}
+            </ul>
+            {/* sm and up: the table, same data */}
+            <div className="card hidden overflow-x-auto sm:block">
+              <table className="w-full text-sm">
+                <thead className="border-b border-zinc-200 bg-zinc-50 text-left text-xs text-zinc-500">
+                  <tr>
+                    <th className="w-8 p-2">
+                      <label className="flex items-center justify-center pointer-coarse:size-10">
+                        <input type="checkbox" className="pointer-coarse:size-5" aria-label="Select all shown" checked={allIds.length > 0 && selected.size === allIds.length} onChange={() => toggle(allIds)} />
+                      </label>
+                    </th>
+                    <th className="p-2">Card</th>
+                    <th className="p-2">Player</th>
+                    <th className="p-2">Variant</th>
+                    <th className="p-2 text-right">Qty</th>
+                    <th className="p-2">Status</th>
+                    <th className="p-2 text-right">Price</th>
+                    <th className="p-2 text-right">Est. price</th>
+                    <th className="p-2">eBay</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {views.map((v) => <InventoryTableRow key={v.id} v={v} checked={rowSelected(v, selected)} onToggle={() => toggle(v.ids)} />)}
+                </tbody>
+              </table>
+            </div>
+            {!views.length && <p className="card p-6 text-center text-sm text-zinc-500">No cards match these filters.</p>}
+          </>
+        );
+      })()}
     </div>
+  );
+}
+
+type RowProps = { v: RowView; checked: boolean; onToggle: () => void };
+
+const LOT_HINT = "In a lot (a mass action will skip it)";
+
+function Badges({ v }: { v: RowView }) {
+  return (
+    <>
+      <span className={`rounded px-1.5 py-0.5 text-xs ${v.statusStyle}`}>{v.statusLabel}</span>
+      {v.inLot && <span className="ml-1 rounded bg-indigo-100 px-1.5 py-0.5 text-xs text-indigo-800">in lot</span>}
+    </>
+  );
+}
+
+function GradeBadge({ v }: { v: RowView }) {
+  return v.gradeCandidate ? <span className="ml-1.5 rounded bg-violet-100 px-1.5 py-0.5 text-xs text-violet-800">grade {v.gradeCandidate}</span> : null;
+}
+
+/** Phone layout of one inventory row: the select box and the open-card tap stay >= 40 px. */
+function InventoryCard({ v, checked, onToggle }: RowProps) {
+  return (
+    <li className="card flex gap-1 p-2">
+      <label className="-m-0.5 flex size-11 shrink-0 items-start justify-center pt-2.5" title={v.inLot ? LOT_HINT : ""}>
+        <input type="checkbox" className="size-5" aria-label={`Select ${v.player} #${v.cardNumber}`} checked={checked} onChange={onToggle} />
+      </label>
+      <div className="min-w-0 flex-1">
+        <Link href={v.href} className="block min-h-10 py-1">
+          <span className="block break-words font-medium">{v.player}{v.qty && <span className="ml-1.5 tabular-nums text-zinc-500">×{v.qty}</span>}</span>
+          <span className="block break-words text-xs text-zinc-500">#{v.cardNumber} · {[v.setLine, v.team].filter(Boolean).join(" · ")}</span>
+          <span className="block break-words text-sm">{v.variant}<GradeBadge v={v} /></span>
+        </Link>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-1 text-sm">
+          <span><Badges v={v} /></span>
+          <span className="tabular-nums"><b>{v.price}</b> <span className="text-xs text-zinc-500">est. {v.estimate}</span></span>
+          {v.ebayCatalog && <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-700" title={v.ebayTitle}>catalog ✓</span>}
+          <Link href={v.href} className="tap ml-auto rounded-md px-2 text-sky-700 underline">Open</Link>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+/** Table layout (sm and up) of the same row. */
+function InventoryTableRow({ v, checked, onToggle }: RowProps) {
+  return (
+    <tr className="border-b border-zinc-100 last:border-0 hover:bg-zinc-50">
+      <td className="p-2">
+        <label className="flex items-center justify-center pointer-coarse:size-10" title={v.inLot ? LOT_HINT : ""}>
+          <input type="checkbox" className="pointer-coarse:size-5" aria-label={`Select ${v.player} #${v.cardNumber}`} checked={checked} onChange={onToggle} />
+        </label>
+      </td>
+      <td className="whitespace-nowrap p-2">
+        <Link href={v.href} className="block font-medium hover:underline pointer-coarse:py-2.5">#{v.cardNumber}</Link>
+        <div className="text-xs text-zinc-500">{v.setLine}</div>
+      </td>
+      <td className="p-2">
+        <Link href={v.href} className="block hover:underline pointer-coarse:py-2.5">{v.player}</Link>
+        <div className="text-xs text-zinc-500">{v.team}</div>
+      </td>
+      <td className="p-2">{v.variant}<GradeBadge v={v} /></td>
+      <td className="p-2 text-right tabular-nums">{v.qty ? `×${v.qty}` : ""}</td>
+      <td className="p-2"><Badges v={v} /></td>
+      <td className="p-2 text-right tabular-nums">{v.price}</td>
+      <td className="p-2 text-right tabular-nums text-zinc-500">{v.estimate}</td>
+      <td className="p-2">{v.ebayCatalog ? <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-700" title={v.ebayTitle}>catalog ✓</span> : <span className="text-xs text-zinc-400">—</span>}</td>
+    </tr>
   );
 }
 

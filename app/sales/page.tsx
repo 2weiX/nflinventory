@@ -105,7 +105,7 @@ export default function SalesPage() {
         </div>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         {[
           ["Cards sold", String(shown.length)],
           ["Revenue", money(sum.revenue)],
@@ -144,7 +144,7 @@ export default function SalesPage() {
               return (
                 <tr key={r.id} className="border-b border-zinc-100 last:border-0">
                   <td className="p-2 whitespace-nowrap">{r.sold_at}</td>
-                  <td className="p-2"><Link className="hover:underline" href={`/cards/${r.card_id}`}>{r.cards?.player_names} #{r.cards?.card_number}</Link></td>
+                  <td className="p-2"><Link className="block hover:underline pointer-coarse:py-2" href={`/cards/${r.card_id}`}>{r.cards?.player_names} #{r.cards?.card_number}</Link></td>
                   <td className="p-2">{r.channel}</td>
                   <td className="p-2 text-right tabular-nums">{money(r.price_cents)}</td>
                   <td className="p-2 text-right tabular-nums">{money(r.fees_cents + r.shipping_cents)}</td>

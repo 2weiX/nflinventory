@@ -92,11 +92,11 @@ export default function LoginPage() {
         <button className="btn-primary w-full justify-center" disabled={busy}>
           {mode === "signin" ? "Sign in" : "Create account"}
         </button>
-        <div className="flex justify-between text-xs">
-          <button type="button" className="text-zinc-500 hover:text-zinc-900" onClick={sendMagicLink} disabled={busy || !email}>
+        <div className="flex flex-wrap justify-between gap-x-3 text-xs">
+          <button type="button" className="tap text-zinc-500 hover:text-zinc-900" onClick={sendMagicLink} disabled={busy || !email}>
             Email me a sign-in link
           </button>
-          <button type="button" className="text-zinc-500 hover:text-zinc-900" onClick={sendResetLink} disabled={busy || !email}>
+          <button type="button" className="tap text-zinc-500 hover:text-zinc-900" onClick={sendResetLink} disabled={busy || !email}>
             Forgot password?
           </button>
         </div>
@@ -107,7 +107,7 @@ export default function LoginPage() {
           className="btn-primary w-full justify-center bg-white border border-zinc-300 text-zinc-800 hover:bg-zinc-50">
           Continue with Google
         </button>
-        <button type="button" className="w-full text-center text-xs text-zinc-500 hover:text-zinc-900"
+        <button type="button" className="tap w-full justify-center text-xs text-zinc-500 hover:text-zinc-900"
           onClick={() => setMode(mode === "signin" ? "signup" : "signin")}>
           {mode === "signin" ? "First time? Create your account" : "Have an account? Sign in"}
         </button>

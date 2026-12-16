@@ -55,7 +55,7 @@ export default function ValueHistory({ cardId, onRecorded }: { cardId: string; o
           ))}
         </ul>
       )}
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid gap-2 sm:grid-cols-2">
         <input className="input" placeholder="Value $" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
         <input className="input" placeholder="Source (default: manual)" value={source} onChange={(e) => setSource(e.target.value)} />
       </div>

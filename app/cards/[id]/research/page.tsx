@@ -54,8 +54,8 @@ export default function ResearchPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-3">
-        <Link href={`/cards/${id}`} className="text-sm text-zinc-500 hover:text-zinc-900">← Card</Link>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <Link href={`/cards/${id}`} className="tap text-sm text-zinc-500 hover:text-zinc-900">← Card</Link>
         <h1 className="text-lg font-semibold">Price research · {card.player_names} #{card.card_number}</h1>
       </div>
       <p className="text-sm text-zinc-500">
@@ -68,7 +68,7 @@ export default function ResearchPage() {
         <ValueHistory cardId={id} onRecorded={(c) => setCard({ ...card, estimate_cents: c })} />
 
         <div className="card space-y-3 p-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold">eBay comps · last 3 asking prices</h2>
             <button className="btn" disabled={loading} onClick={() => loadComps(true)}>{loading ? "Loading…" : "Refresh"}</button>
           </div>
@@ -86,12 +86,12 @@ export default function ResearchPage() {
               {comps.comps.map((c, i) => (
                 <li key={i} className="flex items-baseline justify-between gap-3 py-1.5">
                   {c.url ? (
-                    <a className="flex-1 truncate text-sky-700 hover:underline" href={c.url} target="_blank" rel="noreferrer">{c.title || "Listing"} ↗</a>
+                    <a className="tap flex-1 truncate text-sky-700 hover:underline" href={c.url} target="_blank" rel="noreferrer">{c.title || "Listing"} ↗</a>
                   ) : (
                     <span className="flex-1 truncate">{c.title || "Listing"}</span>
                   )}
                   <span className="flex items-center gap-2">
-                    <button className="text-xs text-sky-700 underline" onClick={() => applyAsk(c)}>→ est.</button>
+                    <button className="tap px-1 text-xs text-sky-700 underline" onClick={() => applyAsk(c)}>→ est.</button>
                     <b className="tabular-nums">{money(c.price_cents)}</b>
                   </span>
                 </li>
@@ -99,7 +99,7 @@ export default function ResearchPage() {
             </ul>
           )}
           {comps && (
-            <p className="text-xs text-zinc-400">
+            <p className="text-xs text-zinc-500">
               {comps.fetched_at ? `Fetched ${comps.fetched_at.slice(0, 16).replace("T", " ")} UTC` : "Never fetched"}
               {comps.query ? ` · “${comps.query}”` : ""}
               {comps.status === "unavailable" && comps.error ? ` · ${comps.error}` : ""}

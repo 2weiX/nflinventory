@@ -170,13 +170,13 @@ export default function ImportPage() {
       <div className="card grid gap-4 p-4 sm:grid-cols-2">
         <div>
           <div className="label">Upload a file (.xlsx or .csv)</div>
-          <input type="file" accept=".xlsx,.csv,text/csv" className="text-sm" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
+          <input type="file" accept=".xlsx,.csv,text/csv" className="w-full text-sm file:mr-3 file:min-h-10 file:rounded-md file:border file:border-zinc-300 file:bg-white file:px-3 file:text-sm file:font-medium pointer-fine:file:min-h-0 pointer-fine:file:py-1.5" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
           <p className="mt-1 text-xs text-zinc-500">Google Sheets: File → Download → Microsoft Excel (.xlsx) keeps every tab.</p>
         </div>
         <div>
           <div className="label">…or paste a Google Sheets link</div>
           <div className="flex gap-2">
-            <input className="input" placeholder="https://docs.google.com/spreadsheets/d/…" value={link} onChange={(e) => setLink(e.target.value)} />
+            <input className="input min-w-0" placeholder="https://docs.google.com/spreadsheets/d/…" value={link} onChange={(e) => setLink(e.target.value)} />
             <button className="btn" disabled={!link || busy} onClick={onLink}>Load</button>
           </div>
           <p className="mt-1 text-xs text-zinc-500">The sheet must be shared as “Anyone with the link can view”.</p>
@@ -188,7 +188,7 @@ export default function ImportPage() {
       {done?.warning && (
         <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-800">
           {done.warning}{" "}
-          <button className="underline" onClick={() => undo(done.batchId)}>Undo this import</button>
+          <button className="tap underline" onClick={() => undo(done.batchId)}>Undo this import</button>
         </p>
       )}
 
@@ -196,7 +196,7 @@ export default function ImportPage() {
         <div className="rounded-md bg-emerald-50 p-4 text-sm text-emerald-800">
           Imported <b>{done.cards}</b> cards{done.sales ? ` and ${done.sales} sales` : ""}.{" "}
           <Link href="/" className="font-medium underline">Open inventory</Link> ·{" "}
-          <button className="underline" onClick={() => undo(done.batchId)}>Undo this import</button>
+          <button className="tap underline" onClick={() => undo(done.batchId)}>Undo this import</button>
         </div>
       )}
 
@@ -233,7 +233,7 @@ export default function ImportPage() {
                   <div key={h} className={`rounded-md border p-2 ${mapping[h] === "ignore" ? "border-zinc-200 opacity-60" : "border-zinc-300"}`}>
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="truncate text-sm font-medium">{h}</span>
-                      <span className="truncate text-xs text-zinc-400">{sample.slice(0, 30)}</span>
+                      <span className="truncate text-xs text-zinc-500">{sample.slice(0, 30)}</span>
                     </div>
                     <select className="input mt-1" value={mapping[h] ?? "ignore"} onChange={(e) => setMapping({ ...mapping, [h]: e.target.value as FieldKey })}>
                       {FIELDS.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
@@ -251,7 +251,7 @@ export default function ImportPage() {
               <span className="text-sm text-zinc-500">
                 <b className="text-zinc-900">{good.length}</b> cards ready{skipped.length ? ` · ${skipped.length} rows skipped (no card number)` : ""}
               </span>
-              <button className="btn-primary ml-auto" disabled={!hasCardNumber || !good.length || busy} onClick={runImport}>
+              <button className="btn-primary max-sm:w-full max-sm:justify-center sm:ml-auto" disabled={!hasCardNumber || !good.length || busy} onClick={runImport}>
                 {busy ? "Importing…" : `Import ${good.length} cards`}
               </button>
             </div>
@@ -260,7 +260,22 @@ export default function ImportPage() {
                 This sheet was already imported on {alreadyImported.created_at.slice(0, 10)} ({alreadyImported.row_count} cards). Importing again will add duplicates.
               </p>
             )}
-            <div className="overflow-x-auto">
+            <ul className="space-y-2 sm:hidden">
+              {good.slice(0, 25).map((r, i) => (
+                <li key={i} className="rounded-md border border-zinc-100 p-2 text-sm">
+                  <div className="font-medium break-words">{r.card.player_names} <span className="font-normal text-zinc-500">#{r.card.card_number}</span></div>
+                  <div className="text-xs text-zinc-500 break-words">{[[r.card.year, r.card.set_name].filter(Boolean).join(" "), variantLabel(r.card)].filter(Boolean).join(" · ")}</div>
+                  <div className="mt-1 flex flex-wrap gap-x-3 text-xs">
+                    <span>{STATUS_LABEL[r.card.status]}</span>
+                    <span className="tabular-nums">Price {money(r.card.comp_cents)}</span>
+                    <span className="tabular-nums">Est. {money(r.card.estimate_cents)}</span>
+                    {r.card.ebay_epid && <span>eBay ✓</span>}
+                  </div>
+                  {r.warnings.length > 0 && <div className="mt-1 text-xs text-amber-700">{r.warnings.join(", ")}</div>}
+                </li>
+              ))}
+            </ul>
+            <div className="hidden overflow-x-auto sm:block">
               <table className="w-full text-sm">
                 <thead className="text-left text-xs text-zinc-500">
                   <tr><th className="p-1.5">Set</th><th className="p-1.5">#</th><th className="p-1.5">Player</th><th className="p-1.5">Variant</th><th className="p-1.5">Status</th><th className="p-1.5 text-right">Price</th><th className="p-1.5 text-right">Est. price</th><th className="p-1.5">eBay</th><th className="p-1.5">Note</th></tr>
@@ -281,8 +296,8 @@ export default function ImportPage() {
                   ))}
                 </tbody>
               </table>
-              {good.length > 25 && <p className="mt-2 text-xs text-zinc-500">…and {good.length - 25} more.</p>}
             </div>
+            {good.length > 25 && <p className="mt-2 text-xs text-zinc-500">…and {good.length - 25} more.</p>}
           </section>
         </>
       )}
@@ -292,10 +307,10 @@ export default function ImportPage() {
           <h2 className="mb-2 text-sm font-semibold">Past imports</h2>
           <ul className="divide-y divide-zinc-100 text-sm">
             {batches.map((b) => (
-              <li key={b.id} className="flex items-center gap-3 py-1.5">
-                <span className="flex-1">{b.file_name}{b.set_label ? ` · ${b.set_label}` : ""}</span>
+              <li key={b.id} className="flex flex-wrap items-center gap-x-3 py-1.5">
+                <span className="min-w-0 flex-1 break-words">{b.file_name}{b.set_label ? ` · ${b.set_label}` : ""}</span>
                 <span className="text-zinc-500">{b.row_count} cards · {b.created_at.slice(0, 10)}</span>
-                <button className="text-xs text-red-600 hover:underline" onClick={() => undo(b.id)}>Undo</button>
+                <button className="tap px-2 text-xs text-red-600 hover:underline" onClick={() => undo(b.id)}>Undo</button>
               </li>
             ))}
           </ul>

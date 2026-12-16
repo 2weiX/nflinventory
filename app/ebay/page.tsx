@@ -101,7 +101,7 @@ export default function EbayPage() {
             <button className="btn" disabled={f} onClick={connect}>
               Reconnect (new consent)
             </button>
-            <p className="text-xs text-zinc-400">
+            <p className="text-xs text-zinc-500">
               Reconnecting replaces the stored grant. Use it when eBay expires the token or when the
               scopes need to change.
             </p>
@@ -117,7 +117,7 @@ export default function EbayPage() {
         {message && <p className="text-sm text-red-700">{message}</p>}
         {state === "error" && !message && <p className="text-sm text-red-700">eBay is not configured on the server (missing EBAY_* settings).</p>}
       </div>
-      <p className="text-xs text-zinc-400">
+      <p className="text-xs text-zinc-500">
         The consent happens on ebay.com; this app only receives and stores the token, encrypted.
         Nothing here places orders or moves money.
       </p>
