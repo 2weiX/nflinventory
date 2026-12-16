@@ -1,3 +1,15 @@
+## 2026-12-16 · Ultron (harness) · S19 pricing panel + naming table + design gate (0.5.14)
+Status: Done (merged, CI green, deployed)
+Branch: main (ovn/s19-pricing-panel merged; builder ran in a worktree)
+What changed:
+- The card page has ONE pricing panel: sold row ("no sold price on file" until a sold source is wired), the cc platform estimates (strict + relaxed, display-only, regenerated on load), the three live eBay asks in EUR, and the PSA 10 row from the cc data. The redundant second button is gone.
+- Tap-to-write: a sold comp writes Price (comp_cents), an estimate writes Est. price (estimate_cents); every write commits with its card_values history row atomically via the new set_card_price RPC (security invoker, caller's RLS).
+- The public parallel naming table: data/parallel-names.json + lib/parallels.ts, seeded from the cc catalog's subset normalization + odds data; ground rules per the owner: the color identifies the rarity (gold = /50), "Gold Wave Refractor" is the correct name, "Gold Geometric Refractor" stays its own parallel.
+- Migration 0015_set_card_price.sql added.
+- Design gate: Impeccable (slop detector + critique/audit) installed and committed; the login divider contrast fix (2.6:1 -> AA).
+Evidence: npm test 415 pass / 0 fail on main, typecheck clean, build green, CI success on the merge commit, Vercel production deploy Ready and aliased.
+Open issues / next step: migration 0015 must be applied in the Supabase dashboard (SQL editor, paste supabase/migrations/0015_set_card_price.sql) before the panel's write button works; until then the panel reads fine and the write returns a database error.
+Anything Dennis must do: (1) apply 0015 in the dashboard; (2) the visual pass on iPhone + tablet (only he can sign in) - report anything broken at 375 px / tablet widths.
 ## 2026-12-15 · Ultron (harness) · merged the build wave into main (0.5.13)
 Status: Done (merged, gates green on main)
 Branch: main (the five builder branches merged locally; builders never pushed)
