@@ -68,15 +68,16 @@ test("tier ladder: exact, then set, then player + year; duplicates collapse", ()
   ]);
 });
 
-test("write rules: exact asks -> comp (estimate only if empty); weaker tiers -> estimate only", () => {
-  assert.deepEqual(planAsksWrite("exact", 17500, 3, true), { comp_cents: 17500, estimate_cents: 17500, source: "comps", note: "comp set to 175.00 EUR from 3 asking prices of the exact card" });
-  assert.equal(planAsksWrite("exact", 17500, 1, false).estimate_cents, undefined);
-  const set = planAsksWrite("set", 16000, 3, false);
-  assert.equal(set.comp_cents, undefined);
+test("write rules: asks of any tier write estimate_cents only, never comp_cents (asks are not sold prices)", () => {
+  const exact = planAsksWrite("exact", 17500, 3);
+  assert.deepEqual(exact, { estimate_cents: 17500, source: "comps-exact", note: "estimate set to 175.00 EUR from 3 asking prices of the exact card - asks, not a sold comp" });
+  assert.equal("comp_cents" in exact, false);
+  const set = planAsksWrite("set", 16000, 3);
+  assert.equal("comp_cents" in set, false);
   assert.equal(set.estimate_cents, 16000);
   assert.equal(set.source, "comps-set");
   assert.match(set.note, /^estimate set to 160\.00 EUR from the set tier.* - not a comp for the exact card$/);
-  assert.equal(planAsksWrite("player", 100, 2, false).source, "comps-player");
+  assert.equal(planAsksWrite("player", 100, 2).source, "comps-player");
 });
 
 test("write rules: a cc estimate writes estimate_cents only, with its method in the source", () => {

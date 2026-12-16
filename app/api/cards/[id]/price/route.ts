@@ -1,7 +1,7 @@
 // POST /api/cards/[id]/price: what a tap in the card page's pricing panel writes (S19).
 // Body { apply: "asks" | "estimate_strict" | "estimate_relaxed" } (no body = "asks").
-//   asks              exact-card asks -> comp_cents; a weaker tier -> estimate_cents only; no asks at all -> the cc
-//                     estimate fills estimate_cents (source "cc-estimate")
+//   asks              live eBay asks (any tier) -> estimate_cents only, never comp_cents (comp = sold); no asks at all ->
+//                     the cc estimate fills estimate_cents (source "cc-estimate")
 //   estimate_strict / estimate_relaxed   the cc estimate (tier-median / ladder-derivation) -> estimate_cents
 // The listing price is never touched. Every write lands in card_values with its source. All values in EUR.
 // OWNER RULING (14 Dec 2026): card prices are MARKET DATA for any user: the lookups run on the application
@@ -45,7 +45,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (r.asks) {
       ({ tier, query } = r.asks);
       n = r.asks.comps.length;
-      plan = planAsksWrite(r.asks.tier, r.asks.median_cents, n, card.estimate_cents === null || card.estimate_cents === undefined);
+      plan = planAsksWrite(r.asks.tier, r.asks.median_cents, n);
     } else {
       // eBay has nothing at all: the cc estimate is the fallback
       const cc = await loadCc(user.userId, card, rate);
@@ -66,11 +66,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const patch: Record<string, number> = {};
   if (plan.comp_cents !== undefined) patch.comp_cents = plan.comp_cents;
   if (plan.estimate_cents !== undefined) patch.estimate_cents = plan.estimate_cents;
-  const upd = await user.db.from("cards").update(patch).eq("id", id);
-  if (upd.error) return json({ error: upd.error.message }, 400);
-  // history rows are best-effort: the price write must not fail on them. One per field written, same source.
-  const hist = Object.values(patch).filter((v, i, a) => a.indexOf(v) === i).map((value_cents) => ({ card_id: id, value_cents, source: plan.source }));
-  await user.db.from("card_values").insert(hist);
+  // one transaction in the database (migration 0015): the price and its card_values history row(s) commit together
+  // or not at all, so nothing is rolled back from here and a concurrent edit of the card is never overwritten.
+  const wr = await user.db.rpc("set_card_price", {
+    p_card_id: id, p_comp_cents: plan.comp_cents ?? null, p_estimate_cents: plan.estimate_cents ?? null, p_source: plan.source,
+  });
+  if (wr.error) return json({ error: `The price was not changed: ${wr.error.message}` }, wr.error.code === "P0002" ? 404 : 500);
   return json({
     ok: true,
     comp_cents: patch.comp_cents ?? null,

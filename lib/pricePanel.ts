@@ -103,20 +103,14 @@ export type WritePlan = { comp_cents?: number; estimate_cents?: number; source: 
 const eur = (cents: number) => (cents / 100).toFixed(2);
 const asks = (n: number) => `${n} asking price${n === 1 ? "" : "s"}`;
 
-/** What a tap on the eBay asks writes. Exact-card asks -> comp (estimate only if empty); anything weaker -> estimate only. */
-export function planAsksWrite(tier: Tier, cents: number, n: number, estimateEmpty: boolean): WritePlan {
-  if (tier === "exact") {
-    return {
-      comp_cents: cents,
-      ...(estimateEmpty ? { estimate_cents: cents } : {}),
-      source: "comps",
-      note: `comp set to ${eur(cents)} EUR from ${asks(n)} of the exact card`,
-    };
-  }
+/** What a tap on the eBay asks writes: estimate_cents only. Live asks are not sold prices, so comp_cents is never written. */
+export function planAsksWrite(tier: Tier, cents: number, n: number): WritePlan {
   return {
     estimate_cents: cents,
-    source: `comps-${tier}`,
-    note: `estimate set to ${eur(cents)} EUR from the ${tier === "set" ? "set tier (right card, any parallel/number)" : "player + year tier"} - not a comp for the exact card`,
+    source: tier === "exact" ? "comps-exact" : `comps-${tier}`,
+    note: tier === "exact"
+      ? `estimate set to ${eur(cents)} EUR from ${asks(n)} of the exact card - asks, not a sold comp`
+      : `estimate set to ${eur(cents)} EUR from the ${tier === "set" ? "set tier (right card, any parallel/number)" : "player + year tier"} - not a comp for the exact card`,
   };
 }
 
