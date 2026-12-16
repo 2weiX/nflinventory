@@ -12,6 +12,11 @@ const SOURCE_LABEL: Record<string, string> = {
   "football:sold_rate": "Football MCP · realized sales",
   "football:box_basis": "Football MCP · box basis",
   "football:odds": "Football MCP · odds",
+  comps: "eBay asks · exact card",
+  "comps-set": "eBay asks · set tier",
+  "comps-player": "eBay asks · player + year",
+  "cc-estimate": "Platform estimate · tier-median",
+  "cc-estimate-relaxed": "Platform estimate · ladder-derivation",
 };
 
 /** Human label for a source id; football sources may carry the query after the id ("football:pc mendoza /299"). */
