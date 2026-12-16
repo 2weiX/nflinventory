@@ -1,3 +1,13 @@
+## 2026-12-16 · Claude (S16 harness agent) · S16 board prices from the harness: runner (tools/board_pricer.py)
+Status: In progress - runner built and unit-tested; card values NOT verified against the real football MCP; npm gates NOT runnable in this worktree; not pushed, not merged
+Branch / PR: ovn/s16-harness (committed locally only)
+What changed: `tools/board_pricer.py` (reads ~/breakdata-clone, builds version-1 payloads, prices room via pricing_table, card_cents/max_bid_cents from the football MCP `breaks` table, pushes one board per POST, handles the request queue), `tools/test_board_pricer.py` + `tools/fixtures/board_pricer/` (real breakdata rows), `docs/INGEST.md` runner section.
+Evidence: `python3 -m unittest tools.test_board_pricer` -> 15 tests OK. `npm test` / `npm run typecheck` were attempted and FAIL here for environmental reasons only: this worktree's `node_modules` is an empty read-only mount (`npm install` -> EROFS, also with the sandbox off), so every import of next / @supabase / @types/node is unresolved. This diff touches no TS/JS, so the result is unrelated to it, but the gates are UNVERIFIED for this branch. Run them where `npm ci` works (the S12/S16-app entries used a scratch copy under $TMPDIR).
+Open issues / next step:
+1. UNVERIFIED: the `breaks` response shape. `parse_breaks` (structuredContent rows, else a text table with a "team" column and a first "fair*" column) and the assumption that the fair value is EUR PER BOX were tested only against an invented response. A call to the real `breaks` tool was refused by the permission gate in this session and no FOOTBALL_MCP_TOKEN was provided, so nothing was fetched. Until someone runs `python3 tools/board_pricer.py --dry-run` with the token and confirms spots show non-null `card_cents` and `max_bid_cents` (and sane magnitudes against `room_cents`), treat card values as unproven. If the parser finds no rows the boards still go out with nulls and stderr says "none returned".
+2. Fix parse_breaks/card_values to the real column names/units once seen, and replace the invented test response with a captured one.
+Anything Dennis must do: provide FOOTBALL_MCP_TOKEN to the harness (or approve the `breaks` call) so the dry run can be checked; run npm test + typecheck on a machine with a writable node_modules.
+
 ## 2026-12-16 · Claude (S12 agent) · S12 Match cards to the eBay catalog (build)
 Status: In progress - built and gated, NOT live-verified against eBay (no user token available to this agent); not pushed, not merged
 Branch / PR: ovn/s12-catalog (not pushed)

@@ -1,0 +1,5 @@
+obs_date,product,format,unit,case_size,shop,country,price,currency,price_eur,per_box_eur,stock,stock_class,title,url,source,notes
+2026-12-16,flagship,hobby,box,,gate-to-the-games.de,DE,139.99,EUR,139.99,139.99,Momentan nicht verfügbar,sold_out,Topps NFL Flagship Football 2026 - Hobby Box,https://www.gate-to-the-games.de/Topps-NFL-Flagship-Football-2026-Hobby-Box,search 'topps flagship football 2026',
+2026-12-15,flagship,hobby,box,,gate-to-the-games.de,DE,139.99,EUR,139.99,139.99,Momentan nicht verfügbar,sold_out,Topps NFL Flagship Football 2026 - Hobby Box,https://www.gate-to-the-games.de/Topps-NFL-Flagship-Football-2026-Hobby-Box,carried: gate-to-the-games.de not read 2026-12-16,
+2026-12-16,flagship,hobby,box,,yocardo.com,DE,149.99,EUR,149.99,149.99,Auf Lager,in_stock,2026 Topps Flagship NFL Football Hobby Box,https://www.yocardo.com/p/2026-topps-flagship-nfl-football-hobby-box,product page (sitemap),
+2026-12-16,flagship,hobby,box,,underpaidcollectibles.com,DE,160.00,EUR,160.00,160.00,in stock,in_stock,2026 Topps Football NFL Flagship Hobby Box,https://underpaidcollectibles.com/products/2026-topps-football-nfl-flagship-hobby-box,shopify products.json,
