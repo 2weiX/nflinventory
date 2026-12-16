@@ -10,9 +10,10 @@ Runs on the harness with the cc venv:
 - Reads cc.variant for that product through cc_catalog.store.connect(read_only=True): the cc side is read-only.
 - Writes ONLY public.checklist_cache, as the owner: same session identity as nfl_mcp.py (the three
   request.jwt.* settings), so user_id fills from request_user_id() and RLS sees the owner.
-- Idempotent: per set, the owner's rows for that set_key are replaced in one transaction. The table has no
-  unique key (one card number carries many parallels), so the dedupe rule is (set_key, card_key, parallel,
-  subset) applied before the insert; card_key is the generated column of migration 0006.
+- Idempotent and non-destructive: per set, in one transaction, the owner's existing rows are matched on
+  (card_key, parallel, subset) and updated in place; missing ones are inserted; nothing is ever deleted. The
+  table has no unique key (one card number carries many parallels), so that rule is applied in the script;
+  card_key is the generated column of migration 0006 (mirrored by card_key() here).
 - Credentials come from ~/.hermes/.env at runtime (NFL_MCP_DB_URL, NFL_MCP_USER_ID); nothing is printed.
 """
 from __future__ import annotations
@@ -122,7 +123,7 @@ def checklist_rows(variants: list[dict], key: str, label: str) -> list[dict]:
             "is_rookie": _flag(v.get("rookie")), "is_auto": _flag(v.get("auto")),
             "is_patch": _flag(v.get("patch")) or _flag(v.get("relic")), "checklist_date": None,
         }
-        out.setdefault((card_key(no), (parallel or "").lower(), (subset or "").lower()), row)
+        out.setdefault(row_key(no, parallel, subset), row)
     return list(out.values())
 
 
@@ -173,6 +174,7 @@ def app_connection():
             "       set_config('request.jwt.claim.sub', %s, false),"
             "       set_config('request.jwt.claim.role', 'authenticated', false)",
             (json.dumps({"sub": uid, "role": "authenticated"}), uid))
+    conn.prepare_threshold = None  # the per-set loops would clash prepared statements otherwise
     return conn
 
 
@@ -180,14 +182,41 @@ COLS = ["set_key", "set_label", "card_no", "player_names", "team", "subset", "pa
         "is_rookie", "is_auto", "is_patch", "checklist_date"]
 
 
-def write_rows(conn, key: str, rows: list[dict]) -> None:
-    """Replace the owner's checklist rows for one set in one transaction (checklist_cache only)."""
+def row_key(card_no: str, parallel: str | None, subset: str | None) -> tuple:
+    """The dedupe rule, shared by checklist_rows() and write_rows(): (card_key, parallel, subset), case-folded."""
+    return (card_key(card_no), (parallel or "").lower(), (subset or "").lower())
+
+
+UPDATE_COLS = [c for c in COLS if c not in ("set_key",)]
+
+
+def write_rows(conn, key: str, rows: list[dict]) -> tuple[int, int]:
+    """Idempotent upsert of one set into checklist_cache; returns (inserted, updated). Never deletes.
+
+    The table has no unique key, so the owner's existing rows for the set are matched on row_key(): a match is
+    updated in place (by id), a miss is inserted. Rows the catalog no longer carries are left alone."""
+    inserted = updated = 0
     with conn.cursor() as cur:
-        cur.execute("delete from public.checklist_cache where set_key = %s and user_id = public.request_user_id()", (key,))
-        cur.executemany(
-            f"insert into public.checklist_cache ({', '.join(COLS)}) values ({', '.join('%s' for _ in COLS)})",
-            [[r[c] for c in COLS] for r in rows])
+        cur.execute("select id, card_no, parallel, subset from public.checklist_cache "
+                    "where set_key = %s and user_id = public.request_user_id() order by fetched_at, id", (key,))
+        existing: dict[tuple, str] = {}
+        for e in cur.fetchall():
+            existing.setdefault(row_key(e["card_no"], e["parallel"], e["subset"]), e["id"])
+        for r in rows:
+            found = existing.get(row_key(r["card_no"], r["parallel"], r["subset"]))
+            if found:
+                cur.execute(
+                    f"update public.checklist_cache set {', '.join(c + ' = %s' for c in UPDATE_COLS)}, fetched_at = now() "
+                    "where id = %s and user_id = public.request_user_id()",
+                    [r[c] for c in UPDATE_COLS] + [found])
+                updated += 1
+            else:
+                cur.execute(
+                    f"insert into public.checklist_cache ({', '.join(COLS)}) values ({', '.join('%s' for _ in COLS)})",
+                    [r[c] for c in COLS])
+                inserted += 1
     conn.commit()
+    return inserted, updated
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -217,12 +246,13 @@ def main(argv: list[str] | None = None) -> int:
                             (s["year"], s["set_name"]))
                 cards = cur.fetchall()
             hit, miss = match_cards(cards, rows)
-            verb = "would write" if args.dry_run else "wrote"
+            verb = "would write" if args.dry_run else "processed"
             print(f"{label}: {pid} -> {verb} {len(rows)} rows; owner cards resolving: {hit}/{len(cards)}")
             for m in miss:
                 print(f"  no checklist row: #{m['card_number']} {m['player_names']}")
             if rows and not args.dry_run:
-                write_rows(conn, set_key(label), rows)
+                ins, upd = write_rows(conn, set_key(label), rows)
+                print(f"  {label}: inserted {ins}, updated {upd}")
         for u in unknown:
             print(f"unknown set (no cc product, skipped): {u}")
     finally:
