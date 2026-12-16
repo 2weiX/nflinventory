@@ -378,9 +378,18 @@ export default function ScanPage() {
         patch(id, { preview });
         {
           const r = await scanSheet({ b64 }, hint, workDpi);
-          // the pile workflow: every sheet photo is scanned, classified by the
-          // cards' own side field, and grouped after the whole drop is read
-          sheetResults.push({ id, order, name, preview, r, file });
+          // Stand the photo upright before anything else: the reader reports the quarter-turns
+          // (turns_ccw) per card, and one photo is shot in one orientation - the first card's turn
+          // applies to the whole photo. Everything downstream (crops, previews, final photos,
+          // storePhotos) then works on an upright image.
+          const turn = (r.cards ?? []).reduce<number | null>((acc, c) => {
+          const cand = "result" in c ? c.result.candidate : null;
+          return acc ?? (cand?.turns_ccw ?? null);
+        }, null) ?? 0;
+          let upright = preview;
+          if (turn) upright = await rotateDataUrl(preview, turn);
+          patch(id, { preview: upright });
+          sheetResults.push({ id, order, name, preview: upright, r, file });
         }
       } catch (e) {
         patch(id, { state: "error", error: e instanceof Error ? e.message : "Scan failed." });
