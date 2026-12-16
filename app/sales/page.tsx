@@ -28,7 +28,7 @@ export default function SalesPage() {
       for (let from = 0; ; from += 1000) {
         const { data, error } = await supabase
           .from("sales")
-          .select("id, card_id, channel, sold_at, price_cents, fees_cents, shipping_cents, cards(player_names, card_number, set_name, year, cost_cents)")
+          .select("id, card_id, channel, sold_at, price_cents, fees_cents, shipping_cents, cards!sales_card_id_fkey(player_names, card_number, set_name, year, cost_cents)")
           .order("sold_at", { ascending: false })
           .order("id")
           .range(from, from + 999);

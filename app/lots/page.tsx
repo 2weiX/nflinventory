@@ -29,7 +29,7 @@ export default function LotsPage() {
   const load = useCallback(async () => {
     const { data, error } = await supabase
       .from("lots")
-      .select("id, title, price_cents, status, ebay_offer_id, ebay_item_id, created_at, sold_at, lot_cards(cards(id, player_names, card_number, set_name, year, parallel))")
+      .select("id, title, price_cents, status, ebay_offer_id, ebay_item_id, created_at, sold_at, lot_cards!lot_cards_lot_id_fkey(cards!lot_cards_card_id_fkey(id, player_names, card_number, set_name, year, parallel))")
       .order("created_at", { ascending: false });
     if (error) return setError(error.message);
     setLots(data as unknown as Lot[]);
