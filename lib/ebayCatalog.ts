@@ -27,6 +27,8 @@ export type Candidate = {
   score: number;
   /** Plain-words reasons the score is what it is. */
   hits: string[];
+  /** Set when product/{epid} did not resolve: the candidate is shown but must not be confirmable. */
+  unresolved?: string;
 };
 export type LookupResult = { candidates: Candidate[]; queries: string[]; notes: string[]; warnings: string[] };
 
@@ -161,10 +163,12 @@ export async function lookupCandidates(cardId: string, userId: string, deps: Dep
     if (r.candidates.some((x) => x.score >= 8)) break; // a strong hit: the looser query adds only noise
   }
   const ranked = rankCandidates(found);
-  // show the catalog's own title + aspects before the owner confirms (never silent)
-  await Promise.all(ranked.filter((x) => !x.aspects.length).slice(0, 5).map(async (x) => {
+  // The catalog's own title + aspects must be shown before the owner confirms. A listing-derived (browse)
+  // candidate that the catalog does not resolve stays visible but cannot be confirmed.
+  await Promise.all(ranked.filter((x) => x.source === "browse").map(async (x) => {
     const p = await resolveProduct(ctx, x.epid);
     if (p) { x.title = p.title; x.aspects = p.aspects; }
+    else x.unresolved = "The eBay catalog did not return this product, so its title and aspects cannot be checked. It cannot be used until it resolves.";
   }));
   if (!ranked.length) notes.push(noEpid ? `Found ${noEpid} listing(s), but none carries a catalog ID. Set the ePID by hand if you know it.` : "No listings matched. Check the card's player, set and number.");
   return { candidates: ranked, queries, notes, warnings: conn.warnings };

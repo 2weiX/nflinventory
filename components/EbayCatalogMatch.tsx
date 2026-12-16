@@ -43,9 +43,11 @@ export default function EbayCatalogMatch({ cardId, alsoIds = [], onConfirmed }: 
   async function confirm(c: Candidate) {
     setSaving(c.epid);
     setSaveError(null);
-    const { error } = await supabase.from("cards").update({ ebay_epid: c.epid, ebay_catalog_title: c.title }).in("id", [...new Set([cardId, ...alsoIds])]);
+    // Only cards still without an ePID are written, so a stale grouped row can't overwrite an existing match.
+    const { data, error } = await supabase.from("cards").update({ ebay_epid: c.epid, ebay_catalog_title: c.title }).in("id", [...new Set([cardId, ...alsoIds])]).is("ebay_epid", null).select("id");
     setSaving(null);
     if (error) return setSaveError(`Could not save the ePID: ${error.message}`);
+    if (!data?.some((r) => r.id === cardId)) return setSaveError("Could not save the ePID: this card was not updated (it may already have a match, or was removed). Reload and try again.");
     onConfirmed(c.epid, c.title);
   }
 
@@ -70,8 +72,9 @@ export default function EbayCatalogMatch({ cardId, alsoIds = [], onConfirmed }: 
                 {c.aspects.length > 0 && (
                   <p className="mt-1 break-words text-zinc-600">{c.aspects.map((a) => `${a.name}: ${a.values.join(", ")}`).join(" · ")}</p>
                 )}
+                {c.unresolved && <p className="mt-1 text-amber-700">{c.unresolved}</p>}
                 <div className="mt-1 flex flex-wrap items-center gap-3">
-                  <button className="btn-primary" disabled={saving !== null} onClick={() => confirm(c)}>{saving === c.epid ? "Saving…" : "Use this ePID"}</button>
+                  {!c.unresolved && <button className="btn-primary" disabled={saving !== null} onClick={() => confirm(c)}>{saving === c.epid ? "Saving…" : "Use this ePID"}</button>}
                   {c.url && <a className="tap text-sky-700 underline" href={c.url} target="_blank" rel="noreferrer">View ↗</a>}
                 </div>
               </li>

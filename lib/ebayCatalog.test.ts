@@ -82,6 +82,20 @@ test("lookup: catalog 204 falls back to Browse, resolves the title, never writes
   assert.ok(r.notes.some((n) => /no product/.test(n)));
 });
 
+test("lookup: a Browse candidate whose product/{epid} 404s is flagged unresolved", async () => {
+  const f = async (u: string) => {
+    if (u.includes("/oauth2/token")) return ok({ access_token: "UT" });
+    if (u.includes("product_summary")) return new Response(null, { status: 204 });
+    if (u.includes("item_summary")) return ok({ itemSummaries: [{ epid: "55", title: "2026 Topps Chrome Caleb Williams #101 Gold Refractor /50" }] });
+    if (u.includes("/product/55")) return new Response(null, { status: 404 });
+    throw new Error(`unexpected ${u}`);
+  };
+  const r = await lookupCandidates("c1", "U", { db: fakeDb(card), env, fetch: f, sleep: async () => {} });
+  assert.equal(r.candidates[0].epid, "55");
+  assert.ok(r.candidates[0].unresolved);
+  assert.equal(r.candidates[0].aspects.length, 0);
+});
+
 test("lookup: no stored eBay connection is a plain not_connected", async () => {
   await assert.rejects(lookupCandidates("c1", "U", { db: fakeDb(card, false), env, fetch: async () => ok({}) }), (e: unknown) => e instanceof DraftError && e.code === "not_connected");
 });
