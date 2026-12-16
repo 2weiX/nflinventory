@@ -30,7 +30,16 @@ Notes for whoever builds S11/S12:
 
 - Token exchange uses the **user token flow** (OAuth 2.1: authorization code +
   refresh) for anything acting as a user, and the **client-credentials flow**
-  (App ID + Cert ID) for public-data lookups like catalog/category reads.
+  (App ID + Cert ID) for public-data lookups like **taxonomy/category** reads.
+- **Catalog API (S12 probe, 2026-12-16, production keyset):** the client-credentials
+  token (scope `api_scope`) mints fine and the taxonomy tree answers 200, but
+  `commerce/catalog/v1_beta/product_summary/search` and `.../product/{epid}` both
+  answer **HTTP 403, errorId 1100 "Access denied - Insufficient permissions to
+  fulfill the request"**. So catalog reads are NOT open to the plain app token; the
+  keyset needs the Catalog API enabled/approved by eBay. Whether the owner's
+  *user* token is accepted is still unproven: it needs a live consent token, which
+  only the signed-in app holds (re-run `tools/ebay-catalog-probe.ts` with
+  `EBAY_USER_ACCESS_TOKEN` set).
 - The user-token flow needs a **redirect URL** registered in the eBay dev
   portal; that is not recorded yet. The Mac-side Claude or the app agents
   should ask before guessing it.
