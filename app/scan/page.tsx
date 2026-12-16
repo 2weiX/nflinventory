@@ -478,7 +478,8 @@ export default function ScanPage() {
         });
         const json = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(json.error ?? `Pairing failed (HTTP ${res.status}).`);
-        return json as { front: "a" | "b" | null; pairs: { front_index: number; back_index: number;
+        return json as { front: "a" | "b" | null; layout_relation?: string; text_matches?: number;
+          pairs: { front_index: number; back_index: number;
           front_turns_ccw: number; back_turns_ccw: number; front_orientation_source: string; flags: string[] }[];
           unpaired_front: number[]; unpaired_back: number[]; note?: string };
       };
@@ -521,9 +522,14 @@ export default function ScanPage() {
                 if (!res.ok || !jr.candidate) throw new Error(jr.error ?? "the pair read failed");
                 const form = formFrom(jr.candidate);
                 resolutions.current[f.id] = null;
+                const pairDiag = [
+                  pr.layout_relation && `pair: relation ${pr.layout_relation}, text evidence ${pr.text_matches ?? 0}`,
+                  ...p.flags.map((f2) => `pair flag: ${f2}`),
+                  ...(pr.note ? [`pair note: ${pr.note}`] : []),
+                ].filter(Boolean) as string[];
                 mergedRows.push({ ...f, form, candidate: jr.candidate, model: `read_pair · ${jr.model ?? ""}`.trim(),
                   confidence: jr.candidate.confidence, preview: frontUp, preview2: backUp,
-                  flags: p.flags.concat(jr.flags ?? [], finalFlags), reviewed: false, pick: undefined, ...finals });
+                  flags: [...pairDiag, ...p.flags, ...(jr.flags ?? []), ...finalFlags], reviewed: false, pick: undefined, ...finals });
               } catch (err) {
                 mergedRows.push({ ...f, preview2: b.preview, reviewed: false, pick: undefined,
                   error: err instanceof Error ? err.message : "the pair read failed",
