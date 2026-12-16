@@ -24,7 +24,7 @@ export default function Error({ error, reset }: { error: Error & { digest?: stri
           Open inventory
         </button>
       </div>
-      {error?.digest && <p className="text-xs text-zinc-400">ref {error.digest}</p>}
+      {error?.digest && <p className="text-xs text-zinc-500">ref {error.digest}</p>}
     </div>
   );
 }

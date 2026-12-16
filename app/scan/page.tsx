@@ -255,18 +255,18 @@ function Row({ item, saving, onChange, onConfirm, onResolve }: { item: Item; sav
 
   return (
     <div className={`card p-3 ${item.state === "saved" ? "opacity-60" : ""}`}>
-      <div className="flex gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row">
         <div className="flex gap-1">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={item.preview} alt={`${item.name} front`} className="h-40 w-28 rounded object-contain bg-zinc-100" />
+          <img src={item.preview} alt={`${item.name} front`} className="h-40 w-1/2 max-w-28 rounded object-contain bg-zinc-100 sm:w-28" />
           {item.preview2 && (
             /* eslint-disable-next-line @next/next/no-img-element */
-            <img src={item.preview2} alt={`${item.name} back`} className="h-40 w-28 rounded object-contain bg-zinc-100" />
+            <img src={item.preview2} alt={`${item.name} back`} className="h-40 w-1/2 max-w-28 rounded object-contain bg-zinc-100 sm:w-28" />
           )}
         </div>
         <div className="min-w-0 flex-1 space-y-2">
-          <div className="flex items-center justify-between text-xs text-zinc-500">
-            <span className="truncate">{item.name}</span>
+          <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs text-zinc-500">
+            <span className="min-w-0 truncate">{item.name}</span>
             {item.model && <span>{item.model}{item.confidence != null && ` · ${Math.round(item.confidence * 100)}% sure`}</span>}
           </div>
           {item.state === "scanning" && <p className="text-sm text-zinc-500">Reading the card…</p>}
@@ -274,16 +274,16 @@ function Row({ item, saving, onChange, onConfirm, onResolve }: { item: Item; sav
           {item.state === "saved" && <p className="text-sm text-emerald-700">Saved.</p>}
           {item.state === "ready" && (
             <>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="grid gap-2 sm:grid-cols-4">
                 {FIELDS.map((c) => (
                   <label key={c.key} className="text-xs text-zinc-500">{c.label}
                     <input value={f[c.key] as string} onChange={(e) => set({ [c.key]: e.target.value })}
-                      className="mt-0.5 w-full rounded border border-zinc-300 px-2 py-1 text-sm text-zinc-900" />
+                      className="input mt-0.5" />
                   </label>
                 ))}
-                <div className="flex items-end gap-3 pb-1 text-sm">
+                <div className="flex flex-wrap items-end gap-x-4 text-sm sm:pb-1">
                   {FLAGS.map((c) => (
-                    <label key={c.key} className="flex items-center gap-1"><input type="checkbox" checked={f[c.key]} onChange={(e) => set({ [c.key]: e.target.checked })} />{c.label}</label>
+                    <label key={c.key} className="tick"><input type="checkbox" checked={f[c.key]} onChange={(e) => set({ [c.key]: e.target.checked })} />{c.label}</label>
                   ))}
                 </div>
               </div>
@@ -296,7 +296,7 @@ function Row({ item, saving, onChange, onConfirm, onResolve }: { item: Item; sav
                   <div className="space-y-1">
                     <span className="text-amber-700">{res.note ?? "Several variants fit. Pick one:"}</span>
                     {res.candidates.map((c) => (
-                      <label key={c.id} className="flex items-center gap-2">
+                      <label key={c.id} className="tick items-start py-1">
                         <input type="radio" name={`pick-${item.id}`} checked={item.pick === c.id} onChange={() => onChange({ pick: c.id })} />
                         {c.set_label} #{c.card_no} {c.player_names} · {c.parallel || "base"}{c.serial_to ? ` /${c.serial_to}` : ""}
                       </label>
@@ -305,9 +305,9 @@ function Row({ item, saving, onChange, onConfirm, onResolve }: { item: Item; sav
                 )}
                 {res?.kind === "unverified" && <span className="text-amber-700">Not on the checklist: it will be saved as free text, flagged unverified.</span>}
               </div>
-              <div className="flex items-center gap-3">
-                <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={item.reviewed} disabled={!ok} onChange={(e) => onChange({ reviewed: e.target.checked })} />Looks right</label>
-                <button disabled={!ok} onClick={() => onConfirm(res)} className="btn-primary disabled:opacity-40">Confirm and save</button>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <label className="tick text-sm"><input type="checkbox" checked={item.reviewed} disabled={!ok} onChange={(e) => onChange({ reviewed: e.target.checked })} />Looks right</label>
+                <button disabled={!ok} onClick={() => onConfirm(res)} className="btn-primary max-sm:w-full max-sm:justify-center disabled:opacity-40">Confirm and save</button>
                 {!canConfirm(f) && <span className="text-xs text-amber-700">Needs a player and a card number.</span>}
                 {item.flags && item.flags.length > 0 && <span className="text-xs text-amber-700">Flags: {item.flags.join(", ")}</span>}
               </div>
@@ -727,15 +727,16 @@ export default function ScanPage() {
       <div
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => { e.preventDefault(); void add([...e.dataTransfer.files]); }}
-        className="flex flex-col items-center gap-2 rounded-lg border-2 border-dashed border-zinc-300 bg-white p-6 text-sm text-zinc-500"
+        className="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed border-zinc-300 bg-white p-4 text-sm text-zinc-500 sm:p-6"
       >
-        <span>Drop photos here, or paste (Ctrl+V)</span>
-        <input type="file" accept="image/*" multiple onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }} />
+        <span className="hidden sm:inline">Drop photos here, or paste (Ctrl+V)</span>
+        <input type="file" accept="image/*" multiple onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }}
+          className="w-full max-w-md text-sm file:mr-3 file:min-h-10 file:rounded-md file:border-0 file:bg-zinc-900 file:px-4 file:text-sm file:font-medium file:text-white sm:w-auto pointer-fine:file:min-h-0 pointer-fine:file:py-1.5" />
         <input value={hint} onChange={(e) => setHint(e.target.value)} placeholder="Optional hint for the reader, e.g. 2026 Topps Chrome"
-          className="w-full max-w-md rounded border border-zinc-300 px-2 py-1 text-zinc-900" />
-        <label className="text-xs text-zinc-500">Scanner DPI
+          className="input max-w-md" />
+        <label className="flex w-full max-w-md items-center justify-between gap-2 text-xs text-zinc-500 sm:w-auto">Scanner DPI
           <input type="number" min={150} max={2400} value={scanDpi} onChange={(e) => setScanDpi(Number(e.target.value) || 600)}
-            className="ml-2 w-24 rounded border border-zinc-300 px-2 py-1 text-zinc-900" />
+            className="input ml-2 w-24" />
         </label>
       </div>
       {msg && <div className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{msg}</div>}
@@ -745,7 +746,7 @@ export default function ScanPage() {
         ))}
       </div>
       {items.length > 0 && (
-        <button disabled={reviewed.length === 0 || confirmingAll} onClick={confirmAll} className="btn-primary disabled:opacity-40">
+        <button disabled={reviewed.length === 0 || confirmingAll} onClick={confirmAll} className="btn-primary max-sm:w-full max-sm:justify-center disabled:opacity-40">
           Confirm {reviewed.length} reviewed card{reviewed.length === 1 ? "" : "s"}
         </button>
       )}

@@ -139,14 +139,14 @@ export default function CardPage() {
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-      <div className="space-y-5">
-        <div className="flex items-center gap-3">
-          <Link href="/" className="text-sm text-zinc-500 hover:text-zinc-900">← Inventory</Link>
+      <div className="min-w-0 space-y-5">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Link href="/" className="tap text-sm text-zinc-500 hover:text-zinc-900">← Inventory</Link>
           <h1 className="text-lg font-semibold">{isNew ? "Add card" : `${card.player_names} #${card.card_number}`}</h1>
           {(card as Card).unverified && (
             <p className="rounded bg-amber-50 px-3 py-2 text-sm text-amber-800">
               Unverified: this card was not matched to a checklist. Correcting the player, number or set clears this when you save.{" "}
-              <button type="button" className="underline" onClick={() => setCard({ ...card, unverified: false } as CardDraft)}>I checked it: mark verified</button>
+              <button type="button" className="tap underline" onClick={() => setCard({ ...card, unverified: false } as CardDraft)}>I checked it: mark verified</button>
             </p>
           )}
         </div>
@@ -179,8 +179,8 @@ export default function CardPage() {
             </select>
           </Field>
           <Checks>
-            <label className="flex items-center gap-1.5"><input type="checkbox" checked={card.is_rookie} onChange={(e) => set("is_rookie", e.target.checked)} /> Rookie (RC)</label>
-            <label className="flex items-center gap-1.5"><input type="checkbox" checked={card.is_patch} onChange={(e) => set("is_patch", e.target.checked)} /> Patch / relic</label>
+            <label className="tick"><input type="checkbox" checked={card.is_rookie} onChange={(e) => set("is_rookie", e.target.checked)} /> Rookie (RC)</label>
+            <label className="tick"><input type="checkbox" checked={card.is_patch} onChange={(e) => set("is_patch", e.target.checked)} /> Patch / relic</label>
           </Checks>
         </Section>
 
@@ -214,21 +214,21 @@ export default function CardPage() {
         </Section>
 
         {msg && <p className={msg.startsWith("Saved") ? "text-sm text-green-700" : "text-sm text-red-600"}>{msg}</p>}
-        <div className="flex flex-wrap gap-2">
-          <button className="btn-primary" disabled={saving} onClick={() => save()}>Save</button>
-          <button className="btn" disabled={saving} onClick={() => save(true)}>Save & add another</button>
-          {!isNew && <button className="btn" onClick={duplicate}>Duplicate</button>}
-          {!isNew && <button className="btn ml-auto text-red-600" onClick={remove}>Delete</button>}
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+          <button className="btn-primary justify-center" disabled={saving} onClick={() => save()}>Save</button>
+          <button className="btn justify-center" disabled={saving} onClick={() => save(true)}>Save & add another</button>
+          {!isNew && <button className="btn justify-center" onClick={duplicate}>Duplicate</button>}
+          {!isNew && <button className="btn justify-center text-red-600 sm:ml-auto" onClick={remove}>Delete</button>}
         </div>
       </div>
 
-      <aside className="space-y-4">
+      <aside className="min-w-0 space-y-4">
         <div className="card space-y-3 p-4">
           <h2 className="text-sm font-semibold">eBay</h2>
           <div>
             <div className="label">Listing title ({title.length}/80)</div>
             <div className="flex gap-2">
-              <p className="flex-1 rounded-md bg-zinc-50 p-2 text-sm">{title}</p>
+              <p className="min-w-0 flex-1 break-words rounded-md bg-zinc-50 p-2 text-sm">{title}</p>
               <button className="btn self-start" onClick={() => navigator.clipboard.writeText(title)}>Copy</button>
             </div>
           </div>
@@ -236,7 +236,7 @@ export default function CardPage() {
             <input className="input" value={card.ebay_epid ?? ""} onChange={(e) => set("ebay_epid", nullIfBlank(e.target.value.replace(/\D/g, "")))} />
           </Field>
           {card.ebay_epid && (
-            <a className="block text-xs text-sky-700 hover:underline" href={`https://www.ebay.com/p/${card.ebay_epid}`} target="_blank" rel="noreferrer">
+            <a className="tap block text-xs text-sky-700 hover:underline" href={`https://www.ebay.com/p/${card.ebay_epid}`} target="_blank" rel="noreferrer">
               {card.ebay_catalog_title ?? "Open catalog page"} ↗
             </a>
           )}
@@ -317,9 +317,9 @@ function PricingPanel({ cardId, onApplied }: { cardId: string; onApplied: (comp:
           <div>
             <div className="text-xs font-semibold text-zinc-500">Platform estimate</div>
             {p.estimates.length ? p.estimates.map((e) => (
-              <div key={e.key} className="flex items-baseline justify-between gap-2">
-                <span className="text-xs text-zinc-500">{e.method}</span>
-                <button disabled={busy} className="text-sky-700 underline tabular-nums" onClick={() => apply(e.key === "strict" ? "estimate_strict" : "estimate_relaxed")}>{money(e.cents)} → est.</button>
+              <div key={e.key} className="space-y-1">
+                <span className="block text-xs text-zinc-500">{e.method}</span>
+                <button disabled={busy} className="btn w-full justify-between tabular-nums text-sky-700" onClick={() => apply(e.key === "strict" ? "estimate_strict" : "estimate_relaxed")}><span>{money(e.cents)}</span><span>→ est.</span></button>
               </div>
             )) : <div>{p.cc_error ?? "no platform estimate on file"}</div>}
           </div>
@@ -329,11 +329,11 @@ function PricingPanel({ cardId, onApplied }: { cardId: string; onApplied: (comp:
               <>
                 {p.asks.comps.map((c, i) => (
                   <div key={i} className="flex items-baseline justify-between gap-2">
-                    {c.url ? <a className="flex-1 truncate text-sky-700 hover:underline" href={c.url} target="_blank" rel="noreferrer">{c.title || "Listing"} ↗</a> : <span className="flex-1 truncate">{c.title || "Listing"}</span>}
+                    {c.url ? <a className="tap min-w-0 flex-1 text-sky-700 hover:underline" href={c.url} target="_blank" rel="noreferrer"><span className="truncate">{c.title || "Listing"}</span>&nbsp;↗</a> : <span className="min-w-0 flex-1 truncate">{c.title || "Listing"}</span>}
                     <b className="tabular-nums">{money(c.price_cents)}</b>
                   </div>
                 ))}
-                <button disabled={busy} className="text-xs text-sky-700 underline" onClick={() => apply("asks")}>
+                <button disabled={busy} className="btn mt-1 w-full justify-between text-sky-700" onClick={() => apply("asks")}>
                   Use {money(p.asks.median_cents)} → {p.asks.tier === "exact" ? "comp" : "est."}
                 </button>
               </>
@@ -343,7 +343,7 @@ function PricingPanel({ cardId, onApplied }: { cardId: string; onApplied: (comp:
             <div className="text-xs font-semibold text-zinc-500">PSA 10</div>
             <div>{p.psa10.cents !== null ? `${money(p.psa10.cents)}${p.psa10.estimated ? " (estimate)" : ""}` : p.psa10.note}</div>
           </div>
-          <p className="text-xs text-zinc-400">{p.rate_note}</p>
+          <p className="text-xs text-zinc-500">{p.rate_note}</p>
         </div>
       )}
       {state.kind === "ready" && state.note && <p className="text-xs text-emerald-700">{state.note}</p>}
@@ -396,7 +396,7 @@ function EbayDraftButton({ cardId }: { cardId: string }) {
       <button className="btn w-full justify-center" disabled={state.kind === "working"} onClick={create}>
         {state.kind === "working" ? "Creating draft…" : "Create eBay draft"}
       </button>
-      <button className="text-xs text-zinc-500 underline" disabled={releasing} onClick={release}>
+      <button className="tap text-xs text-zinc-500 underline" disabled={releasing} onClick={release}>
         {releasing ? "Releasing draft…" : "Release draft"}
       </button>
       {releaseMsg && <p className="text-xs text-zinc-600">{releaseMsg}</p>}
@@ -453,20 +453,20 @@ function SalesBox({ cardId, lotId, cost, sales, onChange }: { cardId: string; lo
         const profit = s.price_cents - s.fees_cents - s.shipping_cents - (cost ?? 0);
         return (
           <div key={s.id} className="rounded-md bg-zinc-50 p-2 text-sm">
-            <div className="flex justify-between"><span>{s.sold_at} · {s.channel}{s.source === "ebay-import" ? " · imported from eBay" : ""}</span><b>{money(s.price_cents)}</b></div>
+            <div className="flex flex-wrap justify-between gap-x-2"><span>{s.sold_at} · {s.channel}{s.source === "ebay-import" ? " · imported from eBay" : ""}</span><b>{money(s.price_cents)}</b></div>
             <div className="text-xs text-zinc-500">fees {money(s.fees_cents)} · ship {money(s.shipping_cents)} · cost {money(cost)}</div>
             <div className={`text-sm font-medium ${profit >= 0 ? "text-emerald-700" : "text-red-600"}`}>Profit {money(profit)}</div>
           </div>
         );
       })}
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid gap-2 sm:grid-cols-2">
         <select className="input" value={form.channel} onChange={(e) => setForm({ ...form, channel: e.target.value as Channel })}>
           <option value="ebay">eBay</option><option value="whatnot">Whatnot</option><option value="show">Card show</option><option value="other">Other</option>
         </select>
         <input className="input" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
         <input className="input" placeholder="Sold for $" inputMode="decimal" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />
         <input className="input" placeholder="Fees $" inputMode="decimal" value={form.fees} onChange={(e) => setForm({ ...form, fees: e.target.value })} />
-        <input className="input col-span-2" placeholder="Shipping cost $" inputMode="decimal" value={form.shipping} onChange={(e) => setForm({ ...form, shipping: e.target.value })} />
+        <input className="input sm:col-span-2" placeholder="Shipping cost $" inputMode="decimal" value={form.shipping} onChange={(e) => setForm({ ...form, shipping: e.target.value })} />
       </div>
       {err && <p className="text-xs text-red-600">{err}</p>}
       <button className="btn w-full justify-center" onClick={add}>Record sale</button>

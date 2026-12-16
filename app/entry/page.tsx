@@ -129,44 +129,39 @@ export default function EntryPage() {
         </p>
       </div>
 
-      <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="bg-zinc-50 text-left text-xs text-zinc-500">
-              <th className="w-8 px-2 py-1.5">#</th>
-              {COLS.map((c) => <th key={c.key} className="px-2 py-1.5 font-medium">{c.label}</th>)}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, r) => (
-              <tr key={r} className="border-t border-zinc-100">
-                <td className="px-2 text-xs text-zinc-400">{r + 1}</td>
-                {COLS.map((col, c) => (
-                  <td key={col.key} className="p-0">
-                    <input
-                      ref={(el) => { cells.current[`${r}:${c}`] = el; }}
-                      value={row[col.key]}
-                      placeholder={r === 0 ? col.placeholder : ""}
-                      aria-label={`${col.label}, row ${r + 1}`}
-                      onChange={(e) => edit(r, col.key, e.target.value)}
-                      onPaste={(e) => onPaste(e, r)}
-                      onKeyDown={(e) => onKey(e, r, c)}
-                      className="w-full bg-transparent px-2 py-1.5 outline-none focus:bg-sky-50"
-                    />
-                  </td>
-                ))}
-              </tr>
+      <div className="rounded-lg border border-zinc-200 bg-white text-sm">
+        <div className="hidden grid-cols-[2rem_repeat(3,minmax(0,1fr))] bg-zinc-50 text-left text-xs text-zinc-500 sm:grid">
+          <span className="px-2 py-1.5">#</span>
+          {COLS.map((c) => <span key={c.key} className="px-2 py-1.5 font-medium">{c.label}</span>)}
+        </div>
+        {rows.map((row, r) => (
+          <div key={r} className="grid grid-cols-1 border-t border-zinc-100 first:border-t-0 sm:grid-cols-[2rem_repeat(3,minmax(0,1fr))] sm:first:border-t">
+            <span className="px-2 pt-2 text-xs text-zinc-500 sm:py-0 sm:pt-0 sm:leading-8">{r + 1}</span>
+            {COLS.map((col, c) => (
+              <label key={col.key} className="block">
+                <span className="px-2 text-xs text-zinc-500 sm:hidden">{col.label}</span>
+                <input
+                  ref={(el) => { cells.current[`${r}:${c}`] = el; }}
+                  value={row[col.key]}
+                  placeholder={r === 0 ? col.placeholder : ""}
+                  aria-label={`${col.label}, row ${r + 1}`}
+                  onChange={(e) => edit(r, col.key, e.target.value)}
+                  onPaste={(e) => onPaste(e, r)}
+                  onKeyDown={(e) => onKey(e, r, c)}
+                  className="min-h-11 w-full bg-transparent px-2 py-1.5 text-base outline-none focus:bg-sky-50 pointer-fine:min-h-0 pointer-fine:text-sm"
+                />
+              </label>
             ))}
-          </tbody>
-        </table>
+          </div>
+        ))}
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
         <button onClick={submit} disabled={busy || filled.length === 0 || missing > 0}
-          className="rounded-md bg-zinc-900 px-4 py-2 text-sm text-white disabled:opacity-40">
+          className="min-h-10 rounded-md bg-zinc-900 px-4 py-2 text-sm text-white disabled:opacity-40 max-sm:w-full pointer-fine:min-h-0">
           {busy ? "Working…" : `Add ${filled.length} row${filled.length === 1 ? "" : "s"}`}
         </button>
-        <button onClick={() => setRows((cur) => [...cur, ...Array.from({ length: 10 }, emptyRow)])} className="text-sm text-zinc-500 hover:text-zinc-900">
+        <button onClick={() => setRows((cur) => [...cur, ...Array.from({ length: 10 }, emptyRow)])} className="tap text-sm text-zinc-500 hover:text-zinc-900">
           + 10 rows
         </button>
         {missing > 0 && <span className="text-sm text-amber-700">{missing} row{missing === 1 ? " needs" : "s need"} a card number.</span>}
@@ -179,7 +174,7 @@ export default function EntryPage() {
           <div className="font-medium">
             {created} cards created · {s.matched + reviewDone} matched to the platform ·{" "}
             {result.review.length > 0 ? (
-              <button className="underline" onClick={() => setReviewOpen((o) => !o)}>{result.review.length} in review</button>
+              <button className="tap underline" onClick={() => setReviewOpen((o) => !o)}>{result.review.length} in review</button>
             ) : "0 in review"}{" "}
             · {s.unverified} unverified · <Link href="/" className="text-sky-700 underline">see inventory</Link>
           </div>
@@ -190,7 +185,7 @@ export default function EntryPage() {
           )}
           {s.unverified > 0 && (
             <details className="text-xs text-zinc-600">
-              <summary className="cursor-pointer">Unverified (created as free text)</summary>
+              <summary className="tap cursor-pointer">Unverified (created as free text)</summary>
               <ul className="mt-1 list-disc pl-5">
                 {result.unverified.map((u, i) => (
                   <li key={i}>{u.row.set} #{u.row.cardNo} {u.row.hint} — {REASON[u.reason] ?? u.reason}</li>
@@ -203,9 +198,9 @@ export default function EntryPage() {
               <div className="text-xs text-zinc-500">The hint matched several variants. Pick one per row; these cards are not created until you save.</div>
               {result.review.map((rv, i) => (
                 <div key={i} className="flex flex-wrap items-center gap-2">
-                  <span className="w-64 truncate">{rv.row.set} #{rv.row.cardNo} “{rv.row.hint}”</span>
+                  <span className="w-full truncate sm:w-64">{rv.row.set} #{rv.row.cardNo} “{rv.row.hint}”</span>
                   <select value={picks[i] ?? ""} onChange={(e) => setPicks((p) => ({ ...p, [i]: e.target.value }))}
-                    className="rounded-md border border-zinc-300 px-2 py-1">
+                    className="input w-full sm:w-auto">
                     <option value="">— choose —</option>
                     {rv.candidates.map((c) => (
                       <option key={c.id} value={c.id}>{c.player_names} · {c.parallel || "Base"}{c.serial_to ? ` /${c.serial_to}` : ""}</option>
@@ -214,7 +209,7 @@ export default function EntryPage() {
                 </div>
               ))}
               <button onClick={saveReview} disabled={busy || Object.keys(picks).length === 0}
-                className="rounded-md bg-zinc-900 px-3 py-1.5 text-white disabled:opacity-40">Save picks</button>
+                className="min-h-10 rounded-md bg-zinc-900 px-3 py-1.5 text-white disabled:opacity-40 max-sm:w-full pointer-fine:min-h-0">Save picks</button>
             </div>
           )}
         </div>

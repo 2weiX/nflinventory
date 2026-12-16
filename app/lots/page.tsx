@@ -71,9 +71,10 @@ export default function LotsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-end gap-3">
+      <div className="flex flex-wrap items-end gap-x-3 gap-y-1">
         <h1 className="text-lg font-semibold">Lots</h1>
-        <p className="text-sm text-zinc-500">Select 2 or more cards on the <Link href="/" className="underline">inventory</Link> page and click “List as a lot”.</p>
+        <p className="text-sm text-zinc-500">Select 2 or more cards on the inventory page and click “List as a lot”.</p>
+        <Link href="/" className="tap text-sm underline">Go to inventory</Link>
       </div>
       {msg && <p className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</p>}
       {!lots.length && <div className="card p-6 text-center text-sm text-zinc-500">No lots yet.</div>}
@@ -81,13 +82,13 @@ export default function LotsPage() {
         <div key={lot.id} className="card space-y-2 p-4">
           <div className="flex flex-wrap items-center gap-3">
             <span className={`rounded px-1.5 py-0.5 text-xs ${STYLE[lot.status]}`}>{lot.status}</span>
-            <span className="font-medium">{lot.title}</span>
+            <span className="min-w-0 break-words font-medium">{lot.title}</span>
             <span className="ml-auto tabular-nums">{money(lot.price_cents)}</span>
           </div>
           <ul className="grid gap-x-6 text-sm text-zinc-600 sm:grid-cols-2">
             {lot.lot_cards.map((lc) => lc.cards && (
               <li key={lc.cards.id}>
-                <Link href={`/cards/${lc.cards.id}`} className="hover:underline">
+                <Link href={`/cards/${lc.cards.id}`} className="tap break-words hover:underline">
                   {[lc.cards.year, lc.cards.set_name, `#${lc.cards.card_number}`, lc.cards.player_names, lc.cards.parallel].filter(Boolean).join(" ")}
                 </Link>
               </li>

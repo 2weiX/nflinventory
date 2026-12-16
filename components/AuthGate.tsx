@@ -39,26 +39,26 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-10 border-b border-zinc-200 bg-white/90 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-          <Link href="/" className="font-semibold tracking-tight">🏈 NFL Inventory <span className="text-xs font-normal text-zinc-400">v{version}</span></Link>
-          <nav className="flex flex-wrap gap-1 text-sm">
+      <header className="z-10 border-b border-zinc-200 bg-white/90 backdrop-blur sm:sticky sm:top-0">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2 sm:gap-y-2 sm:py-3">
+          <Link href="/" className="tap gap-1.5 font-semibold tracking-tight">🏈 NFL Inventory <span className="text-xs font-normal text-zinc-500">v{version}</span></Link>
+          <nav className="order-3 flex w-full flex-wrap gap-x-1 text-sm sm:order-2 sm:w-auto sm:gap-1">
             {NAV.map((n) => {
               const active = n.href === "/" ? pathname === "/" : pathname.startsWith(n.href);
               return (
                 <Link key={n.href} href={n.href}
-                  className={`rounded-md px-2.5 py-1 ${active ? "bg-zinc-900 text-white" : "text-zinc-600 hover:bg-zinc-100"}`}>
+                  className={`tap rounded-md px-2.5 py-1 ${active ? "bg-zinc-900 text-white" : "text-zinc-600 hover:bg-zinc-100"}`}>
                   {n.label}
                 </Link>
               );
             })}
           </nav>
-          <button className="ml-auto text-sm text-zinc-500 hover:text-zinc-900" onClick={() => supabase.auth.signOut()}>
+          <button className="tap order-2 ml-auto text-sm sm:order-3 text-zinc-500 hover:text-zinc-900" onClick={() => supabase.auth.signOut()}>
             Sign out
           </button>
         </div>
       </header>
-      <main className="mx-auto max-w-7xl px-4 py-6">{children}</main>
+      <main className="mx-auto max-w-7xl px-4 py-4 sm:py-6">{children}</main>
     </div>
   );
 }
