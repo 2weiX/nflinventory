@@ -160,11 +160,16 @@ def fetch_variants(product_id: str) -> list[dict]:
         conn.close()
 
 
-def app_connection():
+def app_connection(user_id: str | None = None):
     from psycopg import connect  # noqa: PLC0415
     from psycopg.rows import dict_row  # noqa: PLC0415
 
-    uid = env_value("NFL_MCP_USER_ID")
+    if not user_id:
+        user_id = env_value("NFL_MCP_USER_ID")
+    import re as _re
+    if not _re.fullmatch(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", user_id):
+        raise SystemExit("--user must be the app user uuid (Authentication -> Users)")
+    uid = user_id
     if not re.fullmatch(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", uid):
         raise RuntimeError("NFL_MCP_USER_ID must be the user's uuid")
     conn = connect(env_value("NFL_MCP_DB_URL"), options="-c statement_timeout=60000", row_factory=dict_row)
@@ -223,9 +228,10 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--dry-run", action="store_true", help="print what would be written, write nothing")
     ap.add_argument("--set", dest="only", help="only this app set (set_name, case-insensitive)")
+    ap.add_argument("--user", dest="user_id", help="act as this app user uuid (default: NFL_MCP_USER_ID) - two owners run two inventories on this app")
     args = ap.parse_args(argv)
 
-    conn = app_connection()
+    conn = app_connection(args.user_id)
     try:
         with conn.cursor() as cur:
             cur.execute("select year, brand, set_name from public.cards where year is not null and set_name is not null "
