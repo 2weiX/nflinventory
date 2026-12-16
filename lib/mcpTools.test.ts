@@ -80,6 +80,102 @@ test("search_cards neutralises filter syntax in the query", async () => {
   for (const f of filters) assert.equal(f.split(",").length, 6, f); // exactly the six columns we wrote
 });
 
+test("search_cards with no filters sends none: no eq/ilike/or/not/is, default limit 25", async () => {
+  const { db, calls } = fakeDb(() => ({ data: [] }));
+  await callTool("search_cards", {}, db);
+  for (const m of ["eq", "ilike", "or", "not", "is"]) assert.equal(op(calls[0], m), undefined, m);
+  assert.deepEqual(op(calls[0], "limit")?.args, [25]);
+});
+
+test("search_cards that matches nothing answers an empty page with zero totals, not an error", async () => {
+  const { db } = fakeDb(() => ({ data: [], count: 0 }));
+  assert.deepEqual(await callTool("search_cards", { query: "Nobody", status: "personal", set: "Nonexistent" }, db), { total_matches: 0, returned: 0, cards: [] });
+  // no count from the database: the total falls back to the rows returned
+  const noCount = fakeDb(() => ({ data: [{ id: ID, comp_cents: null }] }));
+  assert.deepEqual(await callTool("search_cards", {}, noCount.db), { total_matches: 1, returned: 1, cards: [{ id: ID, comp: null }] });
+});
+
+test("search_cards: a NULL column becomes a null dollar field and a NULL set/parallel is just null in the row", async () => {
+  const { db } = fakeDb(() => ({ data: [{ id: ID, player_names: "A", set_name: null, parallel: null, comp_cents: null, estimate_cents: null, list_price_cents: null }], count: 1 }));
+  const out = (await callTool("search_cards", {}, db)) as { cards: Record<string, unknown>[] };
+  assert.deepEqual([out.cards[0].set_name, out.cards[0].parallel, out.cards[0].comp, out.cards[0].estimate, out.cards[0].list_price], [null, null, null, null, null]);
+});
+
+test("search_cards: has_epid and graded map true/false to not-null / is-null on the right column", async () => {
+  const pairs: [Record<string, unknown>, string, unknown[]][] = [
+    [{ has_epid: true }, "not", ["ebay_epid", "is", null]],
+    [{ has_epid: false }, "is", ["ebay_epid", null]],
+    [{ graded: true }, "not", ["grader", "is", null]],
+    [{ graded: false }, "is", ["grader", null]],
+  ];
+  for (const [args, method, expected] of pairs) {
+    const { db, calls } = fakeDb(() => ({ data: [] }));
+    await callTool("search_cards", args, db);
+    assert.deepEqual(op(calls[0], method)?.args, expected, JSON.stringify(args));
+  }
+  await assert.rejects(callTool("search_cards", { has_epid: "yes" }, fakeDb(() => ({})).db), /has_epid must be true or false/);
+});
+
+test("search_cards: the status filter is an exact eq on status for every valid status, and an unknown status is rejected before any query", async () => {
+  for (const status of ["in_stock", "sold", "personal"]) {
+    const { db, calls } = fakeDb(() => ({ data: [] }));
+    await callTool("search_cards", { status }, db);
+    assert.deepEqual(op(calls[0], "eq")?.args, ["status", status], status);
+    assert.equal(calls[0].ops.filter((o) => o.method === "eq").length, 1, "no other eq filter");
+  }
+  const { db, calls } = fakeDb(() => ({ data: [] }));
+  await assert.rejects(callTool("search_cards", { status: "gone" }, db), /status must be one of/);
+  assert.equal(calls.length, 0, "validation fails before the database is touched");
+});
+
+test("search_cards: there is no year filter - a year argument adds no eq/gte, and a year typed in the query is matched as text on the text columns", async () => {
+  const { db, calls } = fakeDb(() => ({ data: [] }));
+  await callTool("search_cards", { year: 2026 }, db);
+  for (const m of ["eq", "gte", "or", "ilike"]) assert.equal(op(calls[0], m), undefined, m);
+  const q = fakeDb(() => ({ data: [] }));
+  await callTool("search_cards", { query: "2026 chrome" }, q.db);
+  const groups = q.calls[0].ops.filter((o) => o.method === "or").map((o) => String(o.args[0]));
+  assert.equal(groups.length, 2);
+  assert.match(groups[0], /set_name\.ilike\.%2026%/);
+  assert.ok(!groups[0].includes("year"), "year is not one of the searched columns");
+});
+
+test("search_cards: the set filter is a case-insensitive contains (ilike) with filter syntax neutralised", async () => {
+  const { db, calls } = fakeDb(() => ({ data: [] }));
+  await callTool("search_cards", { set: "  Topps_Chrome%,(x) " }, db);
+  assert.deepEqual(op(calls[0], "ilike")?.args, ["set_name", "%Topps Chrome   x%"]);
+});
+
+test("search_cards: the player match is case-insensitive (ilike on player_names) whatever the query's case", async () => {
+  for (const query of ["mendoza", "MENDOZA", "MeNdOzA"]) {
+    const { db, calls } = fakeDb(() => ({ data: [] }));
+    await callTool("search_cards", { query }, db);
+    const f = String(op(calls[0], "or")?.args[0]);
+    assert.match(f, new RegExp(`player_names\\.ilike\\.%${query}%`), query); // ilike is the case-insensitive operator; the word is passed through
+    assert.ok(!/\.like\./.test(f), "never the case-sensitive like");
+  }
+});
+
+test("search_cards: every query word is its own or-group; only the first 8 words count; blank and punctuation-only queries add none", async () => {
+  const run = async (query: string) => {
+    const { db, calls } = fakeDb(() => ({ data: [] }));
+    await callTool("search_cards", { query }, db);
+    return calls[0].ops.filter((o) => o.method === "or");
+  };
+  assert.equal((await run("caleb williams gold")).length, 3);
+  assert.equal((await run("a b c d e f g h i j")).length, 8);
+  assert.equal((await run("   ")).length, 0);
+  // a punctuation-only word becomes an empty pattern, which matches every row: it filters nothing, but it does not crash
+  const punct = await run("),()");
+  assert.equal(punct.length, 1);
+  assert.match(String(punct[0].args[0]), /player_names\.ilike\.%%/);
+});
+
+test("search_cards: a database error is a ToolError, not an empty result", async () => {
+  const { db } = fakeDb(() => ({ error: { message: "statement timeout" } }));
+  await assert.rejects(callTool("search_cards", { query: "x" }, db), /search failed: statement timeout/);
+});
+
 test("get_card returns card, sales and listings", async () => {
   const { db } = fakeDb((c) => ({
     data: c.table === "cards" ? { id: ID, user_id: "u", card_number: "151", cost_cents: 500 } : c.table === "sales" ? [{ id: "s1", price_cents: 4000, fees_cents: 0 }] : [],
@@ -207,6 +303,46 @@ test("inventory_summary: the paged fallback is capped and says the totals are pa
   assert.equal(out.total_cards, 10_000);
   assert.equal(calls.filter((c) => c.table === "cards").length, 10);
   assert.match(out.note, /partial/);
+});
+
+test("inventory_summary on an empty inventory is all zeros, not a crash", async () => {
+  const { db } = fakeDb((c) => (c.table === "card_rollup" ? { data: [] } : { data: [] }));
+  const out = (await callTool("inventory_summary", {}, db)) as ReturnType<typeof summarize>;
+  assert.equal(out.total_cards, 0);
+  assert.deepEqual(out.by_status, {});
+  assert.deepEqual(out.in_stock_by_set, {});
+  assert.deepEqual(out.profit_year_to_date, { year: yearInZone(new Date(), "Europe/Berlin"), sales: 0, revenue: 0, fees_and_shipping: 0, cost: 0, profit: 0 });
+});
+
+test("summarize: NULL year/brand/set group as 'Unknown set', NULL money counts as 0, and sales from other years are excluded from year-to-date", () => {
+  const groups = groupCards([
+    { status: "in_stock", year: null, brand: null, set_name: null, comp_cents: null, estimate_cents: null, cost_cents: null },
+    { status: "in_stock", year: null, brand: null, set_name: null, comp_cents: 300, estimate_cents: 900, cost_cents: 100 },
+  ]);
+  assert.equal(groups.length, 1);
+  const out = summarize(groups, [
+    { sold_at: "2025-12-31", price_cents: 9999, fees_cents: 0, shipping_cents: 0, cost_cents: 0, profit_cents: 9999 },
+    { sold_at: "2026-01-01", price_cents: 1000, fees_cents: 100, shipping_cents: 50, cost_cents: 400, profit_cents: 450 },
+  ], 2026);
+  assert.deepEqual(out.in_stock_by_set, { "Unknown set": { count: 2, value: 3, cost: 1 } });
+  assert.equal(out.profit_year_to_date.sales, 1);
+  assert.equal(out.profit_year_to_date.profit, 4.5);
+  // a sold-only group never shows under in_stock_by_set
+  assert.deepEqual(summarize(groupCards([{ status: "sold", year: 2026, brand: "Topps", set_name: "X", comp_cents: 1, estimate_cents: null, cost_cents: null }]), [], 2026).in_stock_by_set, {});
+});
+
+test("summarize: the year splits in_stock_by_set groups and is the year-to-date filter (a card year is not a sale year)", () => {
+  const card = (year: number | null) => ({ status: "in_stock", year, brand: "Panini", set_name: "Prizm", comp_cents: 100, estimate_cents: null, cost_cents: 50 });
+  const out = summarize(groupCards([card(2025), card(2026), card(2026), card(null)]), [
+    { sold_at: "2026-06-01", price_cents: 1000, fees_cents: 0, shipping_cents: 0, cost_cents: 0, profit_cents: 1000 },
+    { sold_at: "2025-06-01", price_cents: 500, fees_cents: 0, shipping_cents: 0, cost_cents: 0, profit_cents: 500 },
+  ], 2025);
+  assert.deepEqual(Object.keys(out.in_stock_by_set).sort(), ["2025 Panini Prizm", "2026 Panini Prizm", "Panini Prizm"]);
+  assert.equal(out.in_stock_by_set["2026 Panini Prizm"].count, 2);
+  assert.equal(out.profit_year_to_date.year, 2025);
+  assert.equal(out.profit_year_to_date.sales, 1);
+  assert.equal(out.profit_year_to_date.revenue, 5);
+  assert.equal(summarize([], [{ sold_at: "2026-06-01", price_cents: 1, fees_cents: 0, shipping_cents: 0, cost_cents: 0, profit_cents: 1 }], 2027).profit_year_to_date.sales, 0);
 });
 
 test("the year boundary is the owner's, not UTC's", () => {
