@@ -261,12 +261,24 @@ function Row({ item, saving, onChange, onConfirm, onResolve }: { item: Item; sav
     <div className={`card p-3 ${item.state === "saved" ? "opacity-60" : ""}`}>
       <div className="flex flex-col gap-3 sm:flex-row">
         <div className="flex gap-1">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={item.preview} alt={`${item.name} front`} className="h-40 w-1/2 max-w-28 rounded object-contain bg-zinc-100 sm:w-28" />
-          {item.preview2 && (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img src={item.preview2} alt={`${item.name} back`} className="h-40 w-1/2 max-w-28 rounded object-contain bg-zinc-100 sm:w-28" />
-          )}
+          {([["front", item.preview, "finalFront"], ["back", item.preview2, "finalBack"]] as const)
+            .filter(([, src]) => !!src)
+            .map(([side, src, finalKey]) => (
+              <div key={side} className="flex flex-col items-center gap-1">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={src!} alt={`${item.name} ${side}`} className="h-40 w-1/2 max-w-28 rounded object-contain bg-zinc-100 sm:w-28" />
+                {item.state === "ready" && (
+                  <button type="button" title={`Rotate the ${side} 90 counterclockwise - what you see is what gets saved`}
+                    className="text-xs text-zinc-500 hover:text-zinc-900"
+                    onClick={async () => {
+                      const rotated = await rotateDataUrl(src!, 1);
+                      onChange({ [finalKey]: rotated, preview: side === "front" ? rotated : item.preview, preview2: side === "back" ? rotated : item.preview2 } as Partial<Item>);
+                    }}>
+                    ⟲ 90°
+                  </button>
+                )}
+              </div>
+            ))}
         </div>
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs text-zinc-500">
