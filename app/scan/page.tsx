@@ -40,6 +40,10 @@ type Item = {
   pick?: string; // cache id chosen among several variants
   /** WP7: where this card sits on its sheet's work copy, so the final photo can be cut from the original file */
   cut?: CutSpec;
+  /** the file this card was scanned from: keyed on the row, never on the name (scanner apps reuse
+   * one file name for every photo - "ebay.jpeg" twelve times - and a name map then cuts every
+   * card from the LAST file: wrong crop, wrong rotation, and only the truly-last card looks right) */
+  file?: File;
   /** WP7: the FINAL front/back photos (data URLs) cut from the original file; what the photo store receives */
   finalFront?: string;
   finalBack?: string;
@@ -326,7 +330,8 @@ export default function ScanPage() {
   const next = useRef(1);
   const resolutions = useRef<Record<number, Resolution | null>>({});
   // the dropped files by name: the per-card crops are cut after the whole drop is scanned
-  const fileRef = useRef<Map<string, File>>(new Map());
+  // the file per scanned ROW id: immune to duplicate file names across a drop
+  const rowFiles = useRef<Map<number, File>>(new Map());
   // WP3: the scanner's true DPI, a setting on this page (the browser cannot read it)
   const [scanDpi, setScanDpi] = useState(600);
   const scanDpiRef = useRef(600);
@@ -347,7 +352,7 @@ export default function ScanPage() {
     // player-name overlap and merged with orientation voting. Leftovers become
     // normal review rows.
     setMsg(null); // a stale message from the last drop must not describe this one
-    const sheetResults: { id: number; order: number; name: string; preview: string; r: SheetScanResult }[] = [];
+    const sheetResults: { id: number; order: number; name: string; preview: string; r: SheetScanResult; file: File }[] = [];
     const rowsFromCard = (c: SheetScanResult["cards"][number], name: string, preview: string, file?: File, n?: number): Item => ({
       id: next.current++,
       index: c.index,
@@ -366,8 +371,8 @@ export default function ScanPage() {
     const scanOne = async (file: File, order: number) => {
       const id = next.current++;
       const name = file.name || "pasted photo";
-      fileRef.current.set(name, file);
-      setItems((cur) => [...cur, { id, name, preview: "", state: "scanning", form: blank, reviewed: false }]);
+      rowFiles.current.set(id, file);
+      setItems((cur) => [...cur, { id, name, file, preview: "", state: "scanning", form: blank, reviewed: false }]);
       try {
         const { b64, preview, workDpi } = await shrink(file, scanDpiRef.current);
         patch(id, { preview });
@@ -375,7 +380,7 @@ export default function ScanPage() {
           const r = await scanSheet({ b64 }, hint, workDpi);
           // the pile workflow: every sheet photo is scanned, classified by the
           // cards' own side field, and grouped after the whole drop is read
-          sheetResults.push({ id, order, name, preview, r });
+          sheetResults.push({ id, order, name, preview, r, file });
         }
       } catch (e) {
         patch(id, { state: "error", error: e instanceof Error ? e.message : "Scan failed." });
@@ -404,12 +409,12 @@ export default function ScanPage() {
     // each sheet by its cards' side field, pair fronts-groups with backs-groups
     // by player-name overlap, and merge with orientation voting.
     const geometryCard = (c: SheetScanResult["cards"][number]): c is Extract<SheetScanResult["cards"][number], { box: unknown }> => "box" in (c as object);
-    const fileOf = (res: { name: string }): File | undefined => fileRef.current.get(res.name);
+    const fileOf = (res: { file: File }): File => res.file;  // the sheet's OWN file: duplicate names (12 x ebay.jpeg) can no longer cross wires
     const nameOf = (f: ReviewForm) => nameKey(f.player_names);
     const built = new Map<number, Item[]>();
     for (const res of sheetResults) {
       const cards: Item[] = await Promise.all(res.r.cards.map(async (c) => {
-        const row = rowsFromCard(c, res.name, res.preview);
+        const row = rowsFromCard(c, res.name, res.preview, res.file);
         if (!c.image_b64 && row.state === "ready") {
           const f = fileOf(res);
           row.preview = (f ? await cropCard(f, c.index ?? 1, res.r.cards.length) : "") || res.preview;
@@ -481,8 +486,8 @@ export default function ScanPage() {
                 const frontUp = await rotateDataUrl(f.preview, p.front_turns_ccw);
                 const backUp = await rotateDataUrl(b.preview, p.back_turns_ccw);
                 // WP7: the final photos come from the ORIGINAL file; a card that cannot be cut keeps the crop and says so
-                const finF = await cutFinal(fileRef.current.get(f.cut?.fileName ?? ""), f.cut, p.front_turns_ccw);
-                const finB = await cutFinal(fileRef.current.get(b.cut?.fileName ?? ""), b.cut, p.back_turns_ccw);
+                const finF = await cutFinal(f.file, f.cut, p.front_turns_ccw);
+                const finB = await cutFinal(b.file, b.cut, p.back_turns_ccw);
                 const finalFlags = [finF.flag && `front ${finF.flag}`, finB.flag && `back ${finB.flag}`].filter(Boolean) as string[];
                 const finals = { finalFront: finF.url ?? undefined, finalBack: finB.url ?? undefined };
                 // WP6: the back is read first, the front with its fields as context
@@ -511,7 +516,7 @@ export default function ScanPage() {
             const missingBack = pr.unpaired_back.map((i) => backOf(i)).filter(Boolean) as Item[];
             // an unpaired card keeps its own row (not lost, not doubled) and gets its final photo, angle-straightened only
             const withFinal = async (row: Item, side: "finalFront" | "finalBack"): Promise<Item> => {
-              const fin = await cutFinal(fileRef.current.get(row.cut?.fileName ?? ""), row.cut, 0);
+              const fin = await cutFinal(row.file, row.cut, 0);
               return { ...row, ...(fin.url ? { [side]: fin.url } : {}), ...(fin.flag ? { flags: [...(row.flags ?? []), fin.flag] } : {}) };
             };
             for (const row of missingFront) mergedRows.push(await withFinal(row, "finalFront"));
