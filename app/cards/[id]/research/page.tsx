@@ -39,17 +39,15 @@ export default function ResearchPage() {
     loadComps(false);
   }, [id, loadComps]);
 
-  // Pull a fetched comp into the inventory: the clicked price becomes the card's
-  // comp (or estimate) and lands in the value history, like a manual entry would.
-  // RLS scopes the write; source "comps" says where the number came from.
-  const applyComp = async (comp: Comp, field: "comp_cents" | "estimate_cents") => {
+  // Pull a fetched ask into the inventory as the card's ESTIMATE and its value history. Asks are not sales, so
+  // there is deliberately no way to write one into comp_cents (the sold price). One atomic RPC (migration 0015)
+  // writes the card and the history row together; RLS scopes it.
+  const applyAsk = async (comp: Comp) => {
     setMsg(null);
-    const upd = await supabase.from("cards").update({ [field]: comp.price_cents }).eq("id", id);
-    if (upd.error) return setMsg(upd.error.message);
-    const ins = await supabase.from("card_values").insert({ card_id: id, value_cents: comp.price_cents, source: "comps" });
-    if (ins.error && ins.error.code !== "42501") console.error("value history insert failed:", ins.error.message);
-    setCard({ ...card, [field]: comp.price_cents } as Card);
-    setMsg(`Applied ${money(comp.price_cents)} as ${field === "comp_cents" ? "comp" : "estimate"}.`);
+    const wr = await supabase.rpc("set_card_price", { p_card_id: id, p_comp_cents: null, p_estimate_cents: comp.price_cents, p_source: "comps" });
+    if (wr.error) return setMsg(wr.error.message);
+    setCard({ ...card, estimate_cents: comp.price_cents } as Card);
+    setMsg(`Applied ${money(comp.price_cents)} as estimate.`);
   };
 
   if (!card) return <p className="text-sm text-zinc-500">{msg ?? "Loading…"}</p>;
@@ -93,8 +91,7 @@ export default function ResearchPage() {
                     <span className="flex-1 truncate">{c.title || "Listing"}</span>
                   )}
                   <span className="flex items-center gap-2">
-                    <button className="text-xs text-sky-700 underline" onClick={() => applyComp(c, "comp_cents")}>→ comp</button>
-                    <button className="text-xs text-sky-700 underline" onClick={() => applyComp(c, "estimate_cents")}>→ est.</button>
+                    <button className="text-xs text-sky-700 underline" onClick={() => applyAsk(c)}>→ est.</button>
                     <b className="tabular-nums">{money(c.price_cents)}</b>
                   </span>
                 </li>

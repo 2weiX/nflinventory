@@ -1,0 +1,75 @@
+{
+  "_readme": "Public parallel-naming table (S19 decision b). One entry per physical parallel; `names` lists how each naming system spells it: checklist (official checklist/odds page), scp (SportsCardsPro), ebay (listing titles), app (this app's parallel field), cc (the cc catalog). The parallel COLOR identifies rarity across systems (gold = /50). Distinct parallels are never folded together: Gold Geometric Refractor is NOT Gold Wave Refractor. Seed entries; `reviewed: false` means not yet checked against the cc catalog's subset normalization / odds mapping - review before relying on it. Edit this file, not code.",
+  "parallels": [
+    {
+      "id": "gold-wave-refractor",
+      "canonical": "Gold Wave Refractor",
+      "color": "gold",
+      "print_run": 50,
+      "reviewed": true,
+      "names": {
+        "checklist": ["Gold Wave Refractor"],
+        "scp": ["Gold Wave Refractor", "Gold Wave"],
+        "ebay": ["Gold Wave Refractor", "Gold Wave"],
+        "app": ["Gold Wave Refractor", "Gold Wave"],
+        "cc": ["Gold Wave Refractor"]
+      }
+    },
+    {
+      "id": "gold-geometric-refractor",
+      "canonical": "Gold Geometric Refractor",
+      "color": "gold",
+      "print_run": 50,
+      "reviewed": true,
+      "names": {
+        "checklist": ["Gold Geometric Refractor"],
+        "scp": ["Gold Geometric Refractor", "Gold Geometric"],
+        "ebay": ["Gold Geometric Refractor", "Gold Geometric"],
+        "app": ["Gold Geometric Refractor", "Gold Geometric"],
+        "cc": ["Gold Geometric Refractor"]
+      }
+    },
+    {
+      "id": "orange-refractor",
+      "canonical": "Orange Refractor",
+      "color": "orange",
+      "print_run": 25,
+      "reviewed": false,
+      "names": {
+        "checklist": ["Orange Refractor"],
+        "scp": ["Orange Refractor", "Orange"],
+        "ebay": ["Orange Refractor", "Orange"],
+        "app": ["Orange Refractor", "Orange"],
+        "cc": ["Orange Refractor"]
+      }
+    },
+    {
+      "id": "red-refractor",
+      "canonical": "Red Refractor",
+      "color": "red",
+      "print_run": 5,
+      "reviewed": false,
+      "names": {
+        "checklist": ["Red Refractor"],
+        "scp": ["Red Refractor", "Red"],
+        "ebay": ["Red Refractor", "Red"],
+        "app": ["Red Refractor", "Red"],
+        "cc": ["Red Refractor"]
+      }
+    },
+    {
+      "id": "superfractor",
+      "canonical": "Superfractor",
+      "color": "superfractor",
+      "print_run": 1,
+      "reviewed": false,
+      "names": {
+        "checklist": ["Superfractor"],
+        "scp": ["Superfractor"],
+        "ebay": ["Superfractor", "SuperFractor"],
+        "app": ["Superfractor"],
+        "cc": ["Superfractor"]
+      }
+    }
+  ]
+}

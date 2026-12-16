@@ -250,7 +250,7 @@ export default function CardPage() {
         {!isNew && (
           <>
             <ValueHistory cardId={id} onRecorded={(c) => { setMoney((m) => ({ ...m, estimate: centsToInput(c) })); setCard((p) => (p ? { ...p, estimate_cents: c } : p)); }} />
-            <PriceButton cardId={id} onApplied={(c, e) => {
+            <PricingPanel cardId={id} onApplied={(c, e) => {
               if (c) { setMoney((m) => ({ ...m, comp: centsToInput(c) })); setCard((p) => (p ? { ...p, comp_cents: c } : p)); }
               if (e) { setMoney((m) => ({ ...m, estimate: centsToInput(e) })); setCard((p) => (p ? { ...p, estimate_cents: e } : p)); }
             }} />
@@ -264,37 +264,89 @@ export default function CardPage() {
   );
 }
 
-type PriceState =
-  | { kind: "idle" | "working" }
-  | { kind: "done"; comp: number | null; overwrote: number | null; n: number; note?: string }
-  | { kind: "error"; message: string };
+type Asks = { tier: "exact" | "set" | "player"; query: string; comps: { title: string; price_cents: number; url: string | null }[]; median_cents: number };
+type Panel = {
+  sold: { note: string };
+  estimates: { key: "strict" | "relaxed"; method: string; cents: number }[];
+  cc_error: string | null;
+  asks: Asks | null;
+  asks_error: string | null;
+  psa10: { cents: number | null; estimated?: boolean; note?: string };
+  rate_note: string;
+};
+type PanelState = { kind: "idle" | "loading" } | { kind: "ready"; panel: Panel; note?: string } | { kind: "error"; message: string };
 
-/** "Update price from eBay": pulls the current asking prices for THIS card through the
- * harness comps_refresh (overwrite: the owner's explicit click) and writes the median
- * into the card's comp (estimate only if empty). The value history records it. */
-function PriceButton({ cardId, onApplied }: { cardId: string; onApplied: (comp: number | null, estimate: number | null) => void }) {
-  const [state, setState] = useState<PriceState>({ kind: "idle" });
+const TIER_WORDS = { exact: "the exact card", set: "the set tier (right card, any parallel/number)", player: "the player + year tier" } as const;
+
+/** The one pricing button and its panel (S19): sold, platform estimates, the cheapest live eBay asks, the PSA 10.
+ * Tapping a value writes it into the matching card field (comp -> Price, estimate -> Est. price), in euro; the
+ * listing price is never touched. The research page keeps the deep view. */
+function PricingPanel({ cardId, onApplied }: { cardId: string; onApplied: (comp: number | null, estimate: number | null) => void }) {
+  const [state, setState] = useState<PanelState>({ kind: "idle" });
+  const [busy, setBusy] = useState(false);
   const authHeader = async () => ({ authorization: `Bearer ${(await supabase.auth.getSession()).data.session?.access_token ?? ""}` });
 
-  async function run() {
-    setState({ kind: "working" });
-    const res = await fetch(`/api/cards/${cardId}/price`, { method: "POST", headers: await authHeader() });
+  async function open() {
+    setState({ kind: "loading" });
+    const res = await fetch(`/api/cards/${cardId}/pricing`, { method: "POST", headers: await authHeader() });
     const j = await res.json().catch(() => ({}));
-    if (!res.ok) return setState({ kind: "error", message: j.error ?? `The price refresh failed (HTTP ${res.status}).` });
-    setState({ kind: "done", comp: j.comp_cents, overwrote: j.overwrote, n: j.n, note: j.note });
+    if (!res.ok) return setState({ kind: "error", message: j.error ?? `The pricing lookup failed (HTTP ${res.status}).` });
+    setState({ kind: "ready", panel: j as Panel });
+  }
+
+  async function apply(what: "asks" | "estimate_strict" | "estimate_relaxed") {
+    if (state.kind !== "ready") return;
+    setBusy(true);
+    const res = await fetch(`/api/cards/${cardId}/price`, { method: "POST", headers: { ...(await authHeader()), "content-type": "application/json" }, body: JSON.stringify({ apply: what }) });
+    const j = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (!res.ok) return setState({ kind: "ready", panel: state.panel, note: `Not written: ${j.error ?? `HTTP ${res.status}`}` });
+    setState({ kind: "ready", panel: state.panel, note: j.note });
     onApplied(j.comp_cents ?? null, j.estimate_cents ?? null);
   }
 
+  const p = state.kind === "ready" ? state.panel : null;
   return (
     <div className="space-y-2">
-      <button className="btn w-full justify-center" disabled={state.kind === "working"} onClick={run}>
-        {state.kind === "working" ? "Pulling eBay prices…" : "Update price from eBay"}
+      <button className="btn w-full justify-center" disabled={state.kind === "loading" || busy} onClick={open}>
+        {state.kind === "loading" ? "Looking up prices…" : "Pricing"}
       </button>
-      {state.kind === "done" && (
-        <p className="text-xs text-emerald-700">
-          {state.note ?? (state.comp ? `Comp set to ${money(state.comp)} from ${state.n} asking price${state.n === 1 ? "" : "s"}.` : "No asking prices found.")}
-        </p>
+      {p && (
+        <div className="card space-y-2 p-3 text-sm">
+          <div><div className="text-xs font-semibold text-zinc-500">Sold</div><div>{p.sold.note}</div></div>
+          <div>
+            <div className="text-xs font-semibold text-zinc-500">Platform estimate</div>
+            {p.estimates.length ? p.estimates.map((e) => (
+              <div key={e.key} className="flex items-baseline justify-between gap-2">
+                <span className="text-xs text-zinc-500">{e.method}</span>
+                <button disabled={busy} className="text-sky-700 underline tabular-nums" onClick={() => apply(e.key === "strict" ? "estimate_strict" : "estimate_relaxed")}>{money(e.cents)} → est.</button>
+              </div>
+            )) : <div>{p.cc_error ?? "no platform estimate on file"}</div>}
+          </div>
+          <div>
+            <div className="text-xs font-semibold text-zinc-500">eBay asks{p.asks ? ` · ${TIER_WORDS[p.asks.tier]}` : ""}</div>
+            {p.asks ? (
+              <>
+                {p.asks.comps.map((c, i) => (
+                  <div key={i} className="flex items-baseline justify-between gap-2">
+                    {c.url ? <a className="flex-1 truncate text-sky-700 hover:underline" href={c.url} target="_blank" rel="noreferrer">{c.title || "Listing"} ↗</a> : <span className="flex-1 truncate">{c.title || "Listing"}</span>}
+                    <b className="tabular-nums">{money(c.price_cents)}</b>
+                  </div>
+                ))}
+                <button disabled={busy} className="text-xs text-sky-700 underline" onClick={() => apply("asks")}>
+                  Use {money(p.asks.median_cents)} → {p.asks.tier === "exact" ? "comp" : "est."}
+                </button>
+              </>
+            ) : <div>{p.asks_error ?? "no active listings found"}</div>}
+          </div>
+          <div>
+            <div className="text-xs font-semibold text-zinc-500">PSA 10</div>
+            <div>{p.psa10.cents !== null ? `${money(p.psa10.cents)}${p.psa10.estimated ? " (estimate)" : ""}` : p.psa10.note}</div>
+          </div>
+          <p className="text-xs text-zinc-400">{p.rate_note}</p>
+        </div>
       )}
+      {state.kind === "ready" && state.note && <p className="text-xs text-emerald-700">{state.note}</p>}
       {state.kind === "error" && <p className="text-xs text-red-600">{state.message}</p>}
     </div>
   );
