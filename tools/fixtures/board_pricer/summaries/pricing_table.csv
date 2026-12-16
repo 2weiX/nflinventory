@@ -1,0 +1,61 @@
+product,box_kind,team,n_boards,eur_per_box_min,eur_per_box_median,eur_per_box_p75,eur_per_box_max,last90_n,calculable,basis
+Chrome,Blaster,Arizona Cardinals,9,1.0,2.5,4.0,8.0,9,yes,median of 9 boards in 90d
+Chrome,Blaster,Kansas City Chiefs,8,2.0,3.74,4.4,6.9,8,yes,median of 8 boards in 90d
+Chrome,Blaster,Las Vegas Raiders,7,4.0,6.3,8.3,23.3,7,yes,median of 7 boards in 90d
+Chrome,Breaker,Arizona Cardinals,1,1.33,1.33,1.33,1.33,1,no,"1 board(s) - observations only, no fair price"
+Chrome,Breaker,Kansas City Chiefs,1,3.11,3.11,3.11,3.11,1,no,"1 board(s) - observations only, no fair price"
+Chrome,Breaker,Las Vegas Raiders,1,5.6,5.6,5.6,5.6,1,no,"1 board(s) - observations only, no fair price"
+Chrome,Delight,Arizona Cardinals,1,76.5,76.5,76.5,76.5,1,no,"1 board(s) - observations only, no fair price"
+Chrome,Delight,Kansas City Chiefs,1,114.83,114.83,114.83,114.83,1,no,"1 board(s) - observations only, no fair price"
+Chrome,Delight,Las Vegas Raiders,1,133.17,133.17,133.17,133.17,1,no,"1 board(s) - observations only, no fair price"
+Chrome,Hanger,Arizona Cardinals,6,1.75,5.12,6.75,26.0,6,yes,median of 6 boards in 90d
+Chrome,Hanger,Kansas City Chiefs,4,2.0,2.38,6.88,20.0,4,thin,"only 4 boards total - median shown, treat as a range"
+Chrome,Hanger,Las Vegas Raiders,2,2.8,13.4,18.7,24.0,2,thin,"only 2 boards total - median shown, treat as a range"
+Chrome,Hobby,Arizona Cardinals,15,3.8,33.3,49.5,100.0,15,yes,median of 15 boards in 90d
+Chrome,Hobby,Kansas City Chiefs,16,20.25,43.0,48.68,55.2,16,yes,median of 16 boards in 90d
+Chrome,Hobby,Las Vegas Raiders,13,35.0,50.0,59.83,100.0,13,yes,median of 13 boards in 90d
+Chrome,Jumbo,Arizona Cardinals,18,41.25,43.62,46.97,97.5,18,yes,median of 18 boards in 90d
+Chrome,Jumbo,Kansas City Chiefs,17,47.5,69.88,71.0,355.0,17,yes,median of 17 boards in 90d
+Chrome,Jumbo,Las Vegas Raiders,18,58.12,91.12,91.22,375.0,18,yes,median of 18 boards in 90d
+Chrome,Value,Arizona Cardinals,2,2.5,2.62,2.69,2.75,2,thin,"only 2 boards total - median shown, treat as a range"
+Chrome,Value,Kansas City Chiefs,5,0.0,4.0,4.5,5.0,5,yes,median of 5 boards in 90d
+Chrome,Value,Las Vegas Raiders,4,4.0,5.35,5.62,6.0,4,thin,"only 4 boards total - median shown, treat as a range"
+Chrome,hobby,Arizona Cardinals,1,25.0,25.0,25.0,25.0,1,no,"1 board(s) - observations only, no fair price"
+Chrome,hobby,Kansas City Chiefs,1,39.0,39.0,39.0,39.0,1,no,"1 board(s) - observations only, no fair price"
+Chrome,hobby,Las Vegas Raiders,1,46.0,46.0,46.0,46.0,1,no,"1 board(s) - observations only, no fair price"
+Chrome,jumbo,Arizona Cardinals,2,43.0,43.0,43.0,43.0,2,thin,"only 2 boards total - median shown, treat as a range"
+Chrome,jumbo,Kansas City Chiefs,2,68.0,68.0,68.0,68.0,2,thin,"only 2 boards total - median shown, treat as a range"
+Chrome,jumbo,Las Vegas Raiders,2,80.0,80.0,80.0,80.0,2,thin,"only 2 boards total - median shown, treat as a range"
+Chrome,mixed,Arizona Cardinals,26,0.1,7.23,20.48,49.75,26,yes,median of 26 boards in 90d
+Chrome,mixed,Kansas City Chiefs,24,1.71,8.49,29.1,84.0,24,yes,median of 24 boards in 90d
+Chrome,mixed,Las Vegas Raiders,26,3.56,9.38,35.54,103.17,26,yes,median of 26 boards in 90d
+Flagship,Mega,Arizona Cardinals,1,3.5,3.5,3.5,3.5,0,no,"1 board(s) - observations only, no fair price"
+Flagship,Mega,Kansas City Chiefs,1,2.9,2.9,2.9,2.9,0,no,"1 board(s) - observations only, no fair price"
+Flagship,Mega,Las Vegas Raiders,1,5.9,5.9,5.9,5.9,0,no,"1 board(s) - observations only, no fair price"
+Flagship,hobby,Arizona Cardinals,6,4.38,8.52,9.17,10.67,4,thin,"only 6 boards total - median shown, treat as a range"
+Flagship,hobby,Kansas City Chiefs,6,6.5,6.96,7.24,7.97,4,thin,"only 6 boards total - median shown, treat as a range"
+Flagship,hobby,Las Vegas Raiders,6,10.21,13.16,14.62,16.5,4,thin,"only 6 boards total - median shown, treat as a range"
+Flagship,jumbo,Arizona Cardinals,4,15.0,15.75,19.12,22.5,3,thin,"only 4 boards total - median shown, treat as a range"
+Flagship,jumbo,Kansas City Chiefs,4,15.0,16.5,17.0,17.5,3,thin,"only 4 boards total - median shown, treat as a range"
+Flagship,jumbo,Las Vegas Raiders,4,30.0,31.5,32.62,33.75,3,thin,"only 4 boards total - median shown, treat as a range"
+Flagship,mixed,Arizona Cardinals,10,1.7,12.5,19.0,30.0,5,yes,median of 5 boards in 90d
+Flagship,mixed,Kansas City Chiefs,10,1.5,11.0,25.0,40.0,5,yes,median of 5 boards in 90d
+Flagship,mixed,Las Vegas Raiders,10,3.8,24.5,40.02,62.0,5,yes,median of 5 boards in 90d
+Flagship,retail mega,Arizona Cardinals,6,1.0,3.44,4.2,5.0,4,thin,"only 6 boards total - median shown, treat as a range"
+Flagship,retail mega,Kansas City Chiefs,7,1.98,4.0,4.0,6.0,5,yes,median of 5 boards in 90d
+Flagship,retail mega,Las Vegas Raiders,7,3.0,5.8,7.0,8.5,5,yes,median of 5 boards in 90d
+Flagship,retail super,Arizona Cardinals,1,6.4,6.4,6.4,6.4,1,no,"1 board(s) - observations only, no fair price"
+Flagship,retail super,Kansas City Chiefs,1,7.0,7.0,7.0,7.0,1,no,"1 board(s) - observations only, no fair price"
+Flagship,retail super,Las Vegas Raiders,1,10.5,10.5,10.5,10.5,1,no,"1 board(s) - observations only, no fair price"
+Flagship,retail value,Arizona Cardinals,3,1.0,2.0,2.12,2.25,3,thin,"only 3 boards total - median shown, treat as a range"
+Flagship,retail value,Kansas City Chiefs,3,2.0,2.0,2.0,2.0,3,thin,"only 3 boards total - median shown, treat as a range"
+Flagship,retail value,Las Vegas Raiders,3,2.0,2.5,2.79,3.09,3,thin,"only 3 boards total - median shown, treat as a range"
+Inception,Hobby,Arizona Cardinals,8,19.0,23.84,27.62,33.15,8,yes,median of 8 boards in 90d
+Inception,Hobby,Kansas City Chiefs,8,20.0,27.3,32.62,38.0,8,yes,median of 8 boards in 90d
+Inception,Hobby,Las Vegas Raiders,9,32.0,53.0,57.5,58.0,9,yes,median of 9 boards in 90d
+Inception,hobby,Arizona Cardinals,6,25.29,27.6,29.75,39.0,5,yes,median of 5 boards in 90d
+Inception,hobby,Kansas City Chiefs,6,24.65,27.41,28.0,29.5,5,yes,median of 5 boards in 90d
+Inception,hobby,Las Vegas Raiders,6,45.0,47.26,50.0,51.5,5,yes,median of 5 boards in 90d
+Inception,mixed,Arizona Cardinals,36,14.88,24.0,26.0,62.38,36,yes,median of 36 boards in 90d
+Inception,mixed,Kansas City Chiefs,35,15.0,22.0,23.0,41.0,35,yes,median of 35 boards in 90d
+Inception,mixed,Las Vegas Raiders,36,22.38,52.0,60.25,124.88,36,yes,median of 36 boards in 90d

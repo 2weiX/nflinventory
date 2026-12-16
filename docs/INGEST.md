@@ -103,3 +103,20 @@ curl -s -X POST "$APP/api/ingest/boards" \
 The football MCP allows 20 requests a minute: a 32-spot board is about 2 minutes of pacing, a 10-board batch about 20 minutes.
 The hourly run must budget for that, or boards go stale in the queue. Push each board as soon as it is priced (one board per
 POST is fine) rather than one big batch at the end: the app's data-age warning counts from the last push.
+
+## The harness runner: `tools/board_pricer.py`
+
+One pass per run, safe from cron every 30 minutes (`python3 tools/board_pricer.py`; `--dry-run` prints payloads and pushes nothing).
+It reads `~/breakdata-clone` (never writes it), takes open boards (`filling`/`breaking`, not sold out, first seen within
+`--max-age-days`, default 3) plus the links waiting in `GET /api/ingest/requests`, and pushes one board per POST.
+`room_cents` = the summaries' per-box median (`summaries/pricing_table.csv`) x the board's boxes, only for named team spots on
+non-random boards. **Card values** come from the football MCP's `breaks` valuation table (fair value per box per team), one call per
+product x box kind per run, paced under the 20/min cap: `card_cents` = fair per box x boxes, `max_bid_cents` =
+min(card value, room price) - 2.00 (floored at 0). They are filled for named-team spots on non-random boards of a single box kind.
+Needs `FOOTBALL_MCP_TOKEN` (env or `~/.hermes/.env`; `FOOTBALL_MCP_URL` defaults to `http://127.0.0.1:8742/mcp`). If the token is
+missing or the MCP is down the boards still go out with null values (warning on stderr) and the next pass fills them in;
+`--no-card-values` skips the step. The fair-value column is read as EUR per box, the same unit as the pricing table.
+An unchanged board is not re-pushed
+until 90 minutes (10 for live boards) have passed, so the data-age warning stays quiet. A pasted link missing from the scrape, or
+with no box count, is marked `failed` with the reason; one with no spots yet stays `waiting`. `INGEST_TOKEN` comes from the
+environment or `~/.hermes/.env`; a 400/401 prints the body and exits 1 (no retry), network/5xx exits 2.
