@@ -205,6 +205,21 @@ takes 46 to 55 s (`seconds` in the result shows where). That does not fit safely
    which is full resolution. The browser-side `cutFinal` is then not necessary on this path.
 6. **Clean up.** Delete the job folder after the save or after 24 h.
 
+`references/card-scan-splitter/scripts/pair_job.py` is a tested runner for steps 2, 3, 5 and
+6. It uses only the standard library. Wire the three harness tools to its three functions:
+
+| Harness tool | Call | Returns |
+|---|---|---|
+| `split_pair_start` | `pair_job.start(bytes_a, bytes_b, dpi_a, dpi_b)` | the job id, at once. If only `dpi_a` is given it is used for the two files |
+| `split_pair_status` | `pair_job.status(job, previews=True)` | `{"status": "running", "seconds": n}`, or the result of `split_pair.py` plus `preview_b64` for each card side (12 previews of 1000 px: about 3 MB of base64), or `{"status": "error", "message": "timeout: the job was stopped after 180 s"}` |
+| `split_pair_collect` | `pair_job.collect(job, card, side)` | the bytes of the full-resolution JPEG |
+
+`pair_job.cleanup(hours=24)` deletes old job folders. Jobs live in the folder of the
+environment variable `CARD_JOBS_ROOT`. In the result the two inputs are named `a.jpg` and
+`b.jpg` (the first and the second image of `start`): `front_file` tells which one is the front.
+Test from a shell: `python3 pair_job.py start <a> <b> --dpi <a> <b>`, then
+`python3 pair_job.py wait <job>`.
+
 Remove from the scanner path, after the acceptance tests pass: the fall-back to the model
 reply for scanner files, the pairing by drop order, the whole-photo turn from the first
 card's `turns_ccw`, `lib/pilePairing.ts` as the pairing for scans (keep it only if phone
@@ -292,10 +307,13 @@ used the CPU. This was not measured.
 The code that omits the value: `app/scan/page.tsx`, job flow, the line
 `work_dpi: same ? jobWorkDpi(fa.dpi, sa.k) : undefined`.
 
-Quickest correction, page only, no harness change: shrink the two files by the SAME factor
-(compute the factor that each file needs, use the smaller one for the two files). Then one
-`work_dpi` is correct for the two files and the existing `split_pair_start(work_dpi)` call
-works. The per-file values below are the complete correction.
+Correction in the page (v0.5.22, in the same pull request as this section): the job flow
+shrinks the two files by the SAME factor (the larger copy is made again at the smaller
+factor) and ALWAYS sends `work_dpi` = scanner DPI x that factor. The scanner DPI is the file
+header value, or the page field when the header has none. Then one `work_dpi` is correct for
+the two files and the existing `split_pair_start(work_dpi)` call works. This was tested as
+pure logic only (`jobPairWorkDpi`); it was not run in a browser against the live harness.
+The per-file values below are the complete correction.
 
 Changes that follow (they are also in sections 4, 6 and 8):
 
