@@ -8,6 +8,19 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      # Throwaway database for the live RLS tests (lib/rls.test.ts, supabase/tests/rls.sql). CI credentials only.
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       # Dummy values: the suite is hermetic (routeHarness fixtures), but Next
       # build-time module scope reads these.
@@ -21,6 +34,33 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
+      - name: Apply the Supabase shim and every numbered migration
+        env:
+          PGURL: postgres://postgres:postgres@localhost:5432/postgres
+        run: |
+          # What Supabase provides and the migrations assume: roles, the auth schema, auth.users and auth.uid().
+          psql "$PGURL" -v ON_ERROR_STOP=1 -q <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin bypassrls;
+          create role nfl_mcp nologin;
+          create schema auth;
+          create table auth.users (id uuid primary key default gen_random_uuid(), email text);
+          create function auth.uid() returns uuid language sql stable
+            as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+          grant usage on schema public, auth to anon, authenticated, service_role, nfl_mcp;
+          grant execute on function auth.uid() to anon, authenticated, service_role, nfl_mcp;
+          alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+          alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+          alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
+          SQL
+          # apply_0003_to_0006.sql is not numbered (it re-applies 0003-0006) and is deliberately left out.
+          for f in $(ls supabase/migrations/[0-9]*.sql | sort); do
+            echo "applying $f"
+            psql "$PGURL" -v ON_ERROR_STOP=1 -q -f "$f"
+          done
       - run: npm test
+        env:
+          RLS_TEST_DB_URL: postgres://postgres:postgres@localhost:5432/postgres
       - run: npm run typecheck
       - run: npm run build
