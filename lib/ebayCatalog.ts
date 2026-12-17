@@ -146,14 +146,19 @@ export async function lookupCandidates(cardId: string, userId: string, deps: Dep
   const queries = buildQueries(c);
   const notes: string[] = [];
   const found: Candidate[] = [];
+  let catalogFailed = false;
 
   try {
     found.push(...(await catalogSearch(ctx, queries[0], c)));
   } catch (e) {
-    if (e instanceof DraftError && (e.ebayStatus === 401 || e.ebayStatus === 403)) throw e;
-    notes.push("The eBay catalog did not answer; keyword search was used instead.");
+    // A dead token (401) is a reconnect problem the user must see. A 403 is eBay refusing the Catalog API itself (C021).
+    if (e instanceof DraftError && e.ebayStatus === 401) throw e;
+    catalogFailed = true;
+    notes.push(e instanceof DraftError && e.ebayStatus === 403
+      ? "The eBay Catalog API refused access (eBay-side); candidates come from keyword search."
+      : "The eBay catalog did not answer; keyword search was used instead.");
   }
-  if (!found.length) notes.push("The eBay catalog has no product for this card (common for trading cards); candidates come from listings.");
+  if (!found.length && !catalogFailed) notes.push("The eBay catalog has no product for this card (common for trading cards); candidates come from listings.");
 
   let noEpid = 0;
   for (const q of queries) {
