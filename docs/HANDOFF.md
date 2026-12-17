@@ -1,3 +1,10 @@
+## 2026-12-18 00:0x · Ultron (harness, builder wave) · C021: catalog lookup degrades on eBay's API refusal
+Status: Done, merged to main (PR #81), gates re-run by the parent.
+What changed (0.5.25):
+- lib/ebayCatalog.ts: a Catalog API 403 no longer kills the lookup - it becomes a plain note ("eBay-side") and the keyword fallback runs. 401 still throws (reconnect path).
+- Evidence: discussion/claims/C021 - with the same token on 17 Dec, Browse 200 / Taxonomy 200 / Catalog 403 errorId 1100 ACCESS on both marketplaces; the same endpoint answered 204 on 16 Dec; commerce.catalog.readonly is not mintable for the keyset. eBay changed the Catalog API's access, not us.
+- The catalog path returns only if eBay restores access or the keyset gains the catalog scope (owner portal check pending).
+
 ## 2026-12-17 23:5x · Ultron (harness, builder wave) · C020: eBay scope fix
 Status: Done, merged to main (PR #80), gates re-run by the parent.
 What changed (0.5.24):
