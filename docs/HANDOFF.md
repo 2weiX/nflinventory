@@ -1,3 +1,9 @@
+## 2026-12-18 00:5x · Ultron (harness, builder wave) · C022: Accept-Language on every eBay call
+Status: Done, merged to main (PR #90), gates re-run by the parent.
+What changed (0.5.26):
+- lib/ebayDraft.ts (4 call sites) + lib/lotDraft.ts: every eBay Inventory-domain call now sends accept-language: en-US next to content-language. eBay's errorId 25709 "Invalid value for header Accept-Language." fires for requests that carry no such header (owner live report #83; public reports match).
+- Tests assert the PUT and createOffer carry both headers.
+
 ## 2026-12-18 00:0x · Ultron (harness, builder wave) · C021: catalog lookup degrades on eBay's API refusal
 Status: Done, merged to main (PR #81), gates re-run by the parent.
 What changed (0.5.25):
