@@ -1,3 +1,11 @@
+## 2026-12-17 20:55 · Ultron (harness, builder wave via pipeline.py) · C018 + C019 landed from owner ruling "do them all"
+Status: Done, both merged to main, CI green with the new database-backed CI.
+Branches / PRs: claim/c018-scan-url (#76), claim/c019-rls-tests (#77), both review-approved (GPT-6 Sol, one fix round on C019) and gates re-run by the parent.
+What changed (0.5.23):
+- C018: one `harnessMcpUrl` normalizer in lib/ (accepts full-endpoint and base-URL shapes, appends /mcp exactly once); all six HARNESS_SCAN_URL call sites go through it; callHarnessTool no longer appends /mcp itself and now sends the accept header; new same-URL drift test would have caught the original split.
+- C019: in CI a missing RLS_TEST_DB_URL fails instead of skipping (zero-SQL green runs are impossible); tools/rls_live_test.py refuses vacuous passes (only InsufficientPrivilege/FKViolation count as refusals, B's identity is read back after every switch, B must own cards, probe count asserted); supabase/tests/rls.sql covers lot_cards, boards, board_spots, board_requests, board_buys, ebay_alerts, ebay_oauth_states (alerts NULL-user visibility by design, ebay_oauth_states fully opaque, boards select-only); CI runs a postgres:17 service container, applies the shim + every numbered migration, and runs the live RLS tests there.
+- Evidence: discussion/claims/C018 + C019 (owner ruling + fable advisory in C017); PR CI on #77 verified the migration step and the live RLS suite actually executed.
+
 ## 2026-12-17 20:00 · Claude (Cowork session, owner's card-scan-splitter skill) · S15 scan: reference reconciled with the harness results (spawn accepted, golden regenerated, rotation gate analysed)
 Status: Done for the 4 points asked; the rotation gate on the harness is NOT solved by this (see next step)
 Branch / PR: story/S15-golden-regenerated
