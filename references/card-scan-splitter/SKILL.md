@@ -237,6 +237,13 @@ Checked by eye on the contact sheets:
 
 Run time: approximately 15 s for each scan on 1 core (most of it is the coarse search).
 
+## Worker processes
+
+`split_cards.py` and `split_pair.py` start their worker processes with `spawn`
+(`multiprocessing.get_context('spawn')`), not with `fork`. An OpenCV build that uses OpenMP
+hangs in a forked worker. The results are identical with the two start methods (tested on
+the 34 sample scans: same manifest, 172 byte-identical images).
+
 ## Regression test
 
 `tests/golden_manifest.json` is the expected result for the 34 sample scans. After each change:
@@ -247,7 +254,11 @@ python3 tests/compare_manifest.py tests/golden_manifest.json /tmp/out/manifest.j
 ```
 
 The last line must be `PASS`. The unchanged program gives 1 rotation difference (the acetate
-relic card; the expected file has the correct value). Use `--scale S` if the new run used
+relic card; the expected file has the correct value). Each rotation difference is printed
+with "FLAGGED for review" or "NOT flagged". The expected file holds rotations that a person
+checked: regenerate it only on a machine whose output was checked by eye. On an other
+machine, fronts with little text can get an other rotation (pixel values differ a little
+between OpenCV builds, and Tesseract then reads other words). Use `--scale S` if the new run used
 images that are S times the size of the 600 dpi scans.
 
 ## Known limits

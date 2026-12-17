@@ -1,4 +1,5 @@
 {
+ "note": "Expected result for the 34 sample scans (ebay 0 .. ebay 35, 600 dpi). Regenerated on 2026-12-17 with the reference code of main 87dc973 (split_cards.py, spawn workers, --jobs 2) on: tesseract 5.3.4 (leptonica 1.82.0), Python 3.13, opencv-python-headless 5.0.0 (parallel framework pthreads), numpy 2.5.3, scipy 1.18.1, pillow 13.0.0. Checked by eye. One value is corrected by hand: pair 14 card 1 front_turns_ccw is 2 (the program gives 1; the card has text in two directions). So the unchanged program gives exactly 1 rotation difference.",
  "pairs": [
   {
    "pair": 1,
@@ -40,9 +41,9 @@
      "flags": [],
      "front_box": {
       "cx": 1191.0,
-      "cy": 2802.6,
+      "cy": 2802.3,
       "w": 2106.0,
-      "h": 1490.0,
+      "h": 1488.0,
       "angle": -0.4,
       "score": 8.7
      },
@@ -266,17 +267,17 @@
       "score": 8.5
      },
      "back_box": {
-      "cx": 3730.5,
-      "cy": 1100.1,
-      "w": 2104.0,
+      "cx": 3731.2,
+      "cy": 1098.0,
+      "w": 2102.0,
       "h": 1512.0,
-      "angle": -2.0,
+      "angle": -2.4,
       "score": 8.3
      },
      "front_turns_ccw": 3,
      "back_turns_ccw": 3,
      "front_orientation_source": "ocr",
-     "back_text": "DAVID BAILEY SETS COLLEGE TEXAS TECH BORN ORANGE DRAFTED JETS INCEPTION POINT"
+     "back_text": "DAVID BAILEY COLLEGE TEXAS TECH BORN DRAFTED JETS INCEPTION POINT MATER DEI"
     },
     {
      "card": 5,
@@ -460,11 +461,11 @@
      "back": "04_3_back.jpg",
      "flags": [],
      "front_box": {
-      "cx": 1223.0,
-      "cy": 4705.0,
-      "w": 2096.0,
-      "h": 1500.0,
-      "angle": 0.2,
+      "cx": 1222.0,
+      "cy": 4699.0,
+      "w": 2098.0,
+      "h": 1488.0,
+      "angle": 0.0,
       "score": 9.0
      },
      "back_box": {
@@ -477,7 +478,7 @@
      },
      "front_turns_ccw": 3,
      "back_turns_ccw": 3,
-     "front_orientation_source": "ocr2",
+     "front_orientation_source": "ocr",
      "back_text": "RANS NICK SINGLETON ROOKIE AUTOGRAPH CARD FROM TOPPS INCEPTION FOOTBALL TOPPS GUARANTEES"
     },
     {
@@ -748,7 +749,7 @@
       "score": 9.0
      },
      "back_box": {
-      "cx": 1249.4,
+      "cx": 1248.4,
       "cy": 971.3,
       "w": 2096.0,
       "h": 1496.0,
@@ -826,17 +827,17 @@
       "score": 8.6
      },
      "back_box": {
-      "cx": 3640.3,
-      "cy": 1009.0,
+      "cx": 3641.4,
+      "cy": 994.0,
       "w": 2102.0,
-      "h": 1520.0,
-      "angle": -0.6,
+      "h": 1522.0,
+      "angle": -0.4,
       "score": 7.2
      },
      "front_turns_ccw": 3,
      "back_turns_ccw": 3,
      "front_orientation_source": "ocr",
-     "back_text": "KEON COLEMAN COLLEGE FLORIDA STATE BORN OPELOUSAS DRAFTED BILLS INCEPTION POINT KEON"
+     "back_text": "KEON COLEMAN COLLEGE FLORIDA STATE BORN OPELOUSAS DRAFTED BILLS INCEPTION POIN KEON"
     },
     {
      "card": 5,
@@ -957,10 +958,10 @@
      "back": "07_3_back.jpg",
      "flags": [],
      "front_box": {
-      "cx": 1272.3,
-      "cy": 4670.4,
+      "cx": 1273.0,
+      "cy": 4663.4,
       "w": 2130.0,
-      "h": 1520.0,
+      "h": 1506.0,
       "angle": -0.4,
       "score": 9.3
      },
@@ -1243,9 +1244,9 @@
       "score": 8.7
      },
      "back_box": {
-      "cx": 1217.0,
+      "cx": 1216.0,
       "cy": 802.0,
-      "w": 2100.0,
+      "w": 2102.0,
       "h": 1522.0,
       "angle": 0.0,
       "score": 9.0
@@ -1253,7 +1254,7 @@
      "front_turns_ccw": 3,
      "back_turns_ccw": 3,
      "front_orientation_source": "ocr",
-     "back_text": "RHSCP ROOKIE HORE ZON SIGNATURES MIDNIGHT FOOTBA COLE PAYTON PHILADELPHIA EAGLES TOPPS"
+     "back_text": "SIGNATURES MIDNIGHT FOOTBA COLE PAYTON PHILADELPHIA EAGLES TOPPS GUARANTEES THE ITY THE"
     },
     {
      "card": 2,
@@ -1504,11 +1505,11 @@
      "back": "10_5_back.jpg",
      "flags": [],
      "front_box": {
-      "cx": 3689.8,
-      "cy": 2724.5,
-      "w": 2088.0,
-      "h": 1522.0,
-      "angle": -2.8,
+      "cx": 3689.9,
+      "cy": 2724.6,
+      "w": 2084.0,
+      "h": 1518.0,
+      "angle": -2.4,
       "score": 8.7
      },
      "back_box": {
@@ -1877,11 +1878,11 @@
       "score": 9.4
      },
      "back_box": {
-      "cx": 3554.0,
+      "cx": 3555.0,
       "cy": 845.0,
-      "w": 2110.0,
-      "h": 1508.0,
-      "angle": 0.2,
+      "w": 2108.0,
+      "h": 1504.0,
+      "angle": 0.0,
       "score": 8.6
      },
      "front_turns_ccw": 2,
@@ -2385,21 +2386,20 @@
       "score": 9.5
      },
      "back_box": {
-      "cx": 3538.5,
-      "cy": 4414.0,
+      "cx": 3538.3,
+      "cy": 4428.3,
       "w": 2102.0,
-      "h": 1514.0,
-      "angle": -0.4,
+      "h": 1522.0,
+      "angle": -0.2,
       "score": 8.3
      },
      "front_turns_ccw": 3,
      "back_turns_ccw": 0,
      "front_orientation_source": "ocr",
-     "back_text": "THORNTON LAS VEGAS RAIDERS COLLEGE TENNESSEE DRAFTED RAIDERS BORN BALTIMORE REG AVG"
+     "back_text": "THORNTON LAS VEGAS RAIDERS COLLEGE TENNESSEE BORN BALTIMORE REG AVG UNG PROJECTS"
     }
    ]
   }
  ],
- "unpaired_scans": [],
- "note": "Expected result for the 34 sample scans (ebay 0 .. ebay 35, 600 dpi). Produced by split_cards.py and checked by eye. One value was corrected by hand: pair 14 card 1 front_turns_ccw is 2 (the program gives 1)."
+ "unpaired_scans": []
 }
