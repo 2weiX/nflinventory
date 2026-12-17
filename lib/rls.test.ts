@@ -3,6 +3,8 @@
 //    card_id foreign key also pins the owner; every user_id default is the claim expression);
 //  - runs when RLS_TEST_DB_URL is set and psql is installed: supabase/tests/rls.sql against that database, in a
 //    transaction that is rolled back, and a mutation run proving the test goes RED when a policy is dropped.
+//    Outside CI without a database these are skipped; in CI (process.env.CI set) a missing database or psql FAILS,
+//    so a green CI run can never mean "zero SQL executed".
 // See supabase/tests/README.md.
 
 import { test } from "node:test";
@@ -65,9 +67,15 @@ test("static: policies never fall back to a function custom roles cannot call", 
 
 const URL_ = process.env.RLS_TEST_DB_URL;
 const hasPsql = !!URL_ && spawnSync("psql", ["--version"]).status === 0;
-const skip = hasPsql ? false : "set RLS_TEST_DB_URL (a database with migrations applied) and install psql to run the live RLS test";
+const inCI = !!process.env.CI;
+const skip = hasPsql || inCI ? false : "set RLS_TEST_DB_URL (a database with migrations applied) and install psql to run the live RLS test";
 const run = (sql: string) => spawnSync("psql", [URL_!, "-v", "ON_ERROR_STOP=1", "-q", "-f", "-"], { input: sql, encoding: "utf8" });
 const script = readFileSync(`${ROOT}supabase/tests/rls.sql`, "utf8");
+
+test("live: in CI the database and psql are configured (the live tests never skip there)", { skip: inCI ? false : "not in CI" }, () => {
+  assert.ok(URL_, "CI is set but RLS_TEST_DB_URL is not: the live RLS tests would execute zero SQL. Point it at the postgres service (see .github/workflows/ci.yml)");
+  assert.ok(hasPsql, "CI is set and RLS_TEST_DB_URL is set, but psql is not installed: the live RLS tests cannot run");
+});
 
 test("live: rls.sql passes against the database", { skip }, () => {
   const r = run(script);
@@ -81,6 +89,10 @@ test("live: the test goes RED when a policy is dropped, RLS is switched off, or 
     `drop policy "own rows" on public.sales;`,
     `alter table public.lots disable row level security;`,
     `alter table public.sales drop constraint sales_card_owner_fkey;`,
+    `alter table public.boards disable row level security;`,
+    `create policy leak on public.ebay_oauth_states for select to authenticated using (true);`,
+    `create policy leak on public.boards for insert to authenticated with check (true);`,
+    `drop policy "owner reads alerts" on public.ebay_alerts;`,
   ]) {
     const r = run(`begin;\n${mutation}\n${script}`);
     assert.notEqual(r.status, 0, `rls.sql stayed green after: ${mutation}`);
