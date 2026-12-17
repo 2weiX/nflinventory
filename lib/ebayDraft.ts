@@ -324,7 +324,7 @@ async function createDraftOnce(cardId: string, userId: string, deps: Deps): Prom
     .from("listings").select("id, external_id").eq("card_id", c.id).eq("channel", "ebay").eq("status", "draft").limit(1).maybeSingle();
   if (existing?.external_id) {
     // The local row is a claim, eBay is the truth: a draft deleted in Seller Hub must not haunt the card forever.
-    const headers = { authorization: `Bearer ${await conn.access()}`, "content-language": "en-US" };
+    const headers = { authorization: `Bearer ${await conn.access()}`, "content-language": "en-US", "accept-language": "en-US" };
     const live = await ebayFetch(`${base}/offer/${encodeURIComponent(existing.external_id as string)}`, { method: "GET", headers }, f, deps.sleep, { allow404: true });
     if (live.status !== 404) {
       if ((live.body as { status?: string } | null)?.status === "PUBLISHED") {
@@ -346,7 +346,7 @@ async function createDraftOnce(cardId: string, userId: string, deps: Deps): Prom
   const offer = buildOffer(c, sku, deps.env, eurToUsdCents(cents, rate.rate)); // validates the price again inside
   conditionFor(c); // and the grade, likewise
 
-  const headers = { authorization: `Bearer ${await conn.access()}`, "content-type": "application/json", "content-language": "en-US" };
+  const headers = { authorization: `Bearer ${await conn.access()}`, "content-type": "application/json", "content-language": "en-US", "accept-language": "en-US" };
 
   // Look at the SKU's offers BEFORE the inventory-item PUT: that PUT rewrites the item a PUBLISHED listing is
   // built from, so it must never run when the SKU is live. A leftover unpublished offer (a previous attempt
@@ -426,7 +426,7 @@ export async function reconcileDrafts(userId: string, deps: Deps): Promise<Recon
   const out: ReconcileResult = { checked: 0, dropped: [], live: [], failed: 0 };
   const list = (rows ?? []) as { id: string; card_id: string; external_id: string }[];
   if (!list.length) return out;
-  const headers = { authorization: `Bearer ${await conn.access()}`, "content-language": "en-US" };
+  const headers = { authorization: `Bearer ${await conn.access()}`, "content-language": "en-US", "accept-language": "en-US" };
   for (const r of list) {
     try {
       const res = await ebayFetch(`${conn.base}/offer/${encodeURIComponent(r.external_id)}`, { method: "GET", headers }, conn.f, deps.sleep, { allow404: true });
@@ -461,7 +461,7 @@ export async function releaseDraft(cardId: string, userId: string, deps: Deps): 
 
   const conn = await connection(userId, deps);
   const { f, base } = conn;
-  const headers = { authorization: `Bearer ${await conn.access()}`, "content-language": "en-US" };
+  const headers = { authorization: `Bearer ${await conn.access()}`, "content-language": "en-US", "accept-language": "en-US" };
   const offerId = row.external_id as string;
   let ebayOfferDeleted = false;
   if (offerId) {

@@ -23,7 +23,7 @@ async function ebaySession(userId: string, deps: Deps) {
   if (!tok) throw new DraftError("not_connected", "Connect your eBay account first.");
   const f = withDeadline(deps.fetch ?? fetch);
   const access = await userAccessToken(cfg, tok.refresh_token_enc as string, secret, f);
-  const headers = { authorization: `Bearer ${access}`, "content-type": "application/json", "content-language": "en-US" };
+  const headers = { authorization: `Bearer ${access}`, "content-type": "application/json", "content-language": "en-US", "accept-language": "en-US" };
   return { f, headers, base: `${apiBase(cfg)}/sell/inventory/v1` };
 }
 

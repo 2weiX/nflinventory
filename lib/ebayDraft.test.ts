@@ -131,9 +131,9 @@ function fakeDb(opts: { card?: unknown; token?: boolean; existing?: unknown }) {
   return { db, inserts, deletes };
 }
 
-function mockEbay(calls: { url: string; method: string; body?: string }[]) {
+function mockEbay(calls: { url: string; method: string; body?: string; headers?: Record<string, string> }[]) {
   return async (url: string, init?: RequestInit) => {
-    calls.push({ url, method: init?.method ?? "GET", body: init?.body as string | undefined });
+    calls.push({ url, method: init?.method ?? "GET", body: init?.body as string | undefined, headers: init?.headers as Record<string, string> | undefined });
     if (url.includes("bundesbank.de") || url.includes("frankfurter")) {
       // the FX source answers rate 1.0 so the euro cents ride through unchanged
       return new Response('{"base":"EUR","date":"2026-12-14","rates":{"USD":1.0}}', { status: 200 });
@@ -169,6 +169,19 @@ test("happy path: inventory item, unpublished offer, listings row; never publish
   assert.equal(inserts.length, 1);
   assert.equal(inserts[0].table, "listings");
   assert.deepEqual(inserts[0].row, { card_id: card.id, channel: "ebay", external_id: "OFFER-7", status: "draft", title: ebayTitle(card), price_cents: 4500, format: "fixed_price" });
+});
+
+test("C022: the inventory-item PUT and the createOffer POST carry content-language AND accept-language (eBay 25709)", async () => {
+  const { db } = fakeDb({ card, token: true, existing: null });
+  const calls: { url: string; method: string; headers?: Record<string, string> }[] = [];
+  await createDraft(card.id, "u1", { db, env, fetch: mockEbay(calls) });
+  const put = calls.find((c) => c.method === "PUT" && c.url.includes("/inventory_item/"));
+  const post = calls.find((c) => c.method === "POST" && c.url.endsWith("/sell/inventory/v1/offer"));
+  for (const c of [put, post]) {
+    assert.ok(c);
+    assert.equal(c.headers?.["content-language"], "en-US");
+    assert.equal(c.headers?.["accept-language"], "en-US");
+  }
 });
 
 test("title limit: a card whose title is over 80 characters is sent truncated, not rejected; a short one is sent whole", async () => {
