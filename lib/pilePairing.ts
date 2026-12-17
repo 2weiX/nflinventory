@@ -232,6 +232,46 @@ export function pairPile(cards: PileCard[]): PilePairing {
     }
   }
 
+  // the role gate can strand the whole pile: when every card read to a similar text amount and the
+  // reader gave no consistent side field, backOfPair is undecided for EVERY pair and no edge
+  // survives. The evidence is still there (the front's words live on its own back) - so pair on it
+  // directly, and decide the roles per matched card pair instead of per photo up front.
+  // but only when the side field is ABSENT everywhere: when the reader answered and the answers
+  // conflict, the refusal to pair is deliberate (a bad side signal is not evidence).
+  // scans with a different card count still never cross-pair (the splitter's rule)
+  if (!pairs.length && photos.every((p) => p.side === null) && new Set(photos.map((p) => p.slots)).size === 1) {
+    const all = photos.flatMap((p) => p.cards);
+    const ws = new Map(all.map((c) => [c.key, wordSet(c.words)]));
+    const cost: number[][] = all.map((f) => all.map((b) => {
+      if (f.image === b.image) return 99;
+      let hits = [...ws.get(f.key)!].filter((w) => ws.get(b.key)!.has(w)).length;
+      if (normTeam(f.team) && normTeam(f.team) === normTeam(b.team)) hits += 0.5;
+      if (normJersey(f.jersey) && normJersey(f.jersey) === normJersey(b.jersey)) hits += 0.5;
+      return -hits;
+    }));
+    const at = hungarian(cost);
+    const used = new Set<string>();
+    const added = all.map((c, i) => {
+      const j = at[i];
+      if (j < 0 || used.has(c.key) || used.has(all[j].key)) return null;
+      const a = all[i], b = all[j];
+      if (i === j) return null;
+      used.add(a.key);
+      used.add(b.key);
+      const dir = backOfPair({ amount: a.textAmount, side: a.side ?? null }, { amount: b.textAmount, side: b.side ?? null });
+      const [fr, ba] = dir === "a" ? [b, a] : [a, b];
+      const hits = Math.floor(-cost[i][j]);
+      return { front: fr, back: ba, hits, weak: hits < 1 };
+    }).filter((x) => x !== null) as { front: PileCard; back: PileCard; hits: number; weak: boolean }[];
+    for (const m of added) {
+      if (m.hits < 1) continue;
+      pairedCards.add(m.front.key);
+      pairedCards.add(m.back.key);
+      pairs.push({ front: m.front.key, back: m.back.key, relation: "same", uniqueHits: m.hits,
+        flags: m.weak ? ["pairing_by_position_only"] : [] });
+    }
+  }
+
   const byKey = new Map(cards.map((c) => [c.key, c]));
   const backCards = backScope.flatMap((p) => p.cards);
   /** a front that shares 2+ identifying words with a different back, or more than with its own */

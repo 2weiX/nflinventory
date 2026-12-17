@@ -185,3 +185,26 @@ describe("the scanner-app pile: one card per photo, all files named the same, no
     assert.equal(unpairedPlayers.filter((m) => m.startsWith("Fernando")).length, 2, "both Mendoza reads stay unpaired, not corrupted");
   });
 });
+
+describe("the role gate must never strand the whole pile", () => {
+  it("pairs by evidence when every card read to a similar amount and no side field came back (the owner 01:01 failure)", () => {
+    const players = ["Hunter Henry", "Kayshon Boutte", "Caleb Lomu", "Fernando Mendoza", "Fernando Mendoza", "Fernando Mendoza"];
+    const subs = ["206", "203", "368", "INS-20", "GRID-16", "1991-21"];
+    const card = (i: number, img: string, side: "front" | "back") => ({
+      key: `${img}-${i}`, image: img, slots: 6, index: i + 1,
+      words: players[i].toUpperCase().split(" ").concat([subs[i].toUpperCase(), side === "back" ? "STATS" : "RC"]),
+      textAmount: 9, player: players[i], team: i < 3 ? "New England Pat" : "Las Vegas Raiders", side: null,
+    });
+    const cards: PileCard[] = [];
+    players.forEach((_, i) => {
+      cards.push(card(i, "ebay.jpeg", "front"));
+      cards.push(card(i, "ebay 1.jpeg", "back"));
+    });
+    const out = pairPile(cards);
+    assert.equal(out.pairs.length, 6, `expected 6 evidence pairs, got ${out.pairs.length}`);
+    const playerOf = (key: string) => players[Number(key.split("-")[1])];
+    for (const p of out.pairs) {
+      assert.equal(playerOf(p.front).split(" ")[1], playerOf(p.back).split(" ")[1], `players must match: ${p.front} <-> ${p.back}`);
+    }
+  });
+});
