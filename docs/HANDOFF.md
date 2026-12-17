@@ -1,3 +1,14 @@
+## 2026-12-17 14:30 · Claude (Cowork session, owner's card-scan-splitter skill) · S15 scan: replication guide + current reference code
+Status: Done (documentation and reference code only; no app or harness code changed)
+Branch / PR: story/S15-scan-replication-guide
+What changed:
+- NEW `docs/scan-replication-guide.md`: exactly how the working Cowork run does it (procedure, environment versions, result format, what to do for each status and flag, harness/app integration as a job, acceptance tests, rules). Section 1 lists why app v0.5.19 fails where the Cowork run works: the DPI is a manual page field (default 600, min 150) so a file of another DPI gives no boxes and the page uses the model path; sheets pair in drop order with no check; a pair with no shared words is merged; the model path turns the whole photo by the first card's turn; the harness copy of the skill is the 11 Dec version.
+- `references/card-scan-splitter/` replaced by the current version: `geometry.py` has `refine_all` (5 start positions, fit check, retry below fit 45, flags `box_moved_by_retry` / `low_fit`); NEW `scripts/split_pair.py` (ONE pair of sheets -> one JSON result with statuses ok / no_cards / count_mismatch / layout_mismatch, DPI from the header or estimated, full-resolution upright crops + previews + contact sheet); NEW `tests/golden_manifest.json` (expected result for the 34 sample sheets).
+- `references/scan-rebuild-plan.md` points at the guide.
+Evidence: on the Cowork machine, 17 Dec: `split_cards.py` on the 34 sample sheets + `compare_manifest.py` -> PASS (17 pairs, 86 cards, 0 errors, 1 rotation difference). `split_pair.py` on 5 pairs, results in the guide section 9 (600 dpi pair 53 s on 2 cores; wrong --dpi 600 on a 100 dpi pair recovered by estimate; a non-matching pair reports text_matches 0; 6 vs 3 cards reports count_mismatch). NOT run: anything on the harness (its code is not in this repo and was not read); `npm test` (no TS/JS touched).
+Open issues / next step: build guide section 8 on the harness (`split_pair_start` / `split_pair_status` job tools calling `split_pair.py` unchanged), switch /scan to it for 2-file scanner drops, then run acceptance test C. Read the scanner DPI from the original file header in the browser.
+Anything Dennis must do (keys, settings, decisions): drop exactly 2 files per scan (one sheet of fronts, one sheet of backs of the same cards, 600 dpi). Move finished scans out of the scanner folder before the next session: the scanner restarts at `ebay.jpeg` and overwrites one half of an older pair. The harness needs the Tesseract binary.
+
 ## 2026-12-16 · Claude (S16 harness agent) · S16 board prices from the harness: runner (tools/board_pricer.py)
 Status: In progress - runner built and unit-tested; card values NOT verified against the real football MCP; npm gates NOT runnable in this worktree; not pushed, not merged
 Branch / PR: ovn/s16-harness (committed locally only)

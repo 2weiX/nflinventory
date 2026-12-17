@@ -310,6 +310,50 @@ def refine_card(scan, dpi, c, ref_dpi=300.0, narrow_in=0.06, wide_in=0.40, size_
     return best[1]
 
 
+FIT_MIN = 45.0           # refine fit below this = suspect (correct boxes: 46.7 and more in the tests)
+
+
+def refine_all(scan, dpi, cards):
+    """Refine each card. If the fit of a card is low, the coarse position was possibly more than
+    0.4 in off (white card in a clear holder: a holder edge was taken as card edge). Then start
+    the refinement again from positions moved by 0.35 and 0.7 in along each axis, and keep the
+    best fit that does not overlap an other card. A card that stays below FIT_MIN gets
+    low_fit = True (the caller sets a flag)."""
+    out = []
+    for c in cards:
+        # Several starts: the alternating search of refine_card can stop at a wrong position
+        # when it starts 0.15 in or more from the card. Take an other start only if its fit is
+        # clearly better (3.0 or more) and its result is within 0.25 in of the coarse box.
+        # (A small gain far from the coarse box was a wrong position in the tests.)
+        best = refine_card(scan, dpi, c)
+        for dx, dy in ((0.17, 0), (-0.17, 0), (0, 0.17), (0, -0.17)):
+            t = refine_card(scan, dpi, dict(c, cx=c['cx'] + dx * dpi, cy=c['cy'] + dy * dpi))
+            near = max(abs(t['cx'] - c['cx']), abs(t['cy'] - c['cy'])) <= 0.25 * dpi
+            if near and t['fit'] > best['fit'] + 3.0:      # clear gain, and near the coarse box
+                best = t
+        out.append(best)
+    for i, r in enumerate(out):
+        if r['fit'] >= FIT_MIN:
+            continue
+        c = cards[i]
+        w, h = (3.5 * dpi, 2.5 * dpi) if c['w'] > c['h'] else (2.5 * dpi, 3.5 * dpi)
+        if abs(c['w'] * c['h'] - w * h) > 0.1 * w * h:        # not a standard card: keep
+            w, h = c['w'], c['h']
+        best = r
+        for dx in (-0.7, -0.35, 0.0, 0.35, 0.7):
+            for dy in (-0.7, -0.35, 0.0, 0.35, 0.7):
+                if dx == 0 and dy == 0:
+                    continue
+                seed = dict(c, cx=c['cx'] + dx * dpi, cy=c['cy'] + dy * dpi, w=w, h=h)
+                t = refine_card(scan, dpi, seed)
+                if t['fit'] > best['fit'] and all(_overlap(t, o) < 0.15 for j, o in enumerate(out) if j != i):
+                    best = t
+        best['low_fit'] = best['fit'] < FIT_MIN
+        best['moved_by_retry'] = best is not r
+        out[i] = best
+    return out
+
+
 def crop_card(scan, c, margin_px=6):
     """Axis-aligned crop of the card (still in scan orientation, deskewed)."""
     img, _ = _extract(scan, c['cx'], c['cy'], c['w'], c['h'], c['angle'], 1.0, margin=margin_px)
