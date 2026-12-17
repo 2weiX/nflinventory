@@ -56,7 +56,9 @@ const RELATIONS: Relation[] = ["same", "mirror_lr", "mirror_tb"];
 export function wordSet(raw: (string | null | undefined)[]): Set<string> {
   const out = new Set<string>();
   for (const r of raw) {
-    for (const w of (r ?? "").toUpperCase().split(/[^A-Z]+/)) if (w.length >= MIN_WORD) out.add(w);
+    // keep digits and hyphens: card numbers and subset codes ("206", "INS-20", "RVA-CL") are the
+    // strongest identifiers a read carries - stripping them is what let identical-word cards blur
+    for (const w of (r ?? "").toUpperCase().split(/[^A-Z0-9-]+/)) if (w.length >= MIN_WORD && /[A-Z0-9]/.test(w)) out.add(w);
   }
   return out;
 }
@@ -239,36 +241,17 @@ export function pairPile(cards: PileCard[]): PilePairing {
   // but only when the side field is ABSENT everywhere: when the reader answered and the answers
   // conflict, the refusal to pair is deliberate (a bad side signal is not evidence).
   // scans with a different card count still never cross-pair (the splitter's rule)
-  if (!pairs.length && photos.every((p) => p.side === null) && new Set(photos.map((p) => p.slots)).size === 1) {
-    const all = photos.flatMap((p) => p.cards);
-    const ws = new Map(all.map((c) => [c.key, wordSet(c.words)]));
-    const cost: number[][] = all.map((f) => all.map((b) => {
-      if (f.image === b.image) return 99;
-      let hits = [...ws.get(f.key)!].filter((w) => ws.get(b.key)!.has(w)).length;
-      if (normTeam(f.team) && normTeam(f.team) === normTeam(b.team)) hits += 0.5;
-      if (normJersey(f.jersey) && normJersey(f.jersey) === normJersey(b.jersey)) hits += 0.5;
-      return -hits;
-    }));
-    const at = hungarian(cost);
-    const used = new Set<string>();
-    const added = all.map((c, i) => {
-      const j = at[i];
-      if (j < 0 || used.has(c.key) || used.has(all[j].key)) return null;
-      const a = all[i], b = all[j];
-      if (i === j) return null;
-      used.add(a.key);
-      used.add(b.key);
-      const dir = backOfPair({ amount: a.textAmount, side: a.side ?? null }, { amount: b.textAmount, side: b.side ?? null });
-      const [fr, ba] = dir === "a" ? [b, a] : [a, b];
-      const hits = Math.floor(-cost[i][j]);
-      return { front: fr, back: ba, hits, weak: hits < 1 };
-    }).filter((x) => x !== null) as { front: PileCard; back: PileCard; hits: number; weak: boolean }[];
-    for (const m of added) {
-      if (m.hits < 1) continue;
-      pairedCards.add(m.front.key);
-      pairedCards.add(m.back.key);
-      pairs.push({ front: m.front.key, back: m.back.key, relation: "same", uniqueHits: m.hits,
-        flags: m.weak ? ["pairing_by_position_only"] : [] });
+  if (photos.every((p) => p.side === null) && new Set(photos.map((p) => p.slots)).size === 1) {
+    const left = cards.filter((c) => !pairedCards.has(c.key));
+    // the leftovers get the card-level evidence pass whether nothing paired at all or the
+    // split path left a few cards stranded
+    if (pairs.length === 0 || left.length >= 2) {
+      for (const m of evidencePairs(left)) {
+        pairedCards.add(m.front);
+        pairedCards.add(m.back);
+        pairs.push({ front: m.front, back: m.back, relation: "same", uniqueHits: Math.floor(m.hits),
+          flags: m.hits < 2 ? ["pairing_by_position_only"] : [] });
+      }
     }
   }
 
@@ -337,4 +320,42 @@ export function pairSingles(photos: Photo[]): PilePairing {
     unpairedBacks: [],
     backImages: [],
   };
+}
+
+/** Card-level word-evidence pairing for the leftovers: rarity-weighted shared words (a word on
+ * many cards is almost no evidence), team and jersey as small bonuses, the reader's positions as
+ * the tie-break between identical-word cards. One-to-one; a pair needs at least one unique word. */
+export function evidencePairs(pool: PileCard[]): { front: string; back: string; hits: number }[] {
+  if (pool.length < 2) return [];
+  const ws = new Map(pool.map((c) => [c.key, wordSet(c.words)]));
+  const df = new Map<string, number>();
+  for (const w of ws.values()) for (const word of w) df.set(word, (df.get(word) ?? 0) + 1);
+  const rarity = (word: string) => 1 / (df.get(word) ?? 1);
+  const span = Math.max(...pool.flatMap((c) => [c.center?.[0] ?? 0, c.center?.[1] ?? 0]), 1);
+  // greedy mutual-best over rarity-weighted scores: the scale is small (a pile of scans) and the
+  // optimum assignment helper mis-handles the blocked same-photo cells, so take the strongest
+  // evidence first - the true pairs outrank every cross pair by construction
+  const cands: { i: number; j: number; score: number }[] = [];
+  for (let i = 0; i < pool.length; i++) for (let j = i + 1; j < pool.length; j++) {
+    const a = pool[i], b = pool[j];
+    if (a.image === b.image) continue;
+    let hits = [...ws.get(a.key)!].filter((w) => ws.get(b.key)!.has(w)).reduce((n, w) => n + rarity(w), 0);
+    if (normTeam(a.team) && normTeam(a.team) === normTeam(b.team)) hits += 0.25;
+    if (normJersey(a.jersey) && normJersey(a.jersey) === normJersey(b.jersey)) hits += 0.25;
+    if (a.center && b.center) hits -= (Math.hypot(a.center[0] - b.center[0], a.center[1] - b.center[1]) / span) * 0.4;
+    cands.push({ i, j, score: hits });
+  }
+  cands.sort((x, y) => y.score - x.score || x.i - y.i || x.j - y.j);
+  const taken = new Set<number>();
+  const out: { front: string; back: string; hits: number }[] = [];
+  for (const c of cands) {
+    if (c.score < 1 || taken.has(c.i) || taken.has(c.j)) continue;
+    taken.add(c.i);
+    taken.add(c.j);
+    const a = pool[c.i], b = pool[c.j];
+    const dir = backOfPair({ amount: a.textAmount, side: a.side ?? null }, { amount: b.textAmount, side: b.side ?? null });
+    const [fr, ba] = dir === "a" ? [b, a] : [a, b];
+    out.push({ front: fr.key, back: ba.key, hits: c.score });
+  }
+  return out;
 }

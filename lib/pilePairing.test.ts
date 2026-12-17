@@ -208,3 +208,37 @@ describe("the role gate must never strand the whole pile", () => {
     }
   });
 });
+
+describe("identical-word cards (one player, several subsets) attribute correctly", () => {
+  it("the subset and card-number words separate the three Mendozas", () => {
+    const subs = ["INS-20", "GRID-16", "1991-21"];
+    const mk = (img: string, i: number) => ({
+      key: `${img}-${i}`, image: img, slots: 6, index: i + 1,
+      words: ["FERNANDO", "MENDOZA", subs[i], "LAS", "VEGAS", "RAIDERS"],
+      textAmount: 9, player: "Fernando Mendoza", team: "Las Vegas Raiders", side: null,
+    });
+    const cards: PileCard[] = [];
+    subs.forEach((_, i) => { cards.push(mk("ebay.jpeg", i)); cards.push(mk("ebay 1.jpeg", i)); });
+    const out = pairPile(cards);
+    assert.equal(out.pairs.length, 3);
+    for (const p of out.pairs) {
+      const fsub = p.front.split("-")[1], bsub = p.back.split("-")[1];
+      assert.equal(fsub, bsub, `same subset must pair: ${p.front} <-> ${p.back}`);
+    }
+  });
+  it("with no subset words at all, the reader's positions break the tie", () => {
+    const mk = (img: string, i: number) => ({
+      key: `${img}-${i}`, image: img, slots: 6, index: i + 1,
+      words: ["FERNANDO", "MENDOZA"], textAmount: 9, player: "Fernando Mendoza",
+      team: "Las Vegas Raiders", side: null, center: [100 + i * 200, 150] as [number, number],
+    });
+    const cards: PileCard[] = [];
+    subs3().forEach((_, i) => { cards.push(mk("ebay.jpeg", i)); cards.push(mk("ebay 1.jpeg", i)); });
+    const out = pairPile(cards);
+    for (const p of out.pairs) {
+      const fi = Number(p.front.split("-")[1]), bi = Number(p.back.split("-")[1]);
+      assert.equal(fi, bi, `same position must pair: ${p.front} <-> ${p.back}`);
+    }
+  });
+});
+const subs3 = () => [0, 1, 2];

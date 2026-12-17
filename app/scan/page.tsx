@@ -586,7 +586,7 @@ export default function ScanPage() {
         const fieldCount = Object.values(f).filter((v) => (typeof v === "string" ? v.trim() !== "" : v === true)).length;
         return {
           key: String(row.id), image, index: row.index, slots,
-          words: [...textWords, f.player_names, f.team],
+          words: [...textWords, f.player_names, f.team, f.subset, f.card_number, f.brand],
           textAmount: textWords.length || fieldCount,
           player: f.player_names, team: f.team, jersey: f.jersey_number, side: c?.side ?? null,
         };
