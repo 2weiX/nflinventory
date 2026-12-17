@@ -455,8 +455,11 @@ export default function ScanPage() {
     }
     // Stage 2 (WP4): geometry replies pair through the harness pair_sheets -
     // positions, turns and flags come from measured code, not from reads.
+    // The measured pairing needs resolution: below ~300 dpi the OCR words are too
+    // noisy and the layout match mispairs (proven 5-of-6 wrong on ~100 dpi files).
+    // Those drops go to the pile path, where the model reads carry the evidence.
     const geometryReply = (r: SheetScanResult): boolean =>
-      Array.isArray(r.cards) && r.cards.length > 0 && "box" in (r.cards[0] as object);
+      Array.isArray(r.cards) && r.cards.length > 0 && "box" in (r.cards[0] as object) && (r.dpi ?? 0) >= 300;
     if (sheetResults.length === 1 && geometryReply(sheetResults[0].r)) {
       // one located sheet: the rows have measured boxes but no fields until a backs sheet pairs with it
       const n = sheetResults[0].r.cards.length;
