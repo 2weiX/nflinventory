@@ -4,6 +4,7 @@
 
 import { base64Bytes, MEDIA_TYPES, ScanError, scanCard, type Env, type ScanResult, type CardCandidate } from "./cardScan.ts";
 import { createLimiter } from "./rateLimit.ts";
+import type { JobStatus } from "./scanJob.ts";
 import { splitSheet, type SplitResult } from "./sheetSplit.ts";
 
 export type ScanDeps = {
@@ -19,13 +20,15 @@ export type ScanDeps = {
   harnessPair?: ReturnType<typeof harnessPairFromEnv>;
   /** WP6: one read per card pair. */
   harnessReadPair?: ReturnType<typeof harnessReadPairFromEnv>;
+  /** S15 job flow: the harness split_pair_start / _status / _collect tools. */
+  harnessPairJob?: ReturnType<typeof harnessPairJobFromEnv>;
   now?: () => number;
   /** Sheet mode: the crop service and the single-card scan, injectable for tests. */
   splitSheet?: (image: Buffer, mediaType: string, opts?: { scanScale?: number; rows?: number; cols?: number }) => Promise<SplitResult>;
   scan?: typeof scanCard;
 };
 
-export type ScanBody = { image_b64?: unknown; media_type?: unknown; hint?: unknown; sheet?: unknown; scan_scale?: unknown; rows?: unknown; cols?: unknown; work_dpi?: unknown; pair?: { sheet_a: unknown; sheet_b: unknown }; read_pair?: { front_b64: unknown; back_b64: unknown } } | null;
+export type ScanBody = { image_b64?: unknown; media_type?: unknown; hint?: unknown; sheet?: unknown; scan_scale?: unknown; rows?: unknown; cols?: unknown; work_dpi?: unknown; job?: { action?: unknown; a_b64?: unknown; b_b64?: unknown; work_dpi?: unknown; job?: unknown; card?: unknown; n?: unknown }; pair?: { sheet_a: unknown; sheet_b: unknown }; read_pair?: { front_b64: unknown; back_b64: unknown } } | null;
 
 /** S15d: the harness scan (nfl-mcp scan_sheet). Returns the reply JSON verbatim. */
 export type HarnessFeedback = (
@@ -125,6 +128,25 @@ export function harnessReadPairFromEnv(env: Env, f: typeof fetch = fetch) {
     // a reader failure on one card rides the reply ({ candidate: null, error }): the client shows it verbatim
     if (r.error && !("candidate" in r)) throw new Error(harnessErrorText(r.error, "read_pair failed"));
     return r as unknown as { candidate: Record<string, unknown> | null; error?: string; flags?: string[]; front_read?: Record<string, unknown> | null };
+  };
+}
+
+/** S15 job flow: split_pair_start / split_pair_status / split_pair_collect. Each call is fast (55 s abort
+ * like every harness call); the JOB holds the long work. */
+export function harnessPairJobFromEnv(env: Env, f: typeof fetch = fetch) {
+  const call = async (tool: string, args: Record<string, unknown>) => {
+    const r = await callHarnessTool(env, f, tool, args);
+    if (r.error) throw new Error(harnessErrorText(r.error, `${tool} failed`));
+    return r;
+  };
+  return {
+    startJob: async (aB64: string, bB64: string, workDpi?: number): Promise<{ job: string }> => {
+      const r = await call("split_pair_start", { image_a_b64: aB64, image_b_b64: bB64, media_type: "image/jpeg", ...(workDpi ? { work_dpi: workDpi } : {}) });
+      if (typeof r.job !== "string" || !r.job) throw new Error("split_pair_start returned no job id");
+      return { job: r.job };
+    },
+    jobStatus: async (job: string): Promise<JobStatus> => (await call("split_pair_status", { job })) as unknown as JobStatus,
+    collect: async (user: string, job: string, card: string, n: number): Promise<void> => { await call("split_pair_collect", { job, user, card, n }); },
   };
 }
 
@@ -286,6 +308,8 @@ export const SCAN_LIMIT = 20;
 export const SCAN_WINDOW_MS = 60_000;
 const scanLimiter = createLimiter(SCAN_LIMIT, SCAN_WINDOW_MS);
 
+const jobPollLimiter = createLimiter(60, SCAN_WINDOW_MS);
+
 export const rateLimited = (userId: string, now: number): boolean => scanLimiter.limited(userId, now);
 
 /** `readBody` is only called after sign-in and the rate limit pass, so an unauthenticated request never has its body consumed. */
@@ -297,9 +321,9 @@ export async function handleScan(
   const token = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
   const userId = token ? await deps.getUser(token) : null;
   if (!userId) return { status: 401, json: { error: "Not signed in." } };
-  if (rateLimited(userId, (deps.now ?? Date.now)())) {
-    return { status: 429, json: { error: `Too many scans: the limit is ${SCAN_LIMIT} per minute. Wait a moment and try again.` } };
-  }
+  const nowMs = (deps.now ?? Date.now)();
+  const tooMany = { status: 429, json: { error: `Too many scans: the limit is ${SCAN_LIMIT} per minute. Wait a moment and try again.` } };
+  // job status polls (every 3 s while a job runs) would eat the scan budget: they have their own, wider window
   let body: ScanBody;
   try {
     body = await readBody();
@@ -307,6 +331,8 @@ export async function handleScan(
     if (e instanceof ScanError) return { status: e.status, json: { error: e.message } };
     throw e;
   }
+  const polling = !!body && typeof body.job === "object" && body.job !== null && body.job.action === "status";
+  if (polling ? jobPollLimiter.limited(userId, nowMs) : rateLimited(userId, nowMs)) return tooMany;
   // the harness contract caps the hint at 300 characters: cut it here, once, for every path below
   if (body && typeof body.hint === "string" && body.hint.length > MAX_HINT_CHARS) body.hint = body.hint.slice(0, MAX_HINT_CHARS);
   if (body && body.read_pair && typeof body.read_pair === "object") {
@@ -324,6 +350,7 @@ export async function handleScan(
       return { status: 502, json: { error: `The pair read failed: ${e instanceof Error ? e.message : String(e)}` } };
     }
   }
+  if (body && body.job && typeof body.job === "object") return handleJob(body.job, userId, deps);
   if (body && body.pair && typeof body.pair === "object") {
     // A pair body carries two locate_sheet replies: if a caller sends them with the
     // crop images still in, the body can exceed the ~4.5 MB request cap - the edge
@@ -357,6 +384,38 @@ export async function handleScan(
   } catch (e) {
     if (e instanceof ScanError) return { status: e.status, json: { error: e.message } };
     return { status: 500, json: { error: "Scan failed. Try again." } };
+  }
+}
+
+/** S15 job flow: start / status / collect, each one fast harness call. */
+async function handleJob(j: NonNullable<NonNullable<ScanBody>["job"]>, userId: string, deps: ScanDeps): Promise<{ status: number; json: ScanReply }> {
+  const env = deps.env ?? process.env;
+  const jobs = deps.harnessPairJob
+    ?? (env.HARNESS_SCAN_URL && env.NFL_MCP_TOKEN ? harnessPairJobFromEnv(env, deps.fetch ?? fetch) : null);
+  if (!jobs) return { status: 503, json: { error: "The measured engine needs the harness, which is not configured.", unavailable: true } };
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  try {
+    if (j.action === "start") {
+      if (!str(j.a_b64) || !str(j.b_b64)) return { status: 400, json: { error: "job start needs a_b64 and b_b64." } };
+      const dpi = typeof j.work_dpi === "number" && j.work_dpi > 0 ? j.work_dpi : undefined;
+      return { status: 200, json: (await jobs.startJob(str(j.a_b64), str(j.b_b64), dpi)) as unknown as ScanReply };
+    }
+    if (j.action === "status") {
+      if (!str(j.job)) return { status: 400, json: { error: "job status needs a job id." } };
+      return { status: 200, json: (await jobs.jobStatus(str(j.job))) as unknown as ScanReply };
+    }
+    if (j.action === "collect") {
+      const n = Number(j.n);
+      if (!str(j.job) || !/^[0-9a-fA-F-]{36}$/.test(str(j.card)) || !Number.isInteger(n) || n < 1) {
+        return { status: 400, json: { error: "job collect needs job, card (an id) and n." } };
+      }
+      // the user is the signed-in caller, never a body field
+      await jobs.collect(userId, str(j.job), str(j.card), n);
+      return { status: 200, json: { ok: true } as unknown as ScanReply };
+    }
+    return { status: 400, json: { error: "Unknown job action." } };
+  } catch (e) {
+    return { status: 502, json: { error: `The measured engine failed: ${e instanceof Error ? e.message : String(e)}` } };
   }
 }
 

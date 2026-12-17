@@ -2,7 +2,7 @@
 // With sheet:true the photo is split into cards first (lib/sheetSplit); the reply is { sheet, cards: [{ bbox, result | error }] }.
 // Never writes to the database; the review UI saves a confirmed card through the normal add-card path.
 // The client downscales before upload (Anthropic caps an image at 5 MB; lib/cardScan rejects bigger ones).
-// Signed in first (401), then 20 scans a minute per user (429), and only then is the body read.
+// Signed in first (401), then the body is read and 20 scans a minute per user are allowed (429); job status polls have their own window.
 
 import { createClient } from "@supabase/supabase-js";
 import { scanRequest } from "@/lib/scanHandler";

@@ -9,6 +9,15 @@ Evidence: on the Cowork machine, 17 Dec: `split_cards.py` on the 34 sample sheet
 Open issues / next step: build guide section 8 on the harness (`split_pair_start` / `split_pair_status` job tools calling `split_pair.py` unchanged), switch /scan to it for 2-file scanner drops, then run acceptance test C. Read the scanner DPI from the original file header in the browser.
 Anything Dennis must do (keys, settings, decisions): drop exactly 2 files per scan (one sheet of fronts, one sheet of backs of the same cards, 600 dpi). Move finished scans out of the scanner folder before the next session: the scanner restarts at `ebay.jpeg` and overwrites one half of an older pair. The harness needs the Tesseract binary.
 
+## 2026-12-17 · Claude Sonnet 5.5 · S15 job scan flow (app half of guide section 8)
+Status: In progress (not run against the live harness)
+Branch / PR: ovn/s15-jobscan, local commit, not pushed
+What changed: lib/scanJob.ts (header DPI, eligibility, rows, polling, collect-or-cut), lib/scanHandler.ts (harnessPairJobFromEnv + `job` body: start/status/collect, user from the session), app/scan/page.tsx (two sheet-like files -> job flow, label "Scanner pair processed by the measured engine", read_pair per row, collect on confirm, fallback to the per-file path on no_cards/count_mismatch/layout_mismatch or any job failure).
+Deviations from the brief: (1) the two work copies share one request and Vercel caps a body at ~4.5 MB, so each is shrunk to 2.1 MB base64 (not 4.5 MB); work_dpi is sent only when both headers carry a DPI and both copies were scaled alike. (2) Previews are NOT rotated client-side: they are already upright (split_pair.py saves them after the turns), and turns_ccw is the turn already applied, so rotating on turns_ccw != 0 would double-rotate. (3) The scan rate limit now runs after the body is read, so job status polls (every 3 s) get their own 60/min window instead of eating the 20/min scan budget. (4) A row the owner rotated by hand skips collect (it would drop the rotation) and uploads the browser copy. (5) Tests use node:test like the rest of the repo, not vitest.
+Evidence: npm test 502 pass / 0 fail, typecheck and build green. No live harness call was made.
+Open issues / next step: acceptance test C (one 600 dpi pair end to end, time from drop to rows) on the live app.
+Anything Dennis must do: nothing.
+
 ## 2026-12-16 · Claude (S16 harness agent) · S16 board prices from the harness: runner (tools/board_pricer.py)
 Status: In progress - runner built and unit-tested; card values NOT verified against the real football MCP; npm gates NOT runnable in this worktree; not pushed, not merged
 Branch / PR: ovn/s16-harness (committed locally only)
