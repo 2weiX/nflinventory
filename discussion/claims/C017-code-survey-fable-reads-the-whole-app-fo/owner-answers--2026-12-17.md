@@ -45,3 +45,20 @@ type: owner-answers
    database on every push so RLS drift is caught automatically. Cost: CI needs
    a scratch database (second Supabase project or local container). Decision
    is whether that cost is wanted.
+
+# Addendum, later 17 Dec (owner answer to Q4)
+
+**Q4 DECIDED.** The lot publish path is INTENDED. Owner wording: "MCP can not
+create drafts visible to web sadly, so yes I'd like to create drafts but need
+the app to be able to show them to me."
+
+Reading of the ruling:
+- Drafts stay the currency of the eBay integration; publishing a lot through
+  the app's own publish route (human-confirmed, `app/api/lots/[id]/publish`)
+  is the accepted exception. AGENTS.md gets that exception written down (doc
+  change follows the loop's bridge rule, not this note).
+- NEW WANT filed as a story: the app must SHOW eBay drafts to the owner,
+  including drafts that MCP/Claude created outside the app's own createDraft
+  flow. Today those are invisible in the UI, which is why the publish route
+  grew in the first place.
+
