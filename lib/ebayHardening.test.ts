@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createDraft, createOfferOnce, DraftError, ebayFetch, reconcileDrafts, withDeadline } from "./ebayDraft.ts";
-import { authorizeUrl, decrypt, ebayConfig, encrypt, EbayAuthError, refreshAccessToken, refreshExpiry } from "./ebayAuth.ts";
+import { authorizeUrl, decrypt, ebayConfig, encrypt, EbayAuthError, refreshAccessToken, refreshExpiry, SCOPES } from "./ebayAuth.ts";
 import { consumeOAuthState, createOAuthState, OAUTH_STATE_TTL_MS } from "./ebayOAuthState.ts";
 import { recordEraseAlert } from "./ebayDeletion.ts";
 import { createLimiter, createSharedLimiter } from "./rateLimit.ts";
@@ -204,6 +204,22 @@ test("createDraft: a dead grant says reconnect, a blip says retry and does not a
   await assert.rejects(createDraft(card.id, "u1", { db: memDb(seed()).db, env, fetch: dead.f, sleep: noSleep }), (e: unknown) => e instanceof DraftError && e.code === "not_connected");
   const blip = fakeEbay({ tokenReply: () => new Response("{}", { status: 502 }) });
   await assert.rejects(createDraft(card.id, "u1", { db: memDb(seed()).db, env, fetch: blip.f, sleep: noSleep }), (e: unknown) => e instanceof DraftError && e.code === "ebay_error" && !/Connect your eBay account again/.test(e.message) && /temporary/.test(e.message));
+});
+
+test("scopes: the grant covers inventory, identity and api_scope, and the consent URL asks for all three", () => {
+  const all = ["https://api.ebay.com/oauth/api_scope/sell.inventory", "https://api.ebay.com/oauth/api_scope/commerce.identity.readonly", "https://api.ebay.com/oauth/api_scope"];
+  for (const sc of all) assert.ok(SCOPES.includes(sc), sc);
+  const asked = new URL(authorizeUrl(ebayConfig(env)!, "st")).searchParams.get("scope")!.split(" ");
+  assert.deepEqual([...asked].sort(), [...all].sort());
+});
+
+test("refresh: invalid_scope is its own kind and createDraft says reconnect, not 'server setting'", async () => {
+  await assert.rejects(refreshWith(400, { error: "invalid_scope" }), (e: unknown) => e instanceof EbayAuthError && e.kind === "invalid_scope");
+  const eb = fakeEbay({ tokenReply: () => new Response('{"error":"invalid_scope","error_description":"exceeds the scope granted to the client"}', { status: 400 }) });
+  await assert.rejects(
+    createDraft(card.id, "u1", { db: memDb(seed()).db, env, fetch: eb.f, sleep: noSleep }),
+    (e: unknown) => e instanceof DraftError && e.code === "not_connected" && /renewed once/.test(e.message) && /connect again/.test(e.message) && !/server setting/.test(e.message),
+  );
 });
 
 test("refresh expiry: ok / soon (30 days) / expired / unknown", () => {

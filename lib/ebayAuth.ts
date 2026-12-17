@@ -9,6 +9,7 @@ export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 export const SCOPES = [
   "https://api.ebay.com/oauth/api_scope/sell.inventory",
   "https://api.ebay.com/oauth/api_scope/commerce.identity.readonly",
+  "https://api.ebay.com/oauth/api_scope", // the catalog lookup (lib/ebayCatalog.ts) mints with this one
 ];
 
 export type EbayConfig = { clientId: string; clientSecret: string; runame: string; sandbox: boolean };
@@ -80,8 +81,8 @@ export function safeReturnPath(p: string | null | undefined): string {
 
 export type TokenResult = { accessToken: string; refreshToken?: string; refreshExpiresIn?: number };
 
-/** Why a token call failed: `invalid_grant` = the grant is dead, reconnect; `transient` = eBay or the network, retry. */
-export type EbayAuthFailure = "invalid_grant" | "transient" | "other";
+/** Why a token call failed: `invalid_grant` = the grant is dead, reconnect; `invalid_scope` = the stored grant predates a scope we now ask for, reconnect; `transient` = eBay or the network, retry. */
+export type EbayAuthFailure = "invalid_grant" | "invalid_scope" | "transient" | "other";
 
 export class EbayAuthError extends Error {
   kind: EbayAuthFailure;
@@ -107,7 +108,7 @@ async function tokenRequest(c: EbayConfig, body: Record<string, string>, f: Fetc
   }
   const j = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok || typeof j.access_token !== "string") {
-    const kind: EbayAuthFailure = j.error === "invalid_grant" ? "invalid_grant" : res.status === 429 || res.status >= 500 ? "transient" : "other";
+    const kind: EbayAuthFailure = j.error === "invalid_grant" ? "invalid_grant" : j.error === "invalid_scope" ? "invalid_scope" : res.status === 429 || res.status >= 500 ? "transient" : "other";
     throw new EbayAuthError(kind, `eBay sign-in failed: ${String(j.error_description ?? j.error ?? res.status)}`);
   }
   return {
