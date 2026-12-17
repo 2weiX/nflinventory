@@ -1,3 +1,11 @@
+## 2026-12-17 · Claude Sonnet 5.5 · S15 job scan flow: Vitest suite (review fixes)
+Status: In progress - BLOCKED on package files; Vitest suite written but NOT wired into `npm test`, gates NOT re-run
+Branch / PR: ovn/s15-jobscan, local, not pushed
+What changed: NEW `lib/scanJob.vitest.ts` (the brief's named cases, harness mocked at the fetch transport) and `vitest.config.mts` (includes only `lib/**/*.vitest.ts`, so node:test files are untouched). The earlier node:test coverage of the job flow stays.
+Evidence: none new. In this worktree `package.json`, `package-lock.json` and `node_modules` are read-only mounts (EROFS on touch, `npm install -D vitest`, and `--package-lock-only`), so vitest could not be added and the suite has never been run. typecheck, `npm test` and `npm run build` were NOT re-run after this change; the 506-pass figure in the entry below predates the Vitest files.
+Open issues / next step: on a checkout where package files are writable: `npm install -D vitest`, set `"test": "node --test lib/*.test.ts && vitest run"`, commit package.json + package-lock.json, then run `npm run typecheck && npm test && npm run build`. Expect to fix anything the first Vitest run shows (it has never executed); `lib/*.vitest.ts` must also pass typecheck (vitest types).
+Anything Dennis must do (keys, settings, decisions): make package.json / package-lock.json writable for this worktree (or run the steps above elsewhere).
+
 ## 2026-12-17 14:30 · Claude (Cowork session, owner's card-scan-splitter skill) · S15 scan: replication guide + current reference code
 Status: Done (documentation and reference code only; no app or harness code changed)
 Branch / PR: story/S15-scan-replication-guide
