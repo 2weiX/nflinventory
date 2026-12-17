@@ -93,6 +93,13 @@ export function jobWorkDpi(headerDpiValue: number | null, resizeFactor: number):
   return headerDpiValue ? Math.round(headerDpiValue * resizeFactor * 100) / 100 : undefined;
 }
 
+/** The ONE work_dpi of a job pair: both scanner DPIs equal and both copies resized by the same factor.
+ * undefined when that does not hold - one number would then be wrong for one of the two files. */
+export function jobPairWorkDpi(dpiA: number, dpiB: number, kA: number, kB: number): number | undefined {
+  if (!(dpiA > 0) || !(dpiB > 0) || Math.abs(dpiA - dpiB) >= 1 || Math.abs(kA - kB) >= 0.001) return undefined;
+  return Math.round(dpiA * kA * 100) / 100;
+}
+
 export const dataUrl = (b64: string) => `data:image/jpeg;base64,${b64}`;
 
 /** Where one side's box lives: which upload (0 = the first file sent, 1 = the second) and the box on its work copy. */

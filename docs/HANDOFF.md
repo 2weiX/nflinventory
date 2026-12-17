@@ -1,3 +1,20 @@
+## 2026-12-17 18:00 · Claude (Cowork session, owner's card-scan-splitter skill) · S15 scan: cause of the "measured engine took longer than 8 minutes" failure; corrected split_pair.py, job runner, page fix (0.5.22)
+Status: In progress (reference programs tested on the Cowork machine; the page fix is unit-tested only; the HARNESS must still take the new files - see next step 1)
+Branch / PR: story/S15-split-pair-dpi-fix, PR #72
+What changed:
+- `references/card-scan-splitter/scripts/split_pair.py`: `--dpi` takes ONE value for each file (`--dpi <a> <b>`; one value = both files); no DPI guess any more (no header DPI and no `--dpi` -> `status: "dpi_unknown"` after 1 s); the estimate runs only when a KNOWN DPI finds no card, tries only values that give a plausible flatbed size, and flags each card `dpi_estimated`; `seconds` in the result; `OMP_THREAD_LIMIT=1` for Tesseract.
+- NEW `references/card-scan-splitter/scripts/pair_job.py`: job runner (standard library only): `start` / `status` / `collect` / `cleanup`; runs `split_pair.py` as a subprocess, stops it after 180 s, returns previews as base64.
+- Page (`app/scan/page.tsx`, `lib/scanJob.ts`): the job flow shrinks the two sheets by the SAME factor and ALWAYS sends `work_dpi` (header DPI, else the Scanner DPI field, x that factor). New pure `jobPairWorkDpi` + 3 tests.
+- `docs/scan-replication-guide.md`: sections 4, 5, 6, 8, 9 updated; NEW section 12 = the live failure and its cause.
+Cause of the 15:53 failure (v0.5.21, `ebay 32.jpeg` + `ebay 33.jpeg`), reproduced with work copies made as the page made them: each file was shrunk until below 2.1 MB base64, so the two copies had different factors (367 dpi and 431 dpi); the page then sent NO `work_dpi` (`same ? ... : undefined`); the first `split_pair.py` estimated the DPI and tried 100-200 dpi on a 3000-4000 px image, which did not end in 170 s (a defect of the first version of the reference program).
+Evidence (Cowork machine, 2 cores): work copies + `--dpi 367.3 430.7` -> ok, 6 cards, text_matches 5, 0 flags, 46 s; same copies, no `--dpi` -> `dpi_unknown`, 1 s; originals with header DPI -> ok, 55 s; 100 dpi pair with wrong `--dpi 600` -> ok, estimated 100, `dpi_estimated` on all 6, 122 s. `pair_job.py`: start -> running -> ok in 35 s, previews 2.97 MB base64, collect 924 x 1290 px, a job with `CARD_JOB_TIMEOUT_S=6` was stopped (no process left), start without DPI -> `dpi_unknown`. `npm run typecheck` clean; `npm run build` ok; `node --test lib/scanJob.test.ts` 9 pass. Full `npm test` on this machine: 0 fail, 26 cancelled in `lib/ebayDraft.test.ts` - the same 26 on unchanged `main` here, so CI is the judge. NOT run: anything on the harness; the page in a browser; the golden regression (`geometry.py`, `split_cards.py` unchanged).
+Open issues / next step, in this order (issue #73 has the same list):
+1. Harness: replace the WHOLE `scanref` copy with `references/card-scan-splitter/` of this commit (`geometry.py`, `split_cards.py`, `split_pair.py`, `pair_job.py`). Make `split_pair_start` pass `work_dpi` to the program (`--dpi <work_dpi>`, or `pair_job.start(a, b, work_dpi)`), and stop a job after 180 s (or use `pair_job.py`, which does it).
+2. Harness, shell test before any app test: `python3 split_pair.py <ebay 32.jpeg> <ebay 33.jpeg> --out /tmp/t` (originals) must print `status: ok`, 6 cards, text_matches 5, in about a minute. Record `seconds`.
+3. Acceptance test C in the app with `ebay 32.jpeg` + `ebay 33.jpeg`: 6 rows, front = `ebay 32.jpeg`, 0 flags.
+4. Page, later: one upload request for each file at full resolution (the 2.1 MB limit makes the photos about 930 x 1290 px instead of 1500 x 2100 px); no per-file fallback after a failed job for a 2-file scanner drop.
+Anything Dennis must do (keys, settings, decisions): nothing. Keep dropping 2 files (fronts sheet + backs sheet, same scanner setting, 600 dpi).
+
 ## 2026-12-17 · Claude Sonnet 5.5 · S15 job scan flow: Vitest suite (review fixes)
 Status: In progress - BLOCKED on package files; Vitest suite written but NOT wired into `npm test`, gates NOT re-run
 Branch / PR: ovn/s15-jobscan, local, not pushed

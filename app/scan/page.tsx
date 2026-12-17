@@ -15,7 +15,7 @@ import { pairPile, type PileCard } from "@/lib/pilePairing";
 import { mergeBackAuthority } from "@/lib/pairMerge";
 import { planFinalCut, type CutSpec } from "@/lib/finalCut";
 import { InFlight } from "@/lib/inFlight";
-import { fallbackNote, FALLBACK_STATUSES, headerDpi, JOB_LABEL, JOB_MAX_B64, jobCutSpec, jobEligible, jobRows, jobWorkDpi, pollJob, saveJobRow, uprightRows, type JobCut, type JobStatus } from "@/lib/scanJob";
+import { fallbackNote, FALLBACK_STATUSES, headerDpi, JOB_LABEL, JOB_MAX_B64, jobCutSpec, jobEligible, jobRows, jobPairWorkDpi, pollJob, saveJobRow, uprightRows, type JobCut, type JobStatus } from "@/lib/scanJob";
 import { canConfirm, lookupKeys, resolveForm, setVariants, unverifiedCard, type ReviewForm } from "@/lib/scanReview";
 
 const MAX_EDGE = 1600;
@@ -98,7 +98,7 @@ async function token() {
 /** WP3: the work copy. Flatbed scans keep FULL resolution (the geometry needs
  * it: 3000 px failed, full-res q75 passed at max 3 MB). Quality steps down
  * first, then the long edge in 200 px steps, and work_dpi follows the scale. */
-async function shrink(file: File, scanDpi: number, maxB64 = MAX_B64): Promise<{ b64: string; preview: string; workDpi: number; k: number; w: number; h: number }> {
+async function shrink(file: File, scanDpi: number, maxB64 = MAX_B64, startK = 1): Promise<{ b64: string; preview: string; workDpi: number; k: number; w: number; h: number }> {
   const bmp = await createImageBitmap(file).catch(() => null);
   if (!bmp) throw new Error("That file is not an image the browser can read.");
   const canvas = document.createElement("canvas");
@@ -107,7 +107,8 @@ async function shrink(file: File, scanDpi: number, maxB64 = MAX_B64): Promise<{ 
     canvas.height = Math.round(bmp.height * k);
     canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
   };
-  let k = 1;
+  // startK < 1: begin at that resize factor (the job flow gives both sheets of a pair the SAME factor)
+  let k = Math.min(1, Math.max(0.2, startK));
   for (const q of [0.85, 0.8, 0.75, 0.7]) {
     draw(k);
     const url = canvas.toDataURL("image/jpeg", q);
@@ -390,10 +391,20 @@ export default function ScanPage() {
     const [fa, fb] = facts as { dpi: number | null }[];
     try {
       setMsg(`${JOB_LABEL}: preparing the two scans...`);
-      const [sa, sb] = await Promise.all(images.map((f, i) => shrink(f, (i ? fb : fa).dpi ?? scanDpiRef.current, JOB_MAX_B64)));
-      // one work_dpi covers both files: only when both headers gave a real DPI and both copies were scaled alike
-      const same = fa.dpi && fb.dpi && Math.abs(fa.dpi - fb.dpi) < 1 && Math.abs(sa.k - sb.k) < 0.01;
-      const { job } = await jobCall<{ job: string }>({ action: "start", a_b64: sa.b64, b_b64: sb.b64, work_dpi: same ? jobWorkDpi(fa.dpi, sa.k) : undefined });
+      // The scanner DPI of each file: its header, else the page field. The harness needs the DPI of the
+      // work copies as a NUMBER (canvas output has none): without it the job cannot run (17 Dec 15:53 failure).
+      const dpiA = fa.dpi ?? scanDpiRef.current, dpiB = fb.dpi ?? scanDpiRef.current;
+      let [sa, sb] = await Promise.all(images.map((f, i) => shrink(f, i ? dpiB : dpiA, JOB_MAX_B64)));
+      // each file shrinks until it fits, so the two factors differ: redo the larger copy at the smaller
+      // factor, so that ONE work_dpi is true for both files
+      for (let pass = 0; pass < 3 && Math.abs(sa.k - sb.k) >= 0.001; pass++) {
+        const k = Math.min(sa.k, sb.k);
+        if (sa.k > k) sa = await shrink(images[0], dpiA, JOB_MAX_B64, k);
+        else sb = await shrink(images[1], dpiB, JOB_MAX_B64, k);
+      }
+      const workDpi = jobPairWorkDpi(dpiA, dpiB, sa.k, sb.k);
+      if (!workDpi) throw new Error("the two scans do not have the same DPI - scan both sheets with the same scanner setting");
+      const { job } = await jobCall<{ job: string }>({ action: "start", a_b64: sa.b64, b_b64: sb.b64, work_dpi: workDpi });
       setMsg(`${JOB_LABEL}: cutting the cards (about a minute)...`);
       const r = await pollJob(() => jobCall<JobStatus>({ action: "status", job }));
       if (FALLBACK_STATUSES.has(r.status)) return fallbackNote(r);

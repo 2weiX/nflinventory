@@ -12,7 +12,7 @@ function stubAsync<T extends (...a: any[]) => unknown>(fn: T): T & { calls: any[
   wrapped.calls = calls;
   return wrapped;
 }
-import { fallbackNote, FALLBACK_STATUSES, jobRows, pollJob, saveJobRow, type JobStatus } from "./scanJob.ts";
+import { fallbackNote, FALLBACK_STATUSES, jobRows, pollJob, saveJobRow, type JobStatus, jobPairWorkDpi } from "./scanJob.ts";
 
 const env = { HARNESS_SCAN_URL: "http://harness.invalid", NFL_MCP_TOKEN: "t" };
 
@@ -114,5 +114,18 @@ describe("cutFinal on collect failure", () => {
       upload, preview: { front: "pf", back: "pb" },
     });
     assert.deepEqual(upload.calls, [["front", "pf"], ["back", "pb"]]);
+  });
+});
+
+describe("jobPairWorkDpi (the one work_dpi of a job pair)", () => {
+  it("both copies at the same factor and the same scanner DPI give dpi x factor", () => {
+    assert.equal(jobPairWorkDpi(600, 600, 0.6121, 0.6121), 367.26);
+    assert.equal(jobPairWorkDpi(600, 600, 1, 1), 600);
+  });
+  it("different resize factors give no value: one number would be wrong for one file (the 17 Dec 15:53 failure)", () => {
+    assert.equal(jobPairWorkDpi(600, 600, 0.6121, 0.7178), undefined);
+  });
+  it("different scanner DPIs give no value", () => {
+    assert.equal(jobPairWorkDpi(600, 300, 0.5, 0.5), undefined);
   });
 });
