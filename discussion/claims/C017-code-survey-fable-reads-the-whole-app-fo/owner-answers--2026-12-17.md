@@ -46,6 +46,26 @@ type: owner-answers
    a scratch database (second Supabase project or local container). Decision
    is whether that cost is wanted.
 
+# Addendum 2, later 17 Dec (owner answer to Q3)
+
+**Q3 DECIDED - interactive rule, not a hard block.** Owner wording: "deleting
+or selling a card from a live lot should ask if to delete the lot... if yes,
+delete the lot and delete/sell the card."
+
+Reading of the ruling:
+- Any interactive surface (card page delete, card page record sale, mass
+  delete, import undo) that targets a card in a live lot first ASKS: delete
+  the lot? Yes = the whole lot is deleted (or marked sold, for the sell case)
+  and the card action then proceeds. No = the action is refused and the card
+  stays in its lot.
+- Non-interactive writers (the three MCP tools, raw SQL) cannot ask. They
+  refuse with a plain message naming the live lot, so the connector can relay
+  the choice to the owner in conversation. A DB trigger is NOT the chosen
+  mechanism; the refusal can stay at the tool/route layer.
+- This reshapes findings 2, 3 and 4 of the survey: the fix is a shared
+  ask-or-refuse guard, not silent enforcement.
+
+
 # Addendum, later 17 Dec (owner answer to Q4)
 
 **Q4 DECIDED.** The lot publish path is INTENDED. Owner wording: "MCP can not
