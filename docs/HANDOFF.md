@@ -1,3 +1,11 @@
+## 2026-12-17 23:5x · Ultron (harness, builder wave) · C020: eBay scope fix
+Status: Done, merged to main (PR #80), gates re-run by the parent.
+What changed (0.5.24):
+- lib/ebayAuth.ts: SCOPES gains https://api.ebay.com/oauth/api_scope (the catalog mint's scope); new invalid_scope failure kind.
+- lib/ebayDraft.ts: invalid_scope answers a plain reconnect message instead of the wrong "server setting" text.
+- Evidence: discussion/claims/C020 (owner live report 17 Dec: invalid_scope on catalog lookup; the stored grant of 13 Dec predates api_scope).
+- OWNER ACTION: reconnect eBay once in the app so the new grant covers all three scopes.
+
 ## 2026-12-17 20:55 · Ultron (harness, builder wave via pipeline.py) · C018 + C019 landed from owner ruling "do them all"
 Status: Done, both merged to main, CI green with the new database-backed CI.
 Branches / PRs: claim/c018-scan-url (#76), claim/c019-rls-tests (#77), both review-approved (GPT-6 Sol, one fix round on C019) and gates re-run by the parent.
