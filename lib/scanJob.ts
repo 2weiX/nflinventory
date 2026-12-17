@@ -2,9 +2,12 @@
 // scanner pair. The page starts a harness job (split_pair_start), polls it, builds review rows from the
 // result and, on confirm, has the harness copy the full-resolution photos (split_pair_collect).
 
-export type JobSide = { turns_ccw?: number; orientation_source?: string; fit?: number; cut_off?: boolean; image_b64?: string; file?: string };
+import type { CutBox, CutSpec } from "./finalCut.ts";
+
+export type JobSide = { turns_ccw?: number; orientation_source?: string; fit?: number; cut_off?: boolean; box?: Partial<CutBox>; image_b64?: string; file?: string };
 export type JobCard = { card: number; flags?: string[]; front: JobSide; back: JobSide };
-export type JobStatus = { status: string; dpi?: number; cards?: JobCard[]; note?: string; message?: string };
+/** files = the two uploads in the order sent (A, B); front_file / back_file name which one the harness chose. */
+export type JobStatus = { status: string; dpi?: number; cards?: JobCard[]; note?: string; message?: string; files?: string[]; front_file?: string; back_file?: string };
 
 /** The result statuses after which the existing per-file scan_sheet path takes over. */
 export const FALLBACK_STATUSES = new Set(["no_cards", "count_mismatch", "layout_mismatch"]);
@@ -92,16 +95,55 @@ export function jobWorkDpi(headerDpiValue: number | null, resizeFactor: number):
 
 export const dataUrl = (b64: string) => `data:image/jpeg;base64,${b64}`;
 
-export type JobRow = { card: number; front: string; back: string; flags: string[] };
+/** Where one side's box lives: which upload (0 = the first file sent, 1 = the second) and the box on its work copy. */
+export type JobCut = { source: 0 | 1; box: CutBox; turns: number };
+export type JobRow = { card: number; front: string; back: string; flags: string[]; frontTurns: number; backTurns: number; frontCut?: JobCut; backCut?: JobCut };
 
-/** Review rows from an ok job: the previews are already upright, so no client rotation; cut_off is the border flag. */
+const boxOf = (b: Partial<CutBox> | undefined): CutBox | undefined =>
+  b && [b.cx, b.cy, b.w, b.h, b.angle].every((n) => typeof n === "number" && Number.isFinite(n)) ? (b as CutBox) : undefined;
+
+/** Which upload is the front: the harness names front_file / back_file out of `files` (the order we sent). null when it does not say. */
+function frontSource(r: JobStatus): 0 | 1 | null {
+  const [a, b] = r.files ?? [];
+  if (!a || !b || a === b) return null;
+  if (r.front_file === a || r.back_file === b) return 0;
+  if (r.front_file === b || r.back_file === a) return 1;
+  return null;
+}
+
+/** Review rows from an ok job. The previews are already upright (turns applied harness-side); turns_ccw is kept per
+ * side so uprightRows can still turn a preview that reports one. cut_off is the border flag. */
 export function jobRows(r: JobStatus): JobRow[] {
+  const fs = frontSource(r);
+  const cutOf = (side: JobSide, source: 0 | 1 | null): JobCut | undefined => {
+    const box = boxOf(side.box);
+    return box && source !== null ? { source, box, turns: side.turns_ccw ?? 0 } : undefined;
+  };
   return (r.cards ?? []).flatMap((c) => {
     if (!c.front?.image_b64 || !c.back?.image_b64) return [];
     const flags = [...(c.flags ?? [])];
     if ((c.front.cut_off || c.back.cut_off) && !flags.includes("card_touches_scan_border")) flags.push("card_touches_scan_border");
-    return [{ card: c.card, front: dataUrl(c.front.image_b64), back: dataUrl(c.back.image_b64), flags }];
+    return [{
+      card: c.card, front: dataUrl(c.front.image_b64), back: dataUrl(c.back.image_b64), flags,
+      frontTurns: c.front.turns_ccw ?? 0, backTurns: c.back.turns_ccw ?? 0,
+      frontCut: cutOf(c.front, fs), backCut: cutOf(c.back, fs === null ? null : fs === 0 ? 1 : 0),
+    }];
   });
+}
+
+/** Client-side preview rotation, only where turns_ccw is nonzero (normally none: the harness previews are upright). */
+export async function uprightRows(rows: JobRow[], rotate: (dataUrl: string, turnsCcw: number) => Promise<string>): Promise<JobRow[]> {
+  return Promise.all(rows.map(async (row) => ({
+    ...row,
+    front: row.frontTurns % 4 ? await rotate(row.front, row.frontTurns) : row.front,
+    back: row.backTurns % 4 ? await rotate(row.back, row.backTurns) : row.back,
+  })));
+}
+
+/** What the browser needs to cut one side from the original file: the CutSpec, plus which dropped file it is. */
+export function jobCutSpec(cut: JobCut | undefined, fileNames: [string, string], work: [{ w: number; h: number }, { w: number; h: number }]): CutSpec | undefined {
+  if (!cut) return undefined;
+  return { fileName: fileNames[cut.source], box: cut.box, workW: work[cut.source].w, workH: work[cut.source].h };
 }
 
 /** What the owner reads when the measured path found nothing usable. */
@@ -132,10 +174,19 @@ export async function pollJob(
   }
 }
 
-/** Saves one job row's final photos: the harness collect first, the browser cut as the fallback so a save never blocks. */
-export async function collectOrCut(
-  collect: () => Promise<void>,
-  cut: () => Promise<void>,
-): Promise<"collected" | "cut"> {
-  try { await collect(); return "collected"; } catch { await cut(); return "cut"; }
+/** Saves one job row's final photos. The harness collect (full resolution from the job folder) replaces the browser cut;
+ * when it fails each side goes through cutFinal on the original file, and a side cutFinal cannot do keeps the review
+ * preview, so a save never blocks. */
+export async function saveJobRow(io: {
+  collect: () => Promise<void>;
+  cutFinal: (side: "front" | "back") => Promise<string | null>;
+  upload: (side: "front" | "back", dataUrl: string) => Promise<void>;
+  preview: { front?: string; back?: string };
+}): Promise<"collected" | "cut"> {
+  try { await io.collect(); return "collected"; } catch { /* fall through to the browser cut */ }
+  for (const side of ["front", "back"] as const) {
+    const url = (await io.cutFinal(side).catch(() => null)) ?? io.preview[side];
+    if (url) await io.upload(side, url);
+  }
+  return "cut";
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { handleScan, harnessPairJobFromEnv, type ScanDeps } from "./scanHandler.ts";
-import { collectOrCut, fallbackNote, FALLBACK_STATUSES, headerDpi, jobEligible, jobRows, jobWorkDpi, pollJob, type JobStatus } from "./scanJob.ts";
+import { fallbackNote, FALLBACK_STATUSES, headerDpi, jobCutSpec, jobEligible, jobRows, jobWorkDpi, pollJob, saveJobRow, uprightRows, type JobStatus } from "./scanJob.ts";
 
 const env = { HARNESS_SCAN_URL: "http://harness.invalid", NFL_MCP_TOKEN: "t" };
 const toolResult = (inner: unknown) => ({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: JSON.stringify(inner) }] } });
@@ -93,16 +93,72 @@ describe("job flow: status to rows, polling, fallback", () => {
   });
 });
 
-describe("job flow: collect replaces the browser cut", () => {
-  it("a collected row never runs the browser cut", async () => {
-    let cuts = 0;
-    assert.equal(await collectOrCut(async () => {}, async () => { cuts++; }), "collected");
-    assert.equal(cuts, 0);
+describe("job flow: turns_ccw, boxes and cutFinal fallback", () => {
+  const box = { cx: 100, cy: 200, w: 300, h: 420, angle: 1.5 };
+  const withFiles: JobStatus = { status: "ok", files: ["a.jpg", "b.jpg"], front_file: "b.jpg", back_file: "a.jpg", cards: [
+    { card: 4, front: { turns_ccw: 1, image_b64: "F", box }, back: { turns_ccw: 0, image_b64: "B", box: { ...box, cx: 5 } } },
+  ] };
+
+  it("rotates a preview client-side only when its turns_ccw is nonzero", async () => {
+    const calls: [string, number][] = [];
+    const rows = await uprightRows(jobRows(withFiles), async (u, t) => { calls.push([u, t]); return `rot:${u}`; });
+    assert.deepEqual(calls, [["data:image/jpeg;base64,F", 1]]);
+    assert.equal(rows[0].front, "rot:data:image/jpeg;base64,F");
+    assert.equal(rows[0].back, "data:image/jpeg;base64,B");
   });
-  it("a failed collect falls back to the browser cut so the save never blocks", async () => {
-    let cuts = 0;
-    assert.equal(await collectOrCut(async () => { throw new Error("harness down"); }, async () => { cuts++; }), "cut");
-    assert.equal(cuts, 1);
+
+  it("keeps each side's box and the upload it belongs to (front_file / back_file out of files)", () => {
+    const [row] = jobRows(withFiles);
+    assert.equal(row.frontCut?.source, 1);
+    assert.equal(row.backCut?.source, 0);
+    assert.equal(row.frontCut?.turns, 1);
+    const spec = jobCutSpec(row.frontCut, ["a.jpg", "b.jpg"], [{ w: 10, h: 20 }, { w: 30, h: 40 }]);
+    assert.deepEqual(spec, { fileName: "b.jpg", box, workW: 30, workH: 40 });
+    assert.equal(jobCutSpec(undefined, ["a", "b"], [{ w: 1, h: 1 }, { w: 1, h: 1 }]), undefined);
+  });
+
+  it("no cut when the harness does not say which upload is the front, or the box is incomplete", () => {
+    const [row] = jobRows({ ...withFiles, files: undefined });
+    assert.equal(row.frontCut, undefined);
+    const [row2] = jobRows({ status: "ok", files: ["a", "b"], front_file: "a", cards: [{ card: 1, front: { image_b64: "F", box: { cx: 1 } }, back: { image_b64: "B" } }] });
+    assert.equal(row2.frontCut, undefined);
+  });
+});
+
+describe("job flow: collect replaces the browser cut", () => {
+  const io = (collect: () => Promise<void>, cutResult: (s: string) => string | null) => {
+    const log = { cuts: [] as string[], uploads: [] as [string, string][] };
+    return { log, io: {
+      collect,
+      cutFinal: async (side: "front" | "back") => { log.cuts.push(side); return cutResult(side); },
+      upload: async (side: "front" | "back", url: string) => { log.uploads.push([side, url]); },
+      preview: { front: "prev-f", back: "prev-b" },
+    } };
+  };
+
+  it("a collected row never runs cutFinal or uploads from the browser", async () => {
+    const t = io(async () => {}, () => "cut");
+    assert.equal(await saveJobRow(t.io), "collected");
+    assert.deepEqual(t.log, { cuts: [], uploads: [] });
+  });
+
+  it("a failed collect cuts both sides with cutFinal and uploads those, not the previews", async () => {
+    const t = io(async () => { throw new Error("harness down"); }, (s) => `final-${s}`);
+    assert.equal(await saveJobRow(t.io), "cut");
+    assert.deepEqual(t.log.cuts, ["front", "back"]);
+    assert.deepEqual(t.log.uploads, [["front", "final-front"], ["back", "final-back"]]);
+  });
+
+  it("a side cutFinal cannot do (or that throws) keeps the preview so the save never blocks", async () => {
+    const log: [string, string][] = [];
+    const r = await saveJobRow({
+      collect: async () => { throw new Error("x"); },
+      cutFinal: async (s) => { if (s === "back") throw new Error("decode"); return null; },
+      upload: async (s, u) => { log.push([s, u]); },
+      preview: { front: "prev-f", back: "prev-b" },
+    });
+    assert.equal(r, "cut");
+    assert.deepEqual(log, [["front", "prev-f"], ["back", "prev-b"]]);
   });
 });
 
