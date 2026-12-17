@@ -15,6 +15,7 @@ import { pairPile, type PileCard } from "@/lib/pilePairing";
 import { mergeBackAuthority } from "@/lib/pairMerge";
 import { planFinalCut, type CutSpec } from "@/lib/finalCut";
 import { InFlight } from "@/lib/inFlight";
+import { fallbackNote, FALLBACK_STATUSES, headerDpi, JOB_LABEL, JOB_MAX_B64, jobCutSpec, jobEligible, jobRows, jobWorkDpi, pollJob, saveJobRow, uprightRows, type JobCut, type JobStatus } from "@/lib/scanJob";
 import { canConfirm, lookupKeys, resolveForm, setVariants, unverifiedCard, type ReviewForm } from "@/lib/scanReview";
 
 const MAX_EDGE = 1600;
@@ -48,6 +49,8 @@ type Item = {
   /** WP7: the FINAL front/back photos (data URLs) cut from the original file; what the photo store receives */
   finalFront?: string;
   finalBack?: string;
+  /** S15 job flow: the harness job and this card's number in it; confirm collects the full-resolution photos from there */
+  job?: { id: string; n: number; files: [File, File]; work: [{ w: number; h: number }, { w: number; h: number }]; frontCut?: JobCut; backCut?: JobCut };
 };
 
 const blank: ReviewForm = { year: "", brand: "", set_name: "", subset: "", player_names: "", card_number: "", parallel: "", serial_to: "", serial_number: "", color: "", insert_name: "", team: "", jersey_number: "", is_rookie: false, is_auto: false, is_patch: false };
@@ -95,7 +98,7 @@ async function token() {
 /** WP3: the work copy. Flatbed scans keep FULL resolution (the geometry needs
  * it: 3000 px failed, full-res q75 passed at max 3 MB). Quality steps down
  * first, then the long edge in 200 px steps, and work_dpi follows the scale. */
-async function shrink(file: File, scanDpi: number): Promise<{ b64: string; preview: string; workDpi: number }> {
+async function shrink(file: File, scanDpi: number, maxB64 = MAX_B64): Promise<{ b64: string; preview: string; workDpi: number; k: number; w: number; h: number }> {
   const bmp = await createImageBitmap(file).catch(() => null);
   if (!bmp) throw new Error("That file is not an image the browser can read.");
   const canvas = document.createElement("canvas");
@@ -109,7 +112,7 @@ async function shrink(file: File, scanDpi: number): Promise<{ b64: string; previ
     draw(k);
     const url = canvas.toDataURL("image/jpeg", q);
     const b64 = url.split(",")[1];
-    if (b64.length <= MAX_B64) return { b64, preview: url, workDpi: Math.round(scanDpi * k) };
+    if (b64.length <= maxB64) return { b64, preview: url, workDpi: Math.round(scanDpi * k), k, w: canvas.width, h: canvas.height };
   }
   while (k > 0.2) {
     k = Math.max(0.2, k - 200 / Math.max(bmp.width, bmp.height));
@@ -117,7 +120,7 @@ async function shrink(file: File, scanDpi: number): Promise<{ b64: string; previ
     for (const q of [0.7, 0.55]) {
       const url = canvas.toDataURL("image/jpeg", q);
       const b64 = url.split(",")[1];
-      if (b64.length <= MAX_B64) return { b64, preview: url, workDpi: Math.round(scanDpi * k) };
+      if (b64.length <= maxB64) return { b64, preview: url, workDpi: Math.round(scanDpi * k), k, w: canvas.width, h: canvas.height };
     }
   }
   throw new Error("Could not shrink that photo under 5 MB.");
@@ -181,6 +184,27 @@ async function scan(b64: string, hint: string) {
 }
 
 class Unavailable extends Error {}
+
+/** S15 job flow: one fast call to the harness job tools through /api/scan (the job holds the long work). */
+async function jobCall<T>(job: Record<string, unknown>): Promise<T> {
+  const res = await fetch("/api/scan", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${await token()}` },
+    body: JSON.stringify({ job }),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error ?? `The measured engine failed (HTTP ${res.status}).`);
+  return json as T;
+}
+
+/** The pixel size and header DPI of a dropped file; null when the browser cannot read it. */
+async function sheetFacts(file: File): Promise<{ width: number; height: number; dpi: number | null } | null> {
+  const bmp = await createImageBitmap(file).catch(() => null);
+  if (!bmp) return null;
+  const facts = { width: bmp.width, height: bmp.height, dpi: headerDpi(new Uint8Array(await file.slice(0, 262144).arrayBuffer())) };
+  bmp.close();
+  return facts;
+}
 
 /** Sheet mode: the shrunk photo goes up (the original can exceed Vercel's body cap); the server splits or falls back to the harness whole-photo read. */
 async function scanSheet(shrunk: { b64: string }, hint: string, workDpi?: number): Promise<SheetScanResult> {
@@ -357,6 +381,59 @@ export default function ScanPage() {
 
   const patch = useCallback((id: number, p: Partial<Item>) => setItems((cur) => cur.map((i) => (i.id === id ? { ...i, ...p } : i))), []);
 
+  /** S15 job flow: two sheet-like scanner files go to the harness job (the measured engine). Returns true when
+   * the job produced the rows, a one-line reason when the existing per-file path must take over, or null when the
+   * drop is not a scanner pair at all (no message). */
+  const runJob = async (images: File[]): Promise<true | string | null> => {
+    const facts = await Promise.all(images.map(sheetFacts));
+    if (facts.some((x) => !x) || !jobEligible(facts as { width: number; height: number; dpi: number | null }[])) return null;
+    const [fa, fb] = facts as { dpi: number | null }[];
+    try {
+      setMsg(`${JOB_LABEL}: preparing the two scans...`);
+      const [sa, sb] = await Promise.all(images.map((f, i) => shrink(f, (i ? fb : fa).dpi ?? scanDpiRef.current, JOB_MAX_B64)));
+      // one work_dpi covers both files: only when both headers gave a real DPI and both copies were scaled alike
+      const same = fa.dpi && fb.dpi && Math.abs(fa.dpi - fb.dpi) < 1 && Math.abs(sa.k - sb.k) < 0.01;
+      const { job } = await jobCall<{ job: string }>({ action: "start", a_b64: sa.b64, b_b64: sb.b64, work_dpi: same ? jobWorkDpi(fa.dpi, sa.k) : undefined });
+      setMsg(`${JOB_LABEL}: cutting the cards (about a minute)...`);
+      const r = await pollJob(() => jobCall<JobStatus>({ action: "status", job }));
+      if (FALLBACK_STATUSES.has(r.status)) return fallbackNote(r);
+      // the previews are upright already; a side that still reports turns_ccw is turned here, client-side
+      const rows = r.status === "ok" ? await uprightRows(jobRows(r), rotateDataUrl) : [];
+      if (!rows.length) return fallbackNote(r);
+      const label = `${images[0].name || "scan"} + ${images[1].name || "scan"}`;
+      const base: Item[] = rows.map((row) => ({
+        id: next.current++, name: `Card ${row.card} · ${label}`, preview: row.front, preview2: row.back, state: "scanning",
+        form: blank, reviewed: false, flags: row.flags, job: { id: job, n: row.card, files: [images[0], images[1]], work: [{ w: sa.w, h: sa.h }, { w: sb.w, h: sb.h }], frontCut: row.frontCut, backCut: row.backCut }, model: "measured engine",
+      }));
+      setItems((cur) => [...cur, ...base]);
+      setMsg(`${JOB_LABEL}: ${rows.length} card(s) found, reading them...`);
+      const queue = base.slice();
+      await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
+        for (let item = queue.shift(); item; item = queue.shift()) {
+          try {
+            const res = await fetch("/api/scan", {
+              method: "POST",
+              headers: { "content-type": "application/json", authorization: `Bearer ${await token()}` },
+              body: JSON.stringify({ read_pair: { front_b64: item.preview.split(",")[1], back_b64: item.preview2!.split(",")[1] } }),
+            });
+            const jr = await res.json().catch(() => ({}));
+            if (!res.ok || !jr.candidate) throw new Error(jr.error ?? "the pair read failed");
+            resolutions.current[item.id] = null;
+            patch(item.id, { state: "ready", form: formFrom(jr.candidate), candidate: jr.candidate,
+              model: `read_pair · ${jr.model ?? ""}`.trim(), confidence: jr.candidate.confidence,
+              flags: [...(item.flags ?? []), ...(jr.flags ?? [])] });
+          } catch (err) {
+            patch(item.id, { state: "error", error: err instanceof Error ? err.message : "the pair read failed" });
+          }
+        }
+      }));
+      setMsg(`${JOB_LABEL}: ${rows.length} card(s).`);
+      return true;
+    } catch (e) {
+      return `The measured path could not run (${e instanceof Error ? e.message : "failed"}) - scanning each file on its own instead.`;
+    }
+  };
+
   const add = useCallback(async (files: File[]) => {
     try {
     // The pile workflow (owner flow): he drops a bunch of photos and the engine
@@ -365,6 +442,13 @@ export default function ScanPage() {
     // player-name overlap and merged with orientation voting. Leftovers become
     // normal review rows.
     setMsg(null); // a stale message from the last drop must not describe this one
+    const images = files.filter((f) => f.type.startsWith("image/"));
+    let jobNote = "";
+    if (images.length === 2) {
+      const handled = await runJob(images);
+      if (handled === true) return;
+      if (handled) jobNote = `${handled} `;
+    }
     const sheetResults: { id: number; order: number; name: string; preview: string; r: SheetScanResult; file: File }[] = [];
     const rowsFromCard = (c: SheetScanResult["cards"][number], name: string, preview: string, file?: File, n?: number): Item => ({
       id: next.current++,
@@ -378,9 +462,8 @@ export default function ScanPage() {
           ? { state: "ready" as const, form: blank, model: "geometry", confidence: (c as { box?: { score?: number } }).box?.score }
           : { state: "error" as const, form: blank, error: "error" in c ? c.error : "the scan gave no readable answer" }),
     });
-    const images = files.filter((f) => f.type.startsWith("image/"));
     let done = 0;
-    setMsg(`Scanning ${images.length} photo(s)...`);
+    setMsg(`${jobNote}Scanning ${images.length} photo(s)...`);
     const scanOne = async (file: File, order: number) => {
       const id = next.current++;
       const name = file.name || "pasted photo";
@@ -408,7 +491,7 @@ export default function ScanPage() {
         patch(id, { state: "error", error: e instanceof Error ? e.message : "Scan failed." });
       } finally {
         done++;
-        if (done % 5 === 0 || done === images.length) setMsg(`Scanning... ${done}/${images.length} photos done.`);
+        if (done % 5 === 0 || done === images.length) setMsg(`${jobNote}Scanning... ${done}/${images.length} photos done.`);
       }
     };
     // three photos at a time: the harness reads each sheet's cards in parallel,
@@ -631,18 +714,40 @@ export default function ScanPage() {
   // The saved card's photos live on the harness (card-photos/<user>/<card>/) so
   // the eBay draft can reuse them. Best effort - a failed store never blocks the save.
   async function storePhotos(item: Item, cardId: string) {
-    // WP7: the final photos cut from the original file; the small review thumbnails only for rows without one (the old photo path)
-    const sides: [string, string | undefined][] = [["front", item.finalFront ?? (item.finalBack ? undefined : item.preview)], ["back", item.finalBack ?? item.preview2]];
-    for (const [side, dataUrl] of sides) {
-      const b64 = dataUrl?.split(",")[1];
-      if (!b64) continue;
-      try {
-        await fetch("/api/card-photos", {
-          method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${await token()}` },
-          body: JSON.stringify({ cardId, side, image_b64: b64 }),
-        });
-      } catch { /* best effort */ }
+    // S15 job rows: the harness copies the full-resolution photos from the job folder. A row the owner rotated by
+    // hand takes the browser path below; a failed collect falls back to cutFinal on the original files.
+    if (item.job && !item.finalFront && !item.finalBack) {
+      const job = item.job;
+      const names: [string, string] = [job.files[0].name, job.files[1].name];
+      await saveJobRow({
+        collect: async () => { await jobCall({ action: "collect", job: job.id, card: cardId, n: job.n }); },
+        cutFinal: async (side) => {
+          const cut = side === "front" ? job.frontCut : job.backCut;
+          return cut ? (await cutFinal(job.files[cut.source], jobCutSpec(cut, names, job.work), cut.turns)).url : null;
+        },
+        upload: (side, url) => uploadPhoto(cardId, side, url),
+        preview: { front: item.preview, back: item.preview2 },
+      });
+      return;
     }
+    await storeFromBrowser(item, cardId);
+  }
+
+  async function uploadPhoto(cardId: string, side: "front" | "back", dataUrl: string) {
+    const b64 = dataUrl.split(",")[1];
+    if (!b64) return;
+    try {
+      await fetch("/api/card-photos", {
+        method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${await token()}` },
+        body: JSON.stringify({ cardId, side, image_b64: b64 }),
+      });
+    } catch { /* best effort */ }
+  }
+
+  async function storeFromBrowser(item: Item, cardId: string) {
+    // WP7: the final photos cut from the original file; the small review thumbnails only for rows without one (the old photo path)
+    const sides: ["front" | "back", string | undefined][] = [["front", item.finalFront ?? (item.finalBack ? undefined : item.preview)], ["back", item.finalBack ?? item.preview2]];
+    for (const [side, dataUrl] of sides) if (dataUrl) await uploadPhoto(cardId, side, dataUrl);
   }
 
   // The owner's edit is the training signal: what the reader said vs what he kept.

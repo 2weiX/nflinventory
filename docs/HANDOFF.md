@@ -1,3 +1,11 @@
+## 2026-12-17 · Claude Sonnet 5.5 · S15 job scan flow: Vitest suite (review fixes)
+Status: In progress - BLOCKED on package files; Vitest suite written but NOT wired into `npm test`, gates NOT re-run
+Branch / PR: ovn/s15-jobscan, local, not pushed
+What changed: NEW `lib/scanJob.vitest.ts` (the brief's named cases, harness mocked at the fetch transport) and `vitest.config.mts` (includes only `lib/**/*.vitest.ts`, so node:test files are untouched). The earlier node:test coverage of the job flow stays.
+Evidence: none new. In this worktree `package.json`, `package-lock.json` and `node_modules` are read-only mounts (EROFS on touch, `npm install -D vitest`, and `--package-lock-only`), so vitest could not be added and the suite has never been run. typecheck, `npm test` and `npm run build` were NOT re-run after this change; the 506-pass figure in the entry below predates the Vitest files.
+Open issues / next step: on a checkout where package files are writable: `npm install -D vitest`, set `"test": "node --test lib/*.test.ts && vitest run"`, commit package.json + package-lock.json, then run `npm run typecheck && npm test && npm run build`. Expect to fix anything the first Vitest run shows (it has never executed); `lib/*.vitest.ts` must also pass typecheck (vitest types).
+Anything Dennis must do (keys, settings, decisions): make package.json / package-lock.json writable for this worktree (or run the steps above elsewhere).
+
 ## 2026-12-17 14:30 · Claude (Cowork session, owner's card-scan-splitter skill) · S15 scan: replication guide + current reference code
 Status: Done (documentation and reference code only; no app or harness code changed)
 Branch / PR: story/S15-scan-replication-guide
@@ -8,6 +16,15 @@ What changed:
 Evidence: on the Cowork machine, 17 Dec: `split_cards.py` on the 34 sample sheets + `compare_manifest.py` -> PASS (17 pairs, 86 cards, 0 errors, 1 rotation difference). `split_pair.py` on 5 pairs, results in the guide section 9 (600 dpi pair 53 s on 2 cores; wrong --dpi 600 on a 100 dpi pair recovered by estimate; a non-matching pair reports text_matches 0; 6 vs 3 cards reports count_mismatch). NOT run: anything on the harness (its code is not in this repo and was not read); `npm test` (no TS/JS touched).
 Open issues / next step: build guide section 8 on the harness (`split_pair_start` / `split_pair_status` job tools calling `split_pair.py` unchanged), switch /scan to it for 2-file scanner drops, then run acceptance test C. Read the scanner DPI from the original file header in the browser.
 Anything Dennis must do (keys, settings, decisions): drop exactly 2 files per scan (one sheet of fronts, one sheet of backs of the same cards, 600 dpi). Move finished scans out of the scanner folder before the next session: the scanner restarts at `ebay.jpeg` and overwrites one half of an older pair. The harness needs the Tesseract binary.
+
+## 2026-12-17 · Claude Sonnet 5.5 · S15 job scan flow (app half of guide section 8)
+Status: In progress (not run against the live harness)
+Branch / PR: ovn/s15-jobscan, local commit, not pushed
+What changed: lib/scanJob.ts (header DPI, eligibility, rows, polling, collect-or-cut), lib/scanHandler.ts (harnessPairJobFromEnv + `job` body: start/status/collect, user from the session), app/scan/page.tsx (two sheet-like files -> job flow, label "Scanner pair processed by the measured engine", read_pair per row, collect on confirm, fallback to the per-file path on no_cards/count_mismatch/layout_mismatch or any job failure).
+Deviations from the brief: (1) the two work copies share one request and Vercel caps a body at ~4.5 MB, so each is shrunk to 2.1 MB base64 (not 4.5 MB); work_dpi is sent only when both headers carry a DPI and both copies were scaled alike. (2) REVISED after review: a preview whose side reports turns_ccw != 0 IS rotated client-side (uprightRows), as the brief says. Risk: if the harness reports the turn it already applied, a nonzero turns_ccw double-rotates; check on the first live pair. (3) The scan rate limit now runs after the body is read, so job status polls (every 3 s) get their own 60/min window instead of eating the 20/min scan budget. (4) A row the owner rotated by hand skips collect (it would drop the rotation) and uploads the browser copy. (5) Tests use node:test, not vitest: vitest could not be installed here (node_modules/.bin is read-only, EROFS, also without the sandbox). (6) A failed collect now runs cutFinal on the original file with the job's box (front_file/back_file pick the upload), then the preview, per side.
+Evidence: npm test 506 pass / 0 fail / 4 skipped, typecheck and build green. No live harness call was made.
+Open issues / next step: acceptance test C (one 600 dpi pair end to end, time from drop to rows) on the live app.
+Anything Dennis must do: nothing.
 
 ## 2026-12-16 · Claude (S16 harness agent) · S16 board prices from the harness: runner (tools/board_pricer.py)
 Status: In progress - runner built and unit-tested; card values NOT verified against the real football MCP; npm gates NOT runnable in this worktree; not pushed, not merged
