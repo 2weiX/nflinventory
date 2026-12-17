@@ -3,6 +3,7 @@
 // user id comes from the session, never the body. Best effort by design.
 
 import { createClient } from "@supabase/supabase-js";
+import { harnessMcpUrl } from "../../../lib/harnessUrl.ts";
 
 export const maxDuration = 60;
 
@@ -12,7 +13,7 @@ const store = (env: Record<string, string | undefined>, f: typeof fetch = fetch)
     const url = env.HARNESS_SCAN_URL;
     const token = env.NFL_MCP_TOKEN;
     if (!url || !token) throw new Error("HARNESS_SCAN_URL or NFL_MCP_TOKEN is not set");
-    const res = await f(url, {
+    const res = await f(harnessMcpUrl(url), {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}` },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",

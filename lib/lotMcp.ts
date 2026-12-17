@@ -3,6 +3,7 @@
 // Dollars in tool arguments, cents in the app: the conversion happens here, at the edge.
 
 import { DraftError } from "./ebayDraft.ts";
+import { harnessMcpUrl } from "./harnessUrl.ts";
 
 type Env = Record<string, string | undefined>;
 const TIMEOUT_MS = 55_000;
@@ -13,7 +14,7 @@ export async function callLotTool(env: Env, name: string, args: Record<string, u
   if (!url || !token) throw new DraftError("not_configured", "The harness (HARNESS_SCAN_URL / NFL_MCP_TOKEN) is not configured on the server.");
   let res: Response;
   try {
-    res = await f(url, {
+    res = await f(harnessMcpUrl(url), {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}` },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
