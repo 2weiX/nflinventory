@@ -99,3 +99,26 @@ test("lookup: a Browse candidate whose product/{epid} 404s is flagged unresolved
 test("lookup: no stored eBay connection is a plain not_connected", async () => {
   await assert.rejects(lookupCandidates("c1", "U", { db: fakeDb(card, false), env, fetch: async () => ok({}) }), (e: unknown) => e instanceof DraftError && e.code === "not_connected");
 });
+
+const lookupWithCatalog = (catalog: () => Response) => {
+  const f = async (u: string) => {
+    if (u.includes("/oauth2/token")) return ok({ access_token: "UT" });
+    if (u.includes("product_summary")) return catalog();
+    if (u.includes("item_summary")) return ok({ itemSummaries: [{ epid: "55", title: "2026 Topps Chrome Caleb Williams #101 Gold Refractor /50", itemWebUrl: "x" }] });
+    if (u.includes("/product/55")) return ok({ title: "Caleb Williams 2026 Topps Chrome Gold Refractor #101", aspects: [] });
+    throw new Error(`unexpected ${u}`);
+  };
+  return lookupCandidates("c1", "U", { db: fakeDb(card), env, fetch: f, sleep: async () => {} });
+};
+
+test("lookup: a 403 from the Catalog API (C021) still yields Browse candidates and names the cause", async () => {
+  const r = await lookupWithCatalog(() => ok({ errors: [{ errorId: 1100, domain: "ACCESS", message: "Insufficient permissions to fulfill the request." }] }, 403));
+  assert.equal(r.candidates[0].epid, "55");
+  assert.equal(r.candidates[0].source, "browse");
+  assert.ok(r.notes.some((n) => /Catalog API refused access \(eBay-side\)/.test(n)));
+  assert.ok(!r.notes.some((n) => /no product/.test(n)));
+});
+
+test("lookup: a 401 from the Catalog API still throws, so the reconnect path is kept", async () => {
+  await assert.rejects(lookupWithCatalog(() => ok({ errors: [{ errorId: 1001 }] }, 401)), (e: unknown) => e instanceof DraftError && e.ebayStatus === 401);
+});
