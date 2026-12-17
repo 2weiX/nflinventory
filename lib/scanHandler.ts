@@ -3,6 +3,7 @@
 // happens only when the review UI posts a confirmed card to the add-card path.
 
 import { base64Bytes, MEDIA_TYPES, ScanError, scanCard, type Env, type ScanResult, type CardCandidate } from "./cardScan.ts";
+import { harnessMcpUrl } from "./harnessUrl.ts";
 import { createLimiter } from "./rateLimit.ts";
 import type { JobStatus } from "./scanJob.ts";
 import { splitSheet, type SplitResult } from "./sheetSplit.ts";
@@ -48,7 +49,7 @@ export function harnessFeedbackFromEnv(env: Env, f: typeof fetch = fetch): Harne
       jsonrpc: "2.0", id: 1, method: "tools/call",
       params: { name: "scan_feedback", arguments: { original, corrected, ...(hint ? { hint } : {}) } },
     };
-    const res = await f(url, {
+    const res = await f(harnessMcpUrl(url), {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}` },
       body: JSON.stringify(body),
@@ -95,9 +96,9 @@ export async function callHarnessTool(env: Env, f: typeof fetch, tool: string, a
   const url = env.HARNESS_SCAN_URL;
   const token = env.NFL_MCP_TOKEN;
   if (!url || !token) throw new Error("HARNESS_SCAN_URL or NFL_MCP_TOKEN is not set");
-  const res = await f(`${url.replace(/\/$/, "")}/mcp`, {
+  const res = await f(harnessMcpUrl(url), {
     method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: args } }),
     signal: AbortSignal.timeout(HARNESS_SCAN_TIMEOUT_MS),
   });
@@ -168,7 +169,7 @@ export function harnessScanFromEnv(env: Env, f: typeof fetch = fetch): HarnessSc
         ...(opts?.workDpi ? { work_dpi: opts.workDpi } : {}),
       } },
     };
-    const res = await f(url, {
+    const res = await f(harnessMcpUrl(url), {
       method: "POST",
       headers: {
         "content-type": "application/json",

@@ -2,6 +2,8 @@
 // nfl-mcp tool `ebay_import_sales` (same URL and token as the scan) and normalizes its reply.
 // Money from the harness is dollars (tool convention); the page shows it as given.
 
+import { harnessMcpUrl } from "./harnessUrl.ts";
+
 export type SyncLine = { item_id: string; title: string; price: number; sold_at: string; reason?: string; card_id?: string };
 export type SyncResult = {
   dryRun: boolean;
@@ -50,7 +52,7 @@ export async function runSalesSync(dryRun: boolean, deps: SyncDeps): Promise<Syn
   if (!url || !token) throw new Error("HARNESS_SCAN_URL or NFL_MCP_TOKEN is not set");
   if (!deps.seller) throw new Error("No eBay seller is connected.");
   const f = deps.fetch ?? fetch;
-  const res = await f(url, {
+  const res = await f(harnessMcpUrl(url), {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}` },
     body: JSON.stringify({ jsonrpc: "2.0", id: REQUEST_ID, method: "tools/call",
