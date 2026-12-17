@@ -33,8 +33,11 @@ the entry point for a service), `tests/` (expected result and compare program).
 For one pair of sheets:
 
 ```bash
-python3 scripts/split_pair.py <scan_a> <scan_b> --out <folder> [--dpi N]
+python3 scripts/split_pair.py <scan_a> <scan_b> --out <folder> [--dpi <dpi_a> [<dpi_b>]]
 ```
+
+A resized copy has no DPI in its header: then `--dpi` is required, one value for each file
+(scanner DPI x resize factor of that file). With no DPI the status is `dpi_unknown`.
 
 ## Input assumptions
 

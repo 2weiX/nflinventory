@@ -81,10 +81,13 @@ This is exactly what the working run does.
    ```bash
    python3 references/card-scan-splitter/scripts/split_pair.py <file_a> <file_b> --out <work>/out
    ```
-   Add `--dpi N` only if the files were resized or have no DPI in their header
-   (N = scanner DPI x resize factor). Without `--dpi` the program reads the header; it does
-   not trust 72 or 96 (screen defaults). If it finds no card at the given value it estimates
-   the DPI itself (`dpi_source: "estimated"`).
+   Without `--dpi` the program reads the DPI from each file header; it does not trust 72 or
+   96 (screen defaults). A resized copy (canvas output, any re-encode) has NO DPI in its
+   header: then `--dpi` is REQUIRED, one value for each file, in the order of the files:
+   `--dpi <dpi_a> <dpi_b>`, each = scanner DPI x resize factor of THAT file. The two files
+   can have different values. With no header DPI and no `--dpi` the status is `dpi_unknown`:
+   the program does not guess. Only if a known DPI finds no card, it tries the standard
+   values and flags each card `dpi_estimated`.
 3. Read the last line of stdout (one JSON object; the same is in `out/result.json`).
 4. Act on `status` (section 6).
 5. For `status: "ok"`: show `contact_sheet.jpg` or the previews, and show each card's
@@ -114,7 +117,8 @@ What the program does inside (full specification: `references/card-scan-splitter
  "status": "ok",
  "message": "",
  "files": ["ebay 33.jpeg", "ebay 32.jpeg"],
- "dpi": 600.0, "dpi_source": "metadata",
+ "dpi": [600.0, 600.0], "dpi_source": ["metadata", "metadata"],
+ "seconds": {"locate_and_ocr": 46.1, "pair_turn_write": 8.1},
  "cards_found": [6, 6], "coverage": [0.68, 0.67],
  "front_file": "ebay 32.jpeg", "back_file": "ebay 33.jpeg",
  "layout_relation": "same", "text_matches": 5, "pair_confirmed_by_text": true,
@@ -131,6 +135,8 @@ What the program does inside (full specification: `references/card-scan-splitter
 }
 ```
 
+- `dpi` and `dpi_source` have one entry for each input file, in the order of `files`.
+  `dpi_source` is `argument`, `metadata`, `estimated` or `unknown`.
 - `box` is in pixels of the file as given: centre, width, height, and `angle` in degrees.
   Rotate the scan by `angle` (counter-clockwise, OpenCV convention) about the centre to make
   the card axis-aligned. `turns_ccw` = number of 90 degree counter-clockwise turns after that.
@@ -143,6 +149,8 @@ What the program does inside (full specification: `references/card-scan-splitter
 | Result | Action in the app |
 |---|---|
 | `status: "no_cards"` | Stop. Show `message`. Do NOT fall back to a model path |
+| `status: "dpi_unknown"` | Stop. This is a defect of the caller, not of the scan: the page must send the DPI of each file. Show `message` |
+| flag `dpi_estimated` (on all cards) | The given DPI found no card and a standard value was used. Show: "check the Scanner DPI setting; look at each crop" |
 | `status: "count_mismatch"` | Stop. Show `message` (it names the two counts). The owner scans again |
 | `status: "layout_mismatch"` | Stop. Show `message` |
 | `status: "error"`, exit code 2 | Stop. Show `message`. It is a crash (bad file, missing library) |
@@ -172,17 +180,22 @@ Do not use the reader's `turns_ccw`, `side` or card index for anything on this p
 ## 8. Integration in the harness and the app
 
 Measured on the Cowork machine (2 CPU cores): one pair of 600 dpi sheets with 6 cards each
-takes 53 s. That does not fit safely in one request with the 55 s limit
+takes 46 to 55 s (`seconds` in the result shows where). That does not fit safely in one request with the 55 s limit
 (`HARNESS_SCAN_TIMEOUT_MS`). Use a job:
 
-1. **Upload.** The page sends each of the 2 files in its own request (the existing work
-   copy: full resolution, JPEG quality 0.85 down to 0.7, below 4 MB). The harness stores
-   each file and returns an upload id. The page sends `work_dpi` = scanner DPI x resize
-   factor, where the scanner DPI is read from the ORIGINAL file header in the browser
-   (JPEG: JFIF APP0 density or EXIF XResolution; PNG: pHYs). Canvas output has no DPI, so
-   the value must travel as a number. The page field stays only as a fallback.
-2. **Start.** New harness tool `split_pair_start(upload_a, upload_b, work_dpi?)`: starts
-   `split_pair.py` as a subprocess and returns a job id at once.
+1. **Upload.** The page sends each of the 2 files in its OWN request (the existing work
+   copy: full resolution, JPEG quality 0.85 down to 0.7, below 4 MB). Do not put the two
+   files in one request: that halves the size limit and the resolution. The harness stores
+   each file and returns an upload id. With each file the page sends ITS `work_dpi` =
+   scanner DPI x resize factor of that file. The scanner DPI is read from the ORIGINAL file
+   header in the browser (JPEG: JFIF APP0 density or EXIF XResolution; PNG: pHYs); if the
+   header has none, the page field ("Scanner DPI", default 600) is used. Canvas output has
+   no DPI, so the value must ALWAYS travel as a number. Never omit it.
+2. **Start.** New harness tool `split_pair_start(upload_a, upload_b, work_dpi_a, work_dpi_b)`:
+   starts `split_pair.py <a> <b> --dpi <work_dpi_a> <work_dpi_b> --out <job folder>` as a
+   subprocess and returns a job id at once. The harness stops the subprocess after 180 s
+   and reports `status: "error", message: "timeout"`; a job must not run on after the page
+   gave up.
 3. **Poll.** `split_pair_status(job)` returns `running`, or the JSON result with the
    previews as base64 (12 previews of 1200 px are approximately 2 to 3 MB; if that is over
    the reply cap, return 800 px previews or one card for each request).
@@ -215,7 +228,9 @@ B. `split_pair.py` on single pairs. Results of the working run on 17 Dec:
 | Input | Expected result |
 |---|---|
 | `ebay 33.jpeg` + `ebay 32.jpeg` of 14 Dec (backs given first), no `--dpi` | `ok`, dpi 600 from metadata, front = `ebay 32.jpeg`, 6 cards, `text_matches` 5, 0 flags, all turns 3 / 3 |
-| The 100 dpi pair of 16 Dec (948 x 826 px), with the wrong `--dpi 600` | `ok`, `dpi_source: "estimated"`, dpi 100, 6 cards, all 6 pairs correct, 4 flagged |
+| The 100 dpi pair of 16 Dec (948 x 826 px), with the wrong `--dpi 600` | `ok`, `dpi_source` `estimated`, dpi 100, 6 cards, all 6 pairs correct, flag `dpi_estimated` on all 6 (122 s: the estimate is slow) |
+| Work copies of `ebay 32` + `ebay 33` as the page of v0.5.21 makes them (3034 x 3472 px and 3558 x 4072 px, no DPI in the header), with `--dpi 367.3 430.7` | `ok`, 6 cards, `text_matches` 5, 0 flags, all turns 3 / 3, 46 s |
+| The same work copies with no `--dpi` | `dpi_unknown` after 1 s |
 | `ebay 34` + `ebay 35` of 14 Dec, resized to 1758 px wide, `--dpi 259.87` | `ok`, 4 cards, front turns 0 2 0 2, back turns 0 0 0 1, 1 flag (`box_moved_by_retry` on the Sonny Styles back) |
 | `ebay.jpeg` (16 Dec) + `ebay 1.jpeg` (13 Dec): not the same cards | `ok`, `text_matches` 0, `pair_confirmed_by_text: false`, flag `pairing_by_position_only` on all 6 |
 | A 6-card sheet + a 3-card sheet | `count_mismatch`, `cards_found` [6, 3] |
@@ -247,3 +262,46 @@ path. Record the time from drop to rows.
 - Skew above 8 degrees is not found.
 - The harness side of section 8 is a design. It was not run: the harness code is not in
   this repository and was not read by the author of this guide.
+
+## 12. First live test of the job flow (17 Dec 15:53, app v0.5.21) and its cause
+
+The owner dropped `ebay 32.jpeg` + `ebay 33.jpeg` (a correct pair, 600 dpi). The page showed
+"The measured path could not run (The measured engine took longer than 8 minutes.)" and then
+"The harness reader failed: The operation was aborted due to timeout" for the two files.
+
+Reproduced on the Cowork machine with work copies made the way `docs/HANDOFF.md` describes
+the page (each file shrunk until it is below 2.1 MB base64, no DPI in the canvas output):
+
+1. The two copies get DIFFERENT resize factors (367 dpi and 431 dpi for this pair), because
+   each file is shrunk until it fits. The page sends `work_dpi` only when the two factors are
+   equal, so it sent none.
+2. `split_pair.py` of the first version (PR 70) then estimated the DPI. Its candidate list
+   included 100 to 200 dpi; on a 3000 to 4000 px image that makes the search image 9 to 16
+   times too large. The run did not end in 170 s here. This was a defect of the reference
+   program. It is corrected in this version: no guess without a DPI (`dpi_unknown` after
+   1 s), and the estimate tries only values that give a plausible flatbed size.
+3. The first version accepted only ONE DPI for the two files. This version accepts one value
+   for each file.
+
+With `--dpi 367.3 430.7` the same two work copies give the correct result in 46 s.
+
+The second message (reader timeout on each file) came from the per-file path that the page
+starts as a fallback. Probable cause: the first job was still running on the harness and
+used the CPU. This was not measured.
+
+The code that omits the value: `app/scan/page.tsx`, job flow, the line
+`work_dpi: same ? jobWorkDpi(fa.dpi, sa.k) : undefined`.
+
+Quickest correction, page only, no harness change: shrink the two files by the SAME factor
+(compute the factor that each file needs, use the smaller one for the two files). Then one
+`work_dpi` is correct for the two files and the existing `split_pair_start(work_dpi)` call
+works. The per-file values below are the complete correction.
+
+Changes that follow (they are also in sections 4, 6 and 8):
+
+- Page: send each file in its own upload request at full resolution, and send `work_dpi`
+  for EACH file, always.
+- Harness: pass the two values as `--dpi <a> <b>`; stop a job after 180 s; replace the
+  `scanref` copy of the reference files as a whole with this version.
+- Page: when the job fails, show the status text. Do not start the per-file path for a
+  2-file scanner drop: it runs the method that fails and it loads the harness again.

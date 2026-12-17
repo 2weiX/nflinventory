@@ -1,3 +1,18 @@
+## 2026-12-17 17:00 · Claude (Cowork session, owner's card-scan-splitter skill) · S15 scan: cause of the "measured engine took longer than 8 minutes" failure + corrected split_pair.py
+Status: In progress (reference program corrected and tested on the Cowork machine; the page and the harness must still change - see next step)
+Branch / PR: story/S15-split-pair-dpi-fix
+What changed:
+- `references/card-scan-splitter/scripts/split_pair.py`: `--dpi` takes ONE value for each file (`--dpi <a> <b>`); no DPI guess any more (no header DPI and no `--dpi` -> `status: "dpi_unknown"` after 1 s); the estimate (only when a KNOWN DPI finds no card) tries only values that give a plausible flatbed size and flags each card `dpi_estimated`; `seconds` in the result; `OMP_THREAD_LIMIT=1` for Tesseract.
+- `docs/scan-replication-guide.md`: sections 4, 5, 6, 8, 9 updated; NEW section 12 = the live failure of 15:53 (v0.5.21, `ebay 32.jpeg` + `ebay 33.jpeg`) and its cause.
+Cause (reproduced with work copies made as the page makes them): the page shrinks each file until it is below 2.1 MB base64, so the two copies get different factors (367 dpi and 431 dpi for this pair); `app/scan/page.tsx` then sends NO `work_dpi` (`same ? ... : undefined`); the first `split_pair.py` then estimated the DPI and tried 100-200 dpi on a 3000-4000 px image, which did not end in 170 s here (a defect of the first version of the reference program). With `--dpi 367.3 430.7` the same copies give the correct 6 pairs in 46 s.
+Evidence (Cowork machine, 2 cores): work copies + `--dpi 367.3 430.7` -> ok, 6 cards, text_matches 5, 0 flags, 46 s; same copies, no `--dpi` -> `dpi_unknown`, 1 s; originals with header DPI -> ok, 55 s; 100 dpi pair with wrong `--dpi 600` -> ok, dpi estimated 100, `dpi_estimated` on all 6, 122 s. `geometry.py` and `split_cards.py` are unchanged, so the golden regression was not run again. NOT run: anything on the harness; npm gates (no TS/JS touched).
+Open issues / next step, in this order:
+1. Harness: replace the `scanref` copy of `split_pair.py` with this version. Stop a job subprocess after 180 s.
+2. Page, quickest correction: shrink the two job files by the SAME factor (the smaller of the two needed factors), so the one `work_dpi` is always sent. Complete correction: one upload request for each file at full resolution and one `work_dpi` for each file (`--dpi <a> <b>`), guide section 8.
+3. Page: when the job fails or times out, show the status text and stop. Do not start the per-file path for a 2-file scanner drop (in the 15:53 test it timed out too, probably because the first job still used the harness CPU - not measured).
+4. Then acceptance test C with `ebay 32.jpeg` + `ebay 33.jpeg`; expected: 6 rows, front = `ebay 32.jpeg`, text_matches 5, 0 flags.
+Anything Dennis must do (keys, settings, decisions): nothing. Keep dropping 2 files (fronts sheet + backs sheet, 600 dpi).
+
 ## 2026-12-17 · Claude Sonnet 5.5 · S15 job scan flow: Vitest suite (review fixes)
 Status: In progress - BLOCKED on package files; Vitest suite written but NOT wired into `npm test`, gates NOT re-run
 Branch / PR: ovn/s15-jobscan, local, not pushed
