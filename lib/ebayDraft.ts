@@ -248,6 +248,7 @@ export async function userAccessToken(cfg: EbayConfig, refreshTokenEnc: string, 
     if (e instanceof DraftError) throw e;
     const kind = e instanceof EbayAuthError ? e.kind : "other";
     if (kind === "invalid_grant") throw new DraftError("not_connected", "Your eBay connection expired or was revoked. Connect your eBay account again.");
+    if (kind === "invalid_scope") throw new DraftError("not_connected", "Your eBay connection needs to be renewed once to cover the new data scope - open the eBay page and connect again.");
     if (kind === "transient") {
       // a per-call deadline fired inside the token call: that is a timeout, not a renewal failure
       if (e instanceof Error && /did not answer in time/.test(e.message)) throw new DraftError("ebay_error", "eBay did not answer in time. Try again shortly.", 503);
