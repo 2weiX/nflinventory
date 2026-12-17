@@ -26,6 +26,7 @@ import argparse
 import json
 import os
 import sys
+import multiprocessing
 from concurrent.futures import ProcessPoolExecutor
 
 import cv2
@@ -55,7 +56,7 @@ def coverage(sheet):
 
 
 def locate(paths, dpi, tmp, jobs):
-    with ProcessPoolExecutor(jobs) as ex:
+    with ProcessPoolExecutor(jobs, mp_context=multiprocessing.get_context('spawn')) as ex:
         return list(ex.map(S.process_scan, [(p, dpi, tmp) for p in paths]))
 
 
@@ -155,7 +156,7 @@ def main():
     todo = [it for it in items if not it['ef']]
     if todo:
         jobs2 = [(it['fc']['crop'], front['dpi'], it['bc']['words'][it['kb']]) for it in todo]
-        with ProcessPoolExecutor(a.jobs) as ex:
+        with ProcessPoolExecutor(a.jobs, mp_context=multiprocessing.get_context('spawn')) as ex:
             for it, (k, sure) in zip(todo, ex.map(S.deep_front_ocr, jobs2)):
                 if sure:
                     it['kf'], it['ef'] = k, 'ocr2'

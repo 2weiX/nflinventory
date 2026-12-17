@@ -13,6 +13,7 @@ import json
 import os
 import re
 import sys
+import multiprocessing
 from concurrent.futures import ProcessPoolExecutor
 
 import cv2
@@ -268,7 +269,7 @@ def main():
     if os.path.exists(cache):
         scans = json.load(open(cache))
     else:
-        with ProcessPoolExecutor(a.jobs) as ex:
+        with ProcessPoolExecutor(a.jobs, mp_context=multiprocessing.get_context('spawn')) as ex:
             scans = list(ex.map(process_scan, jobs))
         json.dump(scans, open(cache, 'w'))
     for s in scans:
@@ -295,7 +296,7 @@ def main():
     jobs2 = [(it['fc']['crop'], front['dpi'], it['bc']['words'][it['kb']])
              for items, (front, back) in zip(all_items, pairs) for it in items if not it['ef']]
     if jobs2:
-        with ProcessPoolExecutor(a.jobs) as ex:
+        with ProcessPoolExecutor(a.jobs, mp_context=multiprocessing.get_context('spawn')) as ex:
             for it, (k, sure) in zip(todo, ex.map(deep_front_ocr, jobs2)):
                 if sure:
                     it['kf'], it['ef'] = k, 'ocr2'
