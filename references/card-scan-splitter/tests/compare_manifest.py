@@ -9,7 +9,12 @@ Prints one line for each difference, then PASS or FAIL. Exit code 0 = PASS.
 
 PASS needs: same scan pairs, same front/back decision, same number of cards in each pair,
 each front matched to the same back, each box centre within 0.04 in (24 px at 600 dpi),
-and at most 2 images with a different rotation (OCR versions differ a little).
+and at most 2 images with a different rotation.
+
+Each rotation difference is printed with the orientation source of the new run and with
+"FLAGGED for review" or "NOT flagged". A flagged difference is a card that the program itself
+marked as not sure (the review page shows it); a difference that is NOT flagged is a silent
+error. The gate counts the two kinds together.
 """
 import json
 import sys
@@ -40,7 +45,7 @@ def main():
     scale = float(sys.argv[sys.argv.index('--scale') + 1]) if '--scale' in sys.argv else 1.0
     gold, new = json.load(open(args[0])), json.load(open(args[1]))
     G, N = index(gold), index(new)
-    errors, rot = [], 0
+    errors, rot, rot_flagged = [], 0, 0
     for k, gp in G.items():
         if k not in N:
             swapped = (k[1], k[0]) in N
@@ -62,8 +67,13 @@ def main():
             for side in ('front', 'back'):
                 if nc[side + '_turns_ccw'] != gc[side + '_turns_ccw']:
                     rot += 1
-                    print(f'rotation differs: pair {k} card {gc["card"]} {side}: '
-                          f'{nc[side + "_turns_ccw"]}, expected {gc[side + "_turns_ccw"]}')
+                    word = 'orientation' if side == 'front' else 'back_orientation'
+                    flagged = any(f.startswith(word) for f in nc.get('flags', []))
+                    rot_flagged += flagged
+                    src = nc.get('front_orientation_source', '?') if side == 'front' else '-'
+                    print(f'rotation differs: pair {k} card {gc["card"]} {side}: new run {nc[side + "_turns_ccw"]}, '
+                          f'expected {gc[side + "_turns_ccw"]} (source {src}; '
+                          f'{"FLAGGED for review" if flagged else "NOT flagged"})')
     for k in N:
         if k not in G and (k[1], k[0]) not in G:
             errors.append(f'pair {k}: not in the expected result')
@@ -72,7 +82,8 @@ def main():
     if rot > MAX_ROT_DIFF:
         errors.append('rotation')
     print(f'{len(G)} expected pairs, {sum(len(p["cards"]) for p in G.values())} cards, '
-          f'{len(errors)} errors, {rot} rotation differences')
+          f'{len(errors)} errors, {rot} rotation differences '
+          f'({rot_flagged} flagged for review, {rot - rot_flagged} not flagged)')
     print('FAIL' if errors else 'PASS')
     sys.exit(1 if errors else 0)
 

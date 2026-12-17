@@ -69,6 +69,20 @@ pip install opencv-python-headless numpy scipy pillow pytesseract
 sudo apt-get install -y tesseract-ocr      # macOS: brew install tesseract
 ```
 
+The OpenCV build matters in two ways:
+
+- **Worker processes start with `spawn`** (`multiprocessing.get_context('spawn')` in
+  `split_cards.py` and `split_pair.py`). An OpenCV build that uses OpenMP is not safe after
+  `fork`: a forked worker hangs before the first sheet (seen on the harness: a 4-sheet run,
+  the 34-sheet run and a live job). The tested wheel above uses the `pthreads` framework and
+  does not hang with `fork`, but `spawn` is correct for the two builds. On the Cowork machine
+  the full 34-sheet run with `spawn` and with `fork` gave identical results: the same
+  manifest, the same boxes and OCR words, and 172 byte-identical output images. Do not go
+  back to `fork`.
+- **Pixel values can differ a little between builds** (resize and rotate code, CPU). The
+  boxes, the pairs and the back rotations do not depend on that. The rotation of a front
+  with little text does: see section 13.
+
 Tesseract is required. If it is missing the program stops with `status: "error"`; it must
 not continue without OCR.
 
@@ -235,8 +249,13 @@ python3 references/card-scan-splitter/scripts/split_cards.py <session 1> /tmp/ou
 python3 references/card-scan-splitter/tests/compare_manifest.py \
         references/card-scan-splitter/tests/golden_manifest.json /tmp/out/manifest.json
 ```
-Expected last line: `PASS` (17 pairs, 86 cards, 0 errors, 1 rotation difference).
-This ran on 17 Dec with the code in this commit and printed `PASS`.
+Expected last lines:
+`17 expected pairs, 86 cards, 0 errors, 1 rotation differences (0 flagged for review, 1 not flagged)`
+and `PASS`. The one difference is pair 14 card 1 (the acetate relic card): the expected file
+has the value that a person checked, the program gives another one. Each rotation
+difference is printed with the orientation source and with "FLAGGED for review" or "NOT
+flagged". The expected file was regenerated on 17 Dec with the code of main 87dc973; the
+run with `spawn` and the run with `fork` both print these lines.
 
 B. `split_pair.py` on single pairs. Results of the working run on 17 Dec:
 
@@ -323,3 +342,39 @@ Changes that follow (they are also in sections 4, 6 and 8):
   `scanref` copy of the reference files as a whole with this version.
 - Page: when the job fails, show the status text. Do not start the per-file path for a
   2-file scanner drop: it runs the method that fails and it loads the harness again.
+
+## 13. The rotation gate on the harness (17 Dec): 9 differences, same Tesseract
+
+On the harness the 34-sheet test gave 17 of 17 pairs, 86 cards, every front with its own
+back, every box in tolerance, and 9 rotation differences (the gate allows 2). All 9 are
+fronts with little text. Tesseract is 5.3.4 on the two machines, so the version is not the
+cause.
+
+What the expected file is: the result of the program on the Cowork machine, checked by eye
+on contact sheets, with one value corrected by hand. It is the correct rotation of each
+image, not only "what one machine printed". A regeneration on the Cowork machine therefore
+gives the same 172 rotations again (done on 17 Dec: the same pairs, counts and rotations as
+before; 5 boxes moved by more than 1 px). It cannot make the harness pass, and the expected
+file must not be regenerated on a machine whose output was not checked by eye.
+
+Probable cause of the 9: small pixel differences between the OpenCV builds change what
+Tesseract reads on fronts with little text. Measured on the Cowork machine: of the 86 fronts,
+13 get their rotation from the second OCR try (`ocr2`) and 1 from the flip rule. When noise
+of 1 grey level is added to each front crop, 7 fronts change their orientation source, 2
+become "not sure" and 1 becomes sure of a wrong rotation. With a shift of half a pixel, 13
+change their source and 3 become "not sure". So the front rotation of approximately 14 of
+86 cards depends on single words that Tesseract reads or does not read. This is a weakness
+of the method on text-poor fronts, not a defect of the harness.
+
+What is necessary to decide the next step: the output lines of `compare_manifest.py` from
+the harness run. The new version prints, for each difference, the orientation source and
+"FLAGGED for review" or "NOT flagged".
+
+- A difference that is FLAGGED is a card that the program marked as not sure. In the app the
+  owner sees the flag and the rotate button. That is the designed behaviour.
+- A difference that is NOT flagged is a silent wrong rotation. Each one is a defect to
+  correct in the program (a separate task: make the front rotation robust, for example
+  with a vote over small changes of the crop, and test it on the two machines).
+
+The gate is not changed here. Possible decision of the owner: count only the NOT flagged
+differences against the limit of 2, and report the flagged ones as a number.
