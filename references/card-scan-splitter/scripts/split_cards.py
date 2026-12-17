@@ -81,7 +81,7 @@ def process_scan(args):
         _, dpi, cards = best
     else:
         cards = G.detect_cards(scan, dpi)
-    cards = [G.refine_card(scan, dpi, c) for c in cards]
+    cards = G.refine_all(scan, dpi, cards)
     cards = G.merge_booklets(scan, cards, dpi)
     out = []
     for i, c in enumerate(cards):
@@ -327,6 +327,10 @@ def main():
                 flags.append('booklet')
             if min(it['fc']['score'], it['bc']['score']) < 6.5:
                 flags.append('weak_edges')
+            if it['fc'].get('low_fit') or it['bc'].get('low_fit'):
+                flags.append('low_fit')
+            if it['fc'].get('moved_by_retry') or it['bc'].get('moved_by_retry'):
+                flags.append('box_moved_by_retry')
             words = it['bc']['words'][it['kb']]
             box = ('cx', 'cy', 'w', 'h', 'angle', 'score')
             entry['cards'].append(dict(

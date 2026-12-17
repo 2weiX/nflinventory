@@ -1,0 +1,249 @@
+# Card scan: how the working run does it, and how the harness replicates it
+
+Written 2026-12-17 by the Claude session that runs the `card-scan-splitter` skill for the
+owner (the "Cowork job"). Audience: the agent that builds the harness side of S15.
+
+**The one instruction:** do not re-implement the method. Run the reference program
+`references/card-scan-splitter/scripts/split_pair.py` unchanged, once for each pair of
+sheets, and use its JSON result. No model runs before it, and no model changes its result.
+
+## 1. Why the Cowork job works and the app does not (app v0.5.19)
+
+The Cowork job has no special ability. It runs one Python program on the two files and then
+looks at a contact sheet. The differences are in the procedure:
+
+| Topic | Cowork job | App + harness today | Effect in the app |
+|---|---|---|---|
+| DPI | Read from the file, or estimated | A manual field on /scan, default 600, minimum 150 (`app/scan/page.tsx`) | A file that is not 600 dpi gives no cards. The reply then has no boxes and the page uses the model path |
+| Who finds, crops, pairs, turns | One program, one call, the two sheets together | 3 calls (`scan_sheet` geometry, `pair_sheets`, `read_pair`) plus a second path (`lib/pilePairing.ts`) where the model does it | Two paths. The model path is the one that fails (the commits of 16 and 17 Dec all repair it) |
+| Pair of sheets | Checked: count, layout, shared words | Sheets pair in drop order, 1 with 2, 3 with 4 | Two sheets that do not show the same cards are merged |
+| No shared words | All cards get the flag `pairing_by_position_only` | Shown as a row note; the merge continues | Wrong front/back rows in the review |
+| Rotation | For each card: OCR of the back, words of the back on the front, flip rule | Model path: the first card's turn is applied to the full photo | Wrong on a sheet with mixed directions |
+| Crop check | A fit value for each box; retry from other start positions when it is low | The harness copy of the skill is the version of 11 Dec, without this | Two crop errors that the skill now corrects can occur there without a flag |
+| Check of the result | A person or a vision model looks at the contact sheet | None before the review rows | Errors arrive as rows |
+
+Evidence for the first row: the owner's test files of 16 Dec (`ebay.jpeg`, `ebay 1.jpeg`,
+948 x 826 px) are 100 dpi. With `--dpi 100` the reference program crops, pairs and turns all
+6 cards correctly. With the app's default of 600 a card would be 1500 x 2100 px, larger than
+the image. What the harness does when geometry finds no card was not read (its code is not
+in this repository); the page code shows that a reply without `box` goes to the model path.
+
+Evidence for the third row: on 17 Dec the folder held `ebay.jpeg` (16 Dec, 6 fronts: Hunter
+Henry, Kayshon Boutte, Caleb Lomu, 3 x Fernando Mendoza) and `ebay 1.jpeg` (13 Dec, 6 backs:
+Jalen Carter, 2 x Dont'e Thornton Jr., CeeDee Lamb, Patrick Mahomes, Garrett Nussmeier). The
+scanner starts again at `ebay.jpeg` in each session, so a new file replaced the old partner.
+The reference program reports `text_matches: 0` for this pair. Commit a394276 ("the FRONT
+keeps the player on a back mismatch") changed the merge rule for this symptom.
+
+## 2. Input contract (agreed with the owner on 17 Dec)
+
+One drop = exactly 2 files:
+
+- one flatbed scan of the fronts and one flatbed scan of the backs of the SAME cards;
+- 1 to 9 cards (6 is usual), standard size 2.5 x 3.5 in, bare or in sleeves / toploaders;
+- each card is turned in its position between the two scans;
+- 600 dpi (300 or more works; less than 200 gives small photos and more flags);
+- any file order, any file names. The program decides which sheet is the back.
+
+The /scan page must refuse other drops with a clear text (1 file: "drop the other side
+too"; 3 or more files: "drop 2 files: one sheet of fronts and one sheet of backs").
+Phone photos are not supported by this method: it needs a constant scale and no perspective.
+
+## 3. Environment
+
+Versions of the working run (other recent versions are probably fine, but these are the
+tested ones):
+
+| Part | Version |
+|---|---|
+| Python | 3.13 |
+| opencv-python-headless | 5.0.0 |
+| numpy | 2.5.3 |
+| scipy | 1.18.1 |
+| pillow | 13.0.0 |
+| pytesseract | 0.3.13 |
+| Tesseract (binary, English data) | 5.3.4 |
+
+```bash
+pip install opencv-python-headless numpy scipy pillow pytesseract
+sudo apt-get install -y tesseract-ocr      # macOS: brew install tesseract
+```
+
+Tesseract is required. If it is missing the program stops with `status: "error"`; it must
+not continue without OCR.
+
+## 4. The procedure, step by step
+
+This is exactly what the working run does.
+
+1. Put the 2 files in an empty work folder. Do not resize them if you can avoid it.
+2. Run:
+   ```bash
+   python3 references/card-scan-splitter/scripts/split_pair.py <file_a> <file_b> --out <work>/out
+   ```
+   Add `--dpi N` only if the files were resized or have no DPI in their header
+   (N = scanner DPI x resize factor). Without `--dpi` the program reads the header; it does
+   not trust 72 or 96 (screen defaults). If it finds no card at the given value it estimates
+   the DPI itself (`dpi_source: "estimated"`).
+3. Read the last line of stdout (one JSON object; the same is in `out/result.json`).
+4. Act on `status` (section 6).
+5. For `status: "ok"`: show `contact_sheet.jpg` or the previews, and show each card's
+   `flags`. Read the fields from the upright previews (section 7).
+6. The final photos for eBay are `<n>_front.jpg` and `<n>_back.jpg`: full resolution of the
+   input, deskewed, cropped at the card edge plus 0.01 in, upright.
+
+What the program does inside (full specification: `references/card-scan-splitter/SKILL.md`):
+
+1. Find cards on each sheet: fit rectangles of 2.5 x 3.5 in to straight edges, at 100 dpi,
+   angles -8 to +8 degrees, portrait and landscape. This finds the card, not the holder.
+2. Refine each box at 300 dpi (corner rule), from 5 start positions; check the fit value;
+   retry from 24 positions when the fit is below 45.
+3. Merge the two halves of an open booklet card.
+4. Crop each card from the full-resolution input.
+5. OCR each crop in 4 rotations (Tesseract, 200 dpi, `--psm 11`).
+6. The sheet with more text is the back.
+7. Match cards by position (relations `same`, `mirror_lr`, `mirror_tb`); count the
+   identifying words of each back that are also on its front (`text_matches`).
+8. Turn each image upright: back by OCR; front by words of its back, then a second OCR,
+   then the flip rule.
+
+## 5. Result format
+
+```json
+{
+ "status": "ok",
+ "message": "",
+ "files": ["ebay 33.jpeg", "ebay 32.jpeg"],
+ "dpi": 600.0, "dpi_source": "metadata",
+ "cards_found": [6, 6], "coverage": [0.68, 0.67],
+ "front_file": "ebay 32.jpeg", "back_file": "ebay 33.jpeg",
+ "layout_relation": "same", "text_matches": 5, "pair_confirmed_by_text": true,
+ "flagged_cards": 0, "contact_sheet": "contact_sheet.jpg",
+ "cards": [
+  {"card": 1, "flags": [],
+   "front": {"box": {"cx": 0, "cy": 0, "w": 0, "h": 0, "angle": 0}, "score": 9.1, "fit": 60.2,
+             "cut_off": false, "turns_ccw": 3, "orientation_source": "ocr",
+             "file": "1_front.jpg", "preview": "1_front_preview.jpg", "size": [1508, 2108]},
+   "back":  {"box": {}, "score": 8.9, "fit": 58.0, "cut_off": false, "turns_ccw": 3,
+             "orientation_source": "ocr", "file": "1_back.jpg", "preview": "1_back_preview.jpg",
+             "size": [1532, 2110], "text": "RACP COLE PAYTON ROOKIE AUTOGRAPH CARD ..."}}
+ ]
+}
+```
+
+- `box` is in pixels of the file as given: centre, width, height, and `angle` in degrees.
+  Rotate the scan by `angle` (counter-clockwise, OpenCV convention) about the centre to make
+  the card axis-aligned. `turns_ccw` = number of 90 degree counter-clockwise turns after that.
+- `cards` are sorted by column, then top to bottom, on the front sheet.
+- `back.text` = OCR words of the back (player, team, card code). It is a help for naming and
+  for the reader, not a field read.
+
+## 6. What to do for each status and flag
+
+| Result | Action in the app |
+|---|---|
+| `status: "no_cards"` | Stop. Show `message`. Do NOT fall back to a model path |
+| `status: "count_mismatch"` | Stop. Show `message` (it names the two counts). The owner scans again |
+| `status: "layout_mismatch"` | Stop. Show `message` |
+| `status: "error"`, exit code 2 | Stop. Show `message`. It is a crash (bad file, missing library) |
+| `status: "ok"`, `pair_confirmed_by_text: false` | The pairs are by position only. Before the merge, ask the reader for each card "same player on front and back?" (`verify_pair`). If half or more of the answers are "no": stop and show "these two sheets do not show the same cards" |
+| flag `card_touches_scan_border` | Show: part of the card is possibly outside the scan |
+| flags `front_orientation_*`, `back_orientation_not_sure` | Show the rotate button for this card first; a vision model can answer "which of 4 rotations is upright" |
+| flag `text_points_to_other_back` | Show: compare front and back |
+| flags `low_fit`, `weak_edges`, `box_moved_by_retry` | Show: look at the crop borders |
+| flag `booklet` | Show: two halves were merged into one card |
+
+A model answer never changes a box, never deletes a card and never changes a pair. It only
+adds or removes a flag, or fills fields.
+
+## 7. Reading the fields
+
+Read after the split, on the upright previews (long edge 1200 px), one card at a time:
+
+1. Read the back: player, team, year, brand, set, card number, insert / subset.
+2. Read the front with the back fields in the prompt. The front read returns only:
+   parallel, colour, serial number, autograph, relic / patch. It returns `mismatch: true`
+   if the front shows a different player than the back fields.
+3. Merge: the back is the authority for identity fields (this is `mergeBackAuthority`
+   today). On `mismatch: true` do not merge; show the row with the flag `read_mismatch`.
+
+Do not use the reader's `turns_ccw`, `side` or card index for anything on this path.
+
+## 8. Integration in the harness and the app
+
+Measured on the Cowork machine (2 CPU cores): one pair of 600 dpi sheets with 6 cards each
+takes 53 s. That does not fit safely in one request with the 55 s limit
+(`HARNESS_SCAN_TIMEOUT_MS`). Use a job:
+
+1. **Upload.** The page sends each of the 2 files in its own request (the existing work
+   copy: full resolution, JPEG quality 0.85 down to 0.7, below 4 MB). The harness stores
+   each file and returns an upload id. The page sends `work_dpi` = scanner DPI x resize
+   factor, where the scanner DPI is read from the ORIGINAL file header in the browser
+   (JPEG: JFIF APP0 density or EXIF XResolution; PNG: pHYs). Canvas output has no DPI, so
+   the value must travel as a number. The page field stays only as a fallback.
+2. **Start.** New harness tool `split_pair_start(upload_a, upload_b, work_dpi?)`: starts
+   `split_pair.py` as a subprocess and returns a job id at once.
+3. **Poll.** `split_pair_status(job)` returns `running`, or the JSON result with the
+   previews as base64 (12 previews of 1200 px are approximately 2 to 3 MB; if that is over
+   the reply cap, return 800 px previews or one card for each request).
+4. **Read.** For each card: the existing `read_pair` with the two previews (section 7).
+5. **Final photos.** On "confirm", the harness copies `<n>_front.jpg` and `<n>_back.jpg`
+   from the job folder to `card-photos/<user>/<card>/`. They are cut from the work copy,
+   which is full resolution. The browser-side `cutFinal` is then not necessary on this path.
+6. **Clean up.** Delete the job folder after the save or after 24 h.
+
+Remove from the scanner path, after the acceptance tests pass: the fall-back to the model
+reply for scanner files, the pairing by drop order, the whole-photo turn from the first
+card's `turns_ccw`, `lib/pilePairing.ts` as the pairing for scans (keep it only if phone
+photos stay a separate, clearly labelled mode), and the separate `scan_sheet` geometry +
+`pair_sheets` calls (the job does the two steps with the same code).
+
+## 9. Acceptance tests
+
+A. Regression on the 34 sample sheets (owner's folder `session 1`, `ebay 0` to `ebay 35`):
+
+```bash
+python3 references/card-scan-splitter/scripts/split_cards.py <session 1> /tmp/out --jobs 2
+python3 references/card-scan-splitter/tests/compare_manifest.py \
+        references/card-scan-splitter/tests/golden_manifest.json /tmp/out/manifest.json
+```
+Expected last line: `PASS` (17 pairs, 86 cards, 0 errors, 1 rotation difference).
+This ran on 17 Dec with the code in this commit and printed `PASS`.
+
+B. `split_pair.py` on single pairs. Results of the working run on 17 Dec:
+
+| Input | Expected result |
+|---|---|
+| `ebay 33.jpeg` + `ebay 32.jpeg` of 14 Dec (backs given first), no `--dpi` | `ok`, dpi 600 from metadata, front = `ebay 32.jpeg`, 6 cards, `text_matches` 5, 0 flags, all turns 3 / 3 |
+| The 100 dpi pair of 16 Dec (948 x 826 px), with the wrong `--dpi 600` | `ok`, `dpi_source: "estimated"`, dpi 100, 6 cards, all 6 pairs correct, 4 flagged |
+| `ebay 34` + `ebay 35` of 14 Dec, resized to 1758 px wide, `--dpi 259.87` | `ok`, 4 cards, front turns 0 2 0 2, back turns 0 0 0 1, 1 flag (`box_moved_by_retry` on the Sonny Styles back) |
+| `ebay.jpeg` (16 Dec) + `ebay 1.jpeg` (13 Dec): not the same cards | `ok`, `text_matches` 0, `pair_confirmed_by_text: false`, flag `pairing_by_position_only` on all 6 |
+| A 6-card sheet + a 3-card sheet | `count_mismatch`, `cards_found` [6, 3] |
+
+C. End to end in the app with one correct pair at 600 dpi: 6 rows, each front with its own
+back, all 12 photos upright and 1500 x 2100 px (plus or minus 40 px), no row from a model
+path. Record the time from drop to rows.
+
+## 10. Rules for the implementing agent
+
+1. Call `split_pair.py` as a subprocess. Do not port it to TypeScript and do not split it
+   into separate tools again.
+2. Do not change the constants in `geometry.py`. If a test fails, report the failure.
+3. Do not add a fallback that hides a status. Each status in section 6 reaches the owner
+   as text.
+4. Run test A after each change of the reference files, and test B after each change of
+   the harness tool. Paste the output in `docs/HANDOFF.md`.
+5. The reference files in this repository are the source. If the harness keeps a copy
+   (`scanref/`), replace the copy as a whole; do not edit it.
+
+## 11. Known limits
+
+- A front with text in two directions can get a wrong rotation without a flag (1 of 86
+  cards in the sample: the acetate relic card in `ebay 28`). The rotate button stays.
+- A sheet pair with no readable text on the fronts cannot be confirmed by text; the reader
+  check of section 6 covers it.
+- Cards of another size (slabs, minis, thick booklets) are not found. Sizes are the
+  `sizes_in` argument of `detect_cards`.
+- Skew above 8 degrees is not found.
+- The harness side of section 8 is a design. It was not run: the harness code is not in
+  this repository and was not read by the author of this guide.

@@ -26,8 +26,15 @@ Output:
 Always show the contact sheets (or the flagged cards) to the user. Do not tell the user that
 the result is correct before a person or a vision model has looked at the flagged cards.
 
-Files: `scripts/geometry.py` (find and crop cards), `scripts/split_cards.py` (pair, match,
-orient, write), `tests/` (expected result and compare program).
+Files: `scripts/geometry.py` (find and crop cards), `scripts/split_cards.py` (a folder of
+scans: pair, match, orient, write), `scripts/split_pair.py` (ONE pair of sheets, JSON result:
+the entry point for a service), `tests/` (expected result and compare program).
+
+For one pair of sheets:
+
+```bash
+python3 scripts/split_pair.py <scan_a> <scan_b> --out <folder> [--dpi N]
+```
 
 ## Input assumptions
 
@@ -111,6 +118,17 @@ design line or a neighbour edge is stronger. Refine each card:
    (range 0.40 in, corner terms from the left/right lines).
 6. Keep the angle offset with the highest total. The result is centre, width, height, angle.
 
+7. Several starts. The alternating search of step 5 can stop at a wrong position when the
+   coarse box is 0.15 in or more off. Do steps 1 to 6 also from 4 other starts (the coarse
+   box moved by 0.17 in to the left, right, top, bottom). Take an other start only if its fit
+   is 3.0 or more better and its result is within 0.25 in of the coarse box. Do not take the
+   best fit without these 2 limits: in the tests a gain of 1.9 at 0.56 in was a wrong box.
+8. Fit check. `fit` = the highest total of step 5 (correct boxes in the tests: 46.7 or more;
+   median 60). If `fit` is below 45, the coarse position was possibly more than 0.4 in off.
+   Start the refinement again from 24 positions (moved by 0.35 and 0.7 in along each axis),
+   and keep the best fit that does not overlap an other card. Flag the card
+   `box_moved_by_retry`. If the fit stays below 45, flag it `low_fit`.
+
 ### Step 4. Merge booklet cards
 
 Two refined rectangles are one open booklet card if: angle difference below 0.65 degrees,
@@ -190,6 +208,8 @@ different directions.
 | `text_points_to_other_back` | Text of the front agrees with a different back | Compare front and back |
 | `booklet` | Two halves were merged into one card | Make sure it is one card |
 | `weak_edges` | Low fit score | Look at the crop borders |
+| `box_moved_by_retry` | The first position had a low fit; a second search found a better one | Look at the crop borders |
+| `low_fit` | No position with a good fit was found | Look at the crop; crop by hand if necessary |
 
 For an app: show flagged cards in a review screen with "turn 90 degrees" and "swap back"
 buttons. If a vision model is available, send it only the flagged cards (question: "Is this

@@ -1,0 +1,2405 @@
+{
+ "pairs": [
+  {
+   "pair": 1,
+   "front_scan": "ebay 0.jpeg",
+   "back_scan": "ebay 1.jpeg",
+   "layout_relation": "same",
+   "text_matches": 7,
+   "cards": [
+    {
+     "card": 1,
+     "front": "01_1_front.jpg",
+     "back": "01_1_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1259.3,
+      "cy": 844.5,
+      "w": 2102.0,
+      "h": 1512.0,
+      "angle": -1.8,
+      "score": 8.2
+     },
+     "back_box": {
+      "cx": 1233.0,
+      "cy": 978.4,
+      "w": 2100.0,
+      "h": 1510.0,
+      "angle": -0.8,
+      "score": 8.9
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "RJRANS NICK SINGLETON ROOKIE JUMBO RELIC AUTOGRAPH CARD FROM TOPPS INCEPTION FOOTBALL"
+    },
+    {
+     "card": 2,
+     "front": "01_2_front.jpg",
+     "back": "01_2_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1191.0,
+      "cy": 2802.6,
+      "w": 2106.0,
+      "h": 1490.0,
+      "angle": -0.4,
+      "score": 8.7
+     },
+     "back_box": {
+      "cx": 1285.2,
+      "cy": 2766.7,
+      "w": 2106.0,
+      "h": 1500.0,
+      "angle": -1.4,
+      "score": 9.0
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "RHSKP SIGNATURES MIDNIGHT KELDRIC FAULK TENNESSEE TITANS GUARANT ITHENTICITY THE AUTOGRAPHS APPEARING"
+    },
+    {
+     "card": 3,
+     "front": "01_3_front.jpg",
+     "back": "01_3_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1138.0,
+      "cy": 4650.0,
+      "w": 2106.0,
+      "h": 1518.0,
+      "angle": 0.2,
+      "score": 8.1
+     },
+     "back_box": {
+      "cx": 1166.6,
+      "cy": 4622.1,
+      "w": 2104.0,
+      "h": 1518.0,
+      "angle": -0.6,
+      "score": 8.7
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "CAM WARD TENNESSEE TITANS COLLEGE MIAMI FLA BORN WEST COLUMBIA DRAFTED TITANS"
+    },
+    {
+     "card": 4,
+     "front": "01_4_front.jpg",
+     "back": "01_4_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3589.3,
+      "cy": 941.6,
+      "w": 2098.0,
+      "h": 1522.0,
+      "angle": 1.6,
+      "score": 8.5
+     },
+     "back_box": {
+      "cx": 3628.0,
+      "cy": 979.0,
+      "w": 2122.0,
+      "h": 1520.0,
+      "angle": -0.2,
+      "score": 7.0
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "MASON TAYLOR SETS COLLEGE LOUISIANA STATE BORN PLANTATION JETS INCEPTION POINT MASON"
+    },
+    {
+     "card": 5,
+     "front": "01_5_front.jpg",
+     "back": "01_5_back.jpg",
+     "flags": [
+      "card_touches_scan_border"
+     ],
+     "front_box": {
+      "cx": 3683.0,
+      "cy": 2712.0,
+      "w": 2108.0,
+      "h": 1506.0,
+      "angle": 0.0,
+      "score": 7.9
+     },
+     "back_box": {
+      "cx": 3664.0,
+      "cy": 2786.0,
+      "w": 2102.0,
+      "h": 1522.0,
+      "angle": 0.0,
+      "score": 7.7
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "RACK CADE KLUBNIK SETS ROOKIE AUTOGRAPH CARD FROM TOPPS INCEPTION FOOTBALL TOPPS"
+    },
+    {
+     "card": 6,
+     "front": "01_6_front.jpg",
+     "back": "01_6_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3549.4,
+      "cy": 4501.8,
+      "w": 2100.0,
+      "h": 1522.0,
+      "angle": -2.2,
+      "score": 8.8
+     },
+     "back_box": {
+      "cx": 3626.0,
+      "cy": 4572.0,
+      "w": 2098.0,
+      "h": 1506.0,
+      "angle": 0.0,
+      "score": 8.8
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "DEEMARCUS LAWRENCE COLLEGE BOISE STATE BORN AIKEN COWBOYS INCEPTION POINT EARNED THE"
+    }
+   ]
+  },
+  {
+   "pair": 2,
+   "front_scan": "ebay 2.jpeg",
+   "back_scan": "ebay 3.jpeg",
+   "layout_relation": "same",
+   "text_matches": 6,
+   "cards": [
+    {
+     "card": 1,
+     "front": "02_1_front.jpg",
+     "back": "02_1_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1339.0,
+      "cy": 1156.0,
+      "w": 2100.0,
+      "h": 1506.0,
+      "angle": -0.6,
+      "score": 8.6
+     },
+     "back_box": {
+      "cx": 1296.0,
+      "cy": 1038.0,
+      "w": 2102.0,
+      "h": 1522.0,
+      "angle": 0.0,
+      "score": 7.3
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "RACK GAG CADE KLUBNIK ROOKIE AUTOGRAPH CARD FROM TOPPS INCEPTION FOOTBALL TOPPS"
+    },
+    {
+     "card": 2,
+     "front": "02_2_front.jpg",
+     "back": "02_2_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1290.0,
+      "cy": 2972.0,
+      "w": 2094.0,
+      "h": 1522.0,
+      "angle": 0.6,
+      "score": 8.6
+     },
+     "back_box": {
+      "cx": 1300.9,
+      "cy": 3075.1,
+      "w": 2094.0,
+      "h": 1522.0,
+      "angle": -2.6,
+      "score": 7.8
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "DAVID BAILEY SETS POSSESSING ELITE FIRSTSTEP QUICKNESS DAVID SET IGNITE THE JETS"
+    },
+    {
+     "card": 3,
+     "front": "02_3_front.jpg",
+     "back": "02_3_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1247.0,
+      "cy": 4836.0,
+      "w": 2092.0,
+      "h": 1498.0,
+      "angle": -0.4,
+      "score": 9.0
+     },
+     "back_box": {
+      "cx": 1260.0,
+      "cy": 5031.0,
+      "w": 2094.0,
+      "h": 1508.0,
+      "angle": 0.6,
+      "score": 8.2
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "MINKAH FITZPATRICK COLLEGE ALABAMA BORN OLD BRIDGE DRAFTED DOLPHINS INCEPTION POINT MINKAH"
+    },
+    {
+     "card": 4,
+     "front": "02_4_front.jpg",
+     "back": "02_4_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3726.5,
+      "cy": 1116.5,
+      "w": 2100.0,
+      "h": 1520.0,
+      "angle": 0.4,
+      "score": 8.5
+     },
+     "back_box": {
+      "cx": 3730.5,
+      "cy": 1100.1,
+      "w": 2104.0,
+      "h": 1512.0,
+      "angle": -2.0,
+      "score": 8.3
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "DAVID BAILEY SETS COLLEGE TEXAS TECH BORN ORANGE DRAFTED JETS INCEPTION POINT"
+    },
+    {
+     "card": 5,
+     "front": "02_5_front.jpg",
+     "back": "02_5_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3683.7,
+      "cy": 2936.1,
+      "w": 2098.0,
+      "h": 1518.0,
+      "angle": 1.8,
+      "score": 8.6
+     },
+     "back_box": {
+      "cx": 3727.1,
+      "cy": 3038.4,
+      "w": 2098.0,
+      "h": 1510.0,
+      "angle": -1.6,
+      "score": 7.5
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "BRAELON ALLEN COLLEGE WISCONSIN BORN FOND DULAC DRAFTED JETS INCEPTION POINT ENTERING"
+    },
+    {
+     "card": 6,
+     "front": "02_6_front.jpg",
+     "back": "02_6_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3767.3,
+      "cy": 4844.2,
+      "w": 2098.0,
+      "h": 1522.0,
+      "angle": 1.4,
+      "score": 8.1
+     },
+     "back_box": {
+      "cx": 3778.9,
+      "cy": 5015.6,
+      "w": 2098.0,
+      "h": 1510.0,
+      "angle": -0.8,
+      "score": 7.3
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "GARRETT WILSON COLLEGE OHIO STATE BORN CHICAGO DRAFTED JETS INCEPTION POINT GROWING"
+    }
+   ]
+  },
+  {
+   "pair": 3,
+   "front_scan": "ebay 4.jpeg",
+   "back_scan": "ebay 5.jpeg",
+   "layout_relation": "same",
+   "text_matches": 6,
+   "cards": [
+    {
+     "card": 1,
+     "front": "03_1_front.jpg",
+     "back": "03_1_back.jpg",
+     "flags": [
+      "booklet"
+     ],
+     "front_box": {
+      "cx": 1180.6,
+      "cy": 1701.6,
+      "w": 2104.0,
+      "h": 3218.9,
+      "angle": -0.4,
+      "score": 8.9
+     },
+     "back_box": {
+      "cx": 1433.0,
+      "cy": 1712.0,
+      "w": 2104.0,
+      "h": 3186.0,
+      "angle": -0.2,
+      "score": 7.5
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "GKB GENESIS GENESIS AUTOGRAPHED RELIC BOOK CARD FROM TOPPS INCEPTION FOOTBALL KAELON"
+    },
+    {
+     "card": 2,
+     "front": "03_2_front.jpg",
+     "back": "03_2_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1189.1,
+      "cy": 4502.7,
+      "w": 2116.0,
+      "h": 1512.0,
+      "angle": -3.0,
+      "score": 7.8
+     },
+     "back_box": {
+      "cx": 1288.9,
+      "cy": 4436.6,
+      "w": 2114.0,
+      "h": 1514.0,
+      "angle": -1.4,
+      "score": 7.9
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "APCPN PUKA NACUA LOS ANGELES RAMS TOPPS FLAGSHIP AUTOGRAPH PATCH CARD FROM"
+    }
+   ]
+  },
+  {
+   "pair": 4,
+   "front_scan": "ebay 6.jpeg",
+   "back_scan": "ebay 7.jpeg",
+   "layout_relation": "same",
+   "text_matches": 1,
+   "cards": [
+    {
+     "card": 1,
+     "front": "04_1_front.jpg",
+     "back": "04_1_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1274.0,
+      "cy": 1006.0,
+      "w": 2102.0,
+      "h": 1522.0,
+      "angle": 0.6,
+      "score": 8.6
+     },
+     "back_box": {
+      "cx": 1180.3,
+      "cy": 984.1,
+      "w": 2098.0,
+      "h": 1504.0,
+      "angle": 1.0,
+      "score": 9.1
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "RHSER OKIE SIGNATURES MIDNIGHT ELI PITTSBURGH STEELERS TOPPS GUARANTEES THE AUTHENTICITY THE"
+    },
+    {
+     "card": 2,
+     "front": "04_2_front.jpg",
+     "back": "04_2_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1229.0,
+      "cy": 2831.2,
+      "w": 2096.0,
+      "h": 1508.0,
+      "angle": 1.0,
+      "score": 9.0
+     },
+     "back_box": {
+      "cx": 1208.4,
+      "cy": 2866.2,
+      "w": 2098.0,
+      "h": 1522.0,
+      "angle": -1.4,
+      "score": 8.2
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "LNG JORDAN ADDISON COLLEGE SOUTHERN CALIFORNIA BORN FREDERICK VIKINGS INCEPTION POINT JORDANS"
+    },
+    {
+     "card": 3,
+     "front": "04_3_front.jpg",
+     "back": "04_3_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1223.0,
+      "cy": 4705.0,
+      "w": 2096.0,
+      "h": 1500.0,
+      "angle": 0.2,
+      "score": 9.0
+     },
+     "back_box": {
+      "cx": 1181.0,
+      "cy": 4698.0,
+      "w": 2100.0,
+      "h": 1522.0,
+      "angle": 0.4,
+      "score": 7.5
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr2",
+     "back_text": "RANS NICK SINGLETON ROOKIE AUTOGRAPH CARD FROM TOPPS INCEPTION FOOTBALL TOPPS GUARANTEES"
+    },
+    {
+     "card": 4,
+     "front": "04_4_front.jpg",
+     "back": "04_4_back.jpg",
+     "flags": [
+      "front_orientation_flip_rule"
+     ],
+     "front_box": {
+      "cx": 3645.6,
+      "cy": 975.3,
+      "w": 2090.0,
+      "h": 1506.0,
+      "angle": -1.2,
+      "score": 9.3
+     },
+     "back_box": {
+      "cx": 3713.7,
+      "cy": 1011.0,
+      "w": 2092.0,
+      "h": 1488.0,
+      "angle": 2.2,
+      "score": 9.4
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "flip_rule",
+     "back_text": "ZEL BOSTON WIDE RECEIVER CORNERBACKS LOSE SLEEP OVER DENZELS COMBINATION LENGTH AND"
+    },
+    {
+     "card": 5,
+     "front": "04_5_front.jpg",
+     "back": "04_5_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3662.1,
+      "cy": 2844.7,
+      "w": 2098.0,
+      "h": 1518.0,
+      "angle": 1.2,
+      "score": 9.3
+     },
+     "back_box": {
+      "cx": 3712.1,
+      "cy": 2840.4,
+      "w": 2094.0,
+      "h": 1510.0,
+      "angle": -0.6,
+      "score": 9.3
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr2",
+     "back_text": "CARD TOPPS LAND PRA THIS IME TOPPS COMPANY INC ALL DTOPPS AND"
+    },
+    {
+     "card": 6,
+     "front": "04_6_front.jpg",
+     "back": "04_6_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3631.0,
+      "cy": 4682.0,
+      "w": 2108.0,
+      "h": 1522.0,
+      "angle": 0.0,
+      "score": 8.6
+     },
+     "back_box": {
+      "cx": 3625.0,
+      "cy": 4672.0,
+      "w": 2104.0,
+      "h": 1522.0,
+      "angle": 0.2,
+      "score": 8.6
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "JUTOGRAPHS CARD FROM TOPPS MIDNIGHT THE ING TOPPS COMPANY RIGHTS AND TOPPS"
+    }
+   ]
+  },
+  {
+   "pair": 5,
+   "front_scan": "ebay 8.jpeg",
+   "back_scan": "ebay 9.jpeg",
+   "layout_relation": "same",
+   "text_matches": 4,
+   "cards": [
+    {
+     "card": 1,
+     "front": "05_1_front.jpg",
+     "back": "05_1_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1205.9,
+      "cy": 999.0,
+      "w": 2086.0,
+      "h": 1516.0,
+      "angle": -0.4,
+      "score": 8.7
+     },
+     "back_box": {
+      "cx": 1184.9,
+      "cy": 1085.2,
+      "w": 2088.0,
+      "h": 1510.0,
+      "angle": 1.4,
+      "score": 8.5
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "MICHAEL PENIX COLLEGE WASHINGTON BORN COOKEVILLE DRAFTED FALCONS INCEPTION POINT MICHAEL NEEDED"
+    },
+    {
+     "card": 2,
+     "front": "05_2_front.jpg",
+     "back": "05_2_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1292.0,
+      "cy": 2866.0,
+      "w": 2094.0,
+      "h": 1518.0,
+      "angle": 0.2,
+      "score": 9.3
+     },
+     "back_box": {
+      "cx": 1264.1,
+      "cy": 2968.0,
+      "w": 2090.0,
+      "h": 1506.0,
+      "angle": 0.4,
+      "score": 9.4
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "ODUNZE WIDE RECEIVER BOUNDARY COVERAGE BECOMES SUPREME CHALLENGE AGAINST ROME ODUNZE TRACKS"
+    },
+    {
+     "card": 3,
+     "front": "05_3_front.jpg",
+     "back": "05_3_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1328.9,
+      "cy": 4830.4,
+      "w": 2130.0,
+      "h": 1522.0,
+      "angle": -0.6,
+      "score": 8.7
+     },
+     "back_box": {
+      "cx": 1225.0,
+      "cy": 4798.0,
+      "w": 2104.0,
+      "h": 1522.0,
+      "angle": -0.4,
+      "score": 9.0
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "ROOKIE HORIZON SIGNATURES MIDNIGHT JONAH COLEMA DENVER BRONCOS TOPPS GUARANTEES THE AUTHENTICITY"
+    },
+    {
+     "card": 4,
+     "front": "05_4_front.jpg",
+     "back": "05_4_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3735.1,
+      "cy": 985.8,
+      "w": 2100.0,
+      "h": 1510.0,
+      "angle": -1.6,
+      "score": 9.1
+     },
+     "back_box": {
+      "cx": 3714.7,
+      "cy": 1170.3,
+      "w": 2098.0,
+      "h": 1520.0,
+      "angle": 0.8,
+      "score": 8.9
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "BROCK BOWERS LAS VEGAS COLLEGE GEORGIA DRAFTED RAIDERS BROCK CREATES MATCHUP PROBLEMS"
+    },
+    {
+     "card": 5,
+     "front": "05_5_front.jpg",
+     "back": "05_5_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3780.3,
+      "cy": 2840.2,
+      "w": 2090.0,
+      "h": 1516.0,
+      "angle": -0.4,
+      "score": 8.9
+     },
+     "back_box": {
+      "cx": 3683.9,
+      "cy": 3036.0,
+      "w": 2090.0,
+      "h": 1522.0,
+      "angle": 0.2,
+      "score": 7.8
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr2",
+     "back_text": "KYREN WILLIAMS COLLEGE NOTRE DAME BORN LOUIS DRAFTED RAMS INCEPTION POINT KYREN"
+    },
+    {
+     "card": 6,
+     "front": "05_6_front.jpg",
+     "back": "05_6_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3764.3,
+      "cy": 4771.8,
+      "w": 2090.0,
+      "h": 1506.0,
+      "angle": -0.8,
+      "score": 8.8
+     },
+     "back_box": {
+      "cx": 3666.9,
+      "cy": 4870.0,
+      "w": 2092.0,
+      "h": 1522.0,
+      "angle": 0.2,
+      "score": 7.5
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "LADD MCCONKEY COLLEGE GEORGIA BORN CHATSWORTH DRAFTED CHARGERS INCEPTION POINT OVERLOOKED THREESTAR"
+    }
+   ]
+  },
+  {
+   "pair": 6,
+   "front_scan": "ebay 10.jpeg",
+   "back_scan": "ebay 11.jpeg",
+   "layout_relation": "same",
+   "text_matches": 8,
+   "cards": [
+    {
+     "card": 1,
+     "front": "06_1_front.jpg",
+     "back": "06_1_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1222.0,
+      "cy": 1004.0,
+      "w": 2098.0,
+      "h": 1514.0,
+      "angle": -0.2,
+      "score": 9.0
+     },
+     "back_box": {
+      "cx": 1249.4,
+      "cy": 971.3,
+      "w": 2096.0,
+      "h": 1496.0,
+      "angle": 0.6,
+      "score": 7.7
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "GARRETT NUSSMEIER COLLEGE LOUISIANA STATE BORN LAKE CHARLES DRAFTED CHIEFS INCEPTION POINT"
+    },
+    {
+     "card": 2,
+     "front": "06_2_front.jpg",
+     "back": "06_2_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1235.9,
+      "cy": 2861.0,
+      "w": 2098.0,
+      "h": 1520.0,
+      "angle": 0.6,
+      "score": 9.1
+     },
+     "back_box": {
+      "cx": 1289.0,
+      "cy": 2780.0,
+      "w": 2092.0,
+      "h": 1518.0,
+      "angle": -0.2,
+      "score": 8.9
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr2",
+     "back_text": "NIGHT ALL DEVON ACHANE MIAMI DOLPHINS CHANGES THE GEOMETRY THE FIELD WITH"
+    },
+    {
+     "card": 3,
+     "front": "06_3_front.jpg",
+     "back": "06_3_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1228.0,
+      "cy": 4716.0,
+      "w": 2102.0,
+      "h": 1510.0,
+      "angle": -0.4,
+      "score": 8.7
+     },
+     "back_box": {
+      "cx": 1204.0,
+      "cy": 4631.0,
+      "w": 2102.0,
+      "h": 1500.0,
+      "angle": 0.6,
+      "score": 8.6
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "DALLAS GOEDERT COLLEGE SOUTH DAKOTA STATE BORN ABERDEEN DRAFTED EAGLES INCEPTION POINT"
+    },
+    {
+     "card": 4,
+     "front": "06_4_front.jpg",
+     "back": "06_4_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3660.0,
+      "cy": 951.0,
+      "w": 2102.0,
+      "h": 1508.0,
+      "angle": 0.0,
+      "score": 8.6
+     },
+     "back_box": {
+      "cx": 3640.3,
+      "cy": 1009.0,
+      "w": 2102.0,
+      "h": 1520.0,
+      "angle": -0.6,
+      "score": 7.2
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "KEON COLEMAN COLLEGE FLORIDA STATE BORN OPELOUSAS DRAFTED BILLS INCEPTION POINT KEON"
+    },
+    {
+     "card": 5,
+     "front": "06_5_front.jpg",
+     "back": "06_5_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3632.0,
+      "cy": 2878.0,
+      "w": 2098.0,
+      "h": 1522.0,
+      "angle": -0.4,
+      "score": 9.2
+     },
+     "back_box": {
+      "cx": 3653.1,
+      "cy": 2723.5,
+      "w": 2100.0,
+      "h": 1516.0,
+      "angle": 0.6,
+      "score": 8.7
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "CALEB WILLIAMS CHICAGO BEARS COLLEGE SOUTHERN CALIFORNIA DRAFTED BEARS BORN CALEB TRANSFORMED"
+    },
+    {
+     "card": 6,
+     "front": "06_6_front.jpg",
+     "back": "06_6_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3648.0,
+      "cy": 4719.0,
+      "w": 2098.0,
+      "h": 1512.0,
+      "angle": 0.0,
+      "score": 8.5
+     },
+     "back_box": {
+      "cx": 3624.3,
+      "cy": 4566.3,
+      "w": 2098.0,
+      "h": 1522.0,
+      "angle": -1.2,
+      "score": 7.4
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "MAXX CROSBY COLLEGE EASTERN MICHIGAN BORN COLLEYVILLE DRAFTED RAIDERS INCEPTION POINT MAXX"
+    }
+   ]
+  },
+  {
+   "pair": 7,
+   "front_scan": "ebay 12.jpeg",
+   "back_scan": "ebay 13.jpeg",
+   "layout_relation": "same",
+   "text_matches": 6,
+   "cards": [
+    {
+     "card": 1,
+     "front": "07_1_front.jpg",
+     "back": "07_1_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1181.7,
+      "cy": 1020.3,
+      "w": 2104.0,
+      "h": 1522.0,
+      "angle": -0.8,
+      "score": 8.7
+     },
+     "back_box": {
+      "cx": 1448.0,
+      "cy": 986.0,
+      "w": 2102.0,
+      "h": 1522.0,
+      "angle": 0.2,
+      "score": 8.7
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "NIGHT BALL GARRETT WILSON NEW YORK JETS GARRETT POSSESSES ELITE BODY CONTROL"
+    },
+    {
+     "card": 2,
+     "front": "07_2_front.jpg",
+     "back": "07_2_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1201.2,
+      "cy": 2825.2,
+      "w": 2100.0,
+      "h": 1500.0,
+      "angle": -0.8,
+      "score": 9.1
+     },
+     "back_box": {
+      "cx": 1420.0,
+      "cy": 2850.0,
+      "w": 2102.0,
+      "h": 1502.0,
+      "angle": -0.4,
+      "score": 8.1
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 0,
+     "front_orientation_source": "ocr",
+     "back_text": "DOWNS DALLAS COWBOYS COLLEGE OHIO STATE DRAFTED DALLAS BORN HOSCHTON CALEB BECAME"
+    },
+    {
+     "card": 3,
+     "front": "07_3_front.jpg",
+     "back": "07_3_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1272.3,
+      "cy": 4670.4,
+      "w": 2130.0,
+      "h": 1520.0,
+      "angle": -0.4,
+      "score": 9.3
+     },
+     "back_box": {
+      "cx": 1356.0,
+      "cy": 4659.0,
+      "w": 2098.0,
+      "h": 1516.0,
+      "angle": 0.0,
+      "score": 9.0
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "OMAR COOPER NEW YORK JETS COLLEGE DRAFTED JETS BORN OMAR THRIVES THE"
+    },
+    {
+     "card": 4,
+     "front": "07_4_front.jpg",
+     "back": "07_4_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3552.2,
+      "cy": 914.9,
+      "w": 2100.0,
+      "h": 1510.0,
+      "angle": -1.0,
+      "score": 9.0
+     },
+     "back_box": {
+      "cx": 3799.7,
+      "cy": 1081.8,
+      "w": 2098.0,
+      "h": 1520.0,
+      "angle": 1.0,
+      "score": 8.6
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 0,
+     "front_orientation_source": "ocr",
+     "back_text": "DALLAS COWBOYS WHO HOLDS THE DALLAS GEORGE PICKENS RECORD FOR REC HEIGHT"
+    },
+    {
+     "card": 5,
+     "front": "07_5_front.jpg",
+     "back": "07_5_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3664.9,
+      "cy": 2790.2,
+      "w": 2100.0,
+      "h": 1512.0,
+      "angle": -1.0,
+      "score": 9.3
+     },
+     "back_box": {
+      "cx": 3825.5,
+      "cy": 2897.0,
+      "w": 2100.0,
+      "h": 1500.0,
+      "angle": -0.4,
+      "score": 8.3
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 0,
+     "front_orientation_source": "ocr2",
+     "back_text": "JERRY CLEVELAND BROWNS COLLEGE ALABAMA BRONCOS BORN DEERFIELD BEACH YEAR REC YDS"
+    },
+    {
+     "card": 6,
+     "front": "07_6_front.jpg",
+     "back": "07_6_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3670.0,
+      "cy": 4600.0,
+      "w": 2098.0,
+      "h": 1510.0,
+      "angle": -0.2,
+      "score": 8.9
+     },
+     "back_box": {
+      "cx": 3777.0,
+      "cy": 4730.0,
+      "w": 2096.0,
+      "h": 1506.0,
+      "angle": 0.2,
+      "score": 8.9
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "DENZEL CLEVELAND BROWNS COLLEGE ORAFTI BOL DENZEL UTILIZES HEIGHT AND LONG STRIDES"
+    }
+   ]
+  },
+  {
+   "pair": 8,
+   "front_scan": "ebay 15.jpeg",
+   "back_scan": "ebay 14.jpeg",
+   "layout_relation": "same",
+   "text_matches": 8,
+   "cards": [
+    {
+     "card": 1,
+     "front": "08_1_front.jpg",
+     "back": "08_1_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1273.3,
+      "cy": 984.3,
+      "w": 2100.0,
+      "h": 1518.0,
+      "angle": -3.0,
+      "score": 8.7
+     },
+     "back_box": {
+      "cx": 1289.0,
+      "cy": 946.0,
+      "w": 2096.0,
+      "h": 1518.0,
+      "angle": 0.0,
+      "score": 9.0
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "DENZEL BOSTON CLEVELAND BROWNS COLLEGE DRAFTI BOL DENZEL UTILIZES IMPRESSIVE HEIGHT AND"
+    },
+    {
+     "card": 2,
+     "front": "08_2_front.jpg",
+     "back": "08_2_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1271.3,
+      "cy": 2884.0,
+      "w": 2108.0,
+      "h": 1516.0,
+      "angle": -1.6,
+      "score": 9.1
+     },
+     "back_box": {
+      "cx": 1314.0,
+      "cy": 2743.0,
+      "w": 2098.0,
+      "h": 1512.0,
+      "angle": 0.4,
+      "score": 8.9
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "GARRETT WILSON NEW YORK JETS COLLEGE STATE DRAFTED JETS BORN POSSESSES UNCANNY"
+    },
+    {
+     "card": 3,
+     "front": "08_3_front.jpg",
+     "back": "08_3_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1258.2,
+      "cy": 4692.6,
+      "w": 2108.0,
+      "h": 1520.0,
+      "angle": -1.4,
+      "score": 9.0
+     },
+     "back_box": {
+      "cx": 1314.2,
+      "cy": 4615.9,
+      "w": 2104.0,
+      "h": 1522.0,
+      "angle": 0.8,
+      "score": 8.5
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "MOMDB DENZEL BOSTON CLEVELAND BROWNS APPEARING CARD NFLPA COMPANY INC ALL RIGHTS"
+    },
+    {
+     "card": 4,
+     "front": "08_4_front.jpg",
+     "back": "08_4_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3687.0,
+      "cy": 983.0,
+      "w": 2092.0,
+      "h": 1496.0,
+      "angle": 0.4,
+      "score": 8.9
+     },
+     "back_box": {
+      "cx": 3759.0,
+      "cy": 938.0,
+      "w": 2092.0,
+      "h": 1514.0,
+      "angle": 0.2,
+      "score": 7.7
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "DONTE THORNTON COLLEGE TENNESSEE BORN BALTIMORE DRAFTED RAIDERS INCEPTION POINT FOOTBALL WAS"
+    },
+    {
+     "card": 5,
+     "front": "08_5_front.jpg",
+     "back": "08_5_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3707.2,
+      "cy": 2785.0,
+      "w": 2112.0,
+      "h": 1506.0,
+      "angle": -1.8,
+      "score": 7.7
+     },
+     "back_box": {
+      "cx": 3744.7,
+      "cy": 2802.1,
+      "w": 2098.0,
+      "h": 1502.0,
+      "angle": 1.4,
+      "score": 7.8
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "RSP DAVID BAILEY SETS THE JETS PRIORITIZED DEFENSIVE DISRUPTION DRAFTING TEXAS TECHS"
+    },
+    {
+     "card": 6,
+     "front": "08_6_front.jpg",
+     "back": "08_6_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3693.9,
+      "cy": 4649.5,
+      "w": 2100.0,
+      "h": 1514.0,
+      "angle": 1.0,
+      "score": 9.1
+     },
+     "back_box": {
+      "cx": 3738.0,
+      "cy": 4656.0,
+      "w": 2102.0,
+      "h": 1510.0,
+      "angle": -0.2,
+      "score": 8.9
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "CONCEPCION CLEVELAND BROWNS COLLEGE TEXAS DRAFTED BROWNS BORN VERSATILE PLAYMAKER WHO THRIVES"
+    }
+   ]
+  },
+  {
+   "pair": 9,
+   "front_scan": "ebay 17.jpeg",
+   "back_scan": "ebay 16.jpeg",
+   "layout_relation": "same",
+   "text_matches": 1,
+   "cards": [
+    {
+     "card": 1,
+     "front": "09_1_front.jpg",
+     "back": "09_1_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1219.9,
+      "cy": 913.6,
+      "w": 2106.0,
+      "h": 1522.0,
+      "angle": -0.8,
+      "score": 8.7
+     },
+     "back_box": {
+      "cx": 1217.0,
+      "cy": 802.0,
+      "w": 2100.0,
+      "h": 1522.0,
+      "angle": 0.0,
+      "score": 9.0
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "RHSCP ROOKIE HORE ZON SIGNATURES MIDNIGHT FOOTBA COLE PAYTON PHILADELPHIA EAGLES TOPPS"
+    },
+    {
+     "card": 2,
+     "front": "09_2_front.jpg",
+     "back": "09_2_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1221.2,
+      "cy": 2713.7,
+      "w": 2100.0,
+      "h": 1498.0,
+      "angle": -2.0,
+      "score": 8.9
+     },
+     "back_box": {
+      "cx": 1189.0,
+      "cy": 2696.0,
+      "w": 2096.0,
+      "h": 1518.0,
+      "angle": 0.0,
+      "score": 9.2
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr2",
+     "back_text": "SIGNATURES KENYON SADIO NEW YORK JETS TOPPS GUARANTEES THE AUTHER OFTHE AUTOGRAPHS"
+    },
+    {
+     "card": 3,
+     "front": "09_3_front.jpg",
+     "back": "09_3_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1218.0,
+      "cy": 4592.2,
+      "w": 2100.0,
+      "h": 1518.0,
+      "angle": -2.8,
+      "score": 8.7
+     },
+     "back_box": {
+      "cx": 1204.4,
+      "cy": 4540.1,
+      "w": 2098.0,
+      "h": 1522.0,
+      "angle": 0.4,
+      "score": 8.7
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "SADIQ NEW YORK JETS OREGON DRAFTED JETS BORN THE JETS LANDED DYNAMIC"
+    },
+    {
+     "card": 4,
+     "front": "09_4_front.jpg",
+     "back": "09_4_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3671.0,
+      "cy": 890.0,
+      "w": 2100.0,
+      "h": 1510.0,
+      "angle": 0.4,
+      "score": 9.0
+     },
+     "back_box": {
+      "cx": 3669.0,
+      "cy": 797.0,
+      "w": 2100.0,
+      "h": 1512.0,
+      "angle": -0.4,
+      "score": 8.8
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr2",
+     "back_text": "CADE KLUBNIK NEW YORK COLLEGE CLEMSON DRAFTED JETS BOL CCADES EXPERIENCE HIM"
+    },
+    {
+     "card": 5,
+     "front": "09_5_front.jpg",
+     "back": "09_5_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3672.5,
+      "cy": 2705.1,
+      "w": 2104.0,
+      "h": 1510.0,
+      "angle": -0.8,
+      "score": 9.3
+     },
+     "back_box": {
+      "cx": 3648.0,
+      "cy": 2693.0,
+      "w": 2102.0,
+      "h": 1512.0,
+      "angle": -0.2,
+      "score": 9.2
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "ROM FOO COOPER NEW YORK OMAR TAKES UNCOMMON PHYSICAL APPROACH THE WIDE"
+    },
+    {
+     "card": 6,
+     "front": "09_6_front.jpg",
+     "back": "09_6_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3618.9,
+      "cy": 4554.1,
+      "w": 2100.0,
+      "h": 1520.0,
+      "angle": -2.0,
+      "score": 7.9
+     },
+     "back_box": {
+      "cx": 3647.0,
+      "cy": 4584.0,
+      "w": 2100.0,
+      "h": 1522.0,
+      "angle": 0.4,
+      "score": 7.6
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "OMAR COOPER COLLEGE INDIANA BORN INDIANAPOLIS DRAFTED JETS INCEPTION POINT OMAR THRIVED"
+    }
+   ]
+  },
+  {
+   "pair": 10,
+   "front_scan": "ebay 19.jpeg",
+   "back_scan": "ebay 18.jpeg",
+   "layout_relation": "same",
+   "text_matches": 8,
+   "cards": [
+    {
+     "card": 1,
+     "front": "10_1_front.jpg",
+     "back": "10_1_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1230.0,
+      "cy": 879.0,
+      "w": 2098.0,
+      "h": 1508.0,
+      "angle": 0.6,
+      "score": 9.3
+     },
+     "back_box": {
+      "cx": 1195.0,
+      "cy": 959.0,
+      "w": 2092.0,
+      "h": 1512.0,
+      "angle": 0.0,
+      "score": 9.1
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "HARVEY DENVER BRONCOS COLLEGI CENTRAL FLORIDA DRAFTED BRONCOS BORN DELIVERED JUICE BACKFIELD"
+    },
+    {
+     "card": 2,
+     "front": "10_2_front.jpg",
+     "back": "10_2_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1304.0,
+      "cy": 2731.0,
+      "w": 2122.0,
+      "h": 1500.0,
+      "angle": -0.2,
+      "score": 8.7
+     },
+     "back_box": {
+      "cx": 1189.3,
+      "cy": 2878.0,
+      "w": 2096.0,
+      "h": 1518.0,
+      "angle": -0.2,
+      "score": 8.6
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 0,
+     "front_orientation_source": "ocr",
+     "back_text": "LAS VEGAS RAIDERS ROOKIE VARIATION AUTOGRAPH CARD FROM TOPPS CHROME FOOTBALL THE"
+    },
+    {
+     "card": 3,
+     "front": "10_3_front.jpg",
+     "back": "10_3_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1260.5,
+      "cy": 4591.5,
+      "w": 2100.0,
+      "h": 1522.0,
+      "angle": -0.4,
+      "score": 8.4
+     },
+     "back_box": {
+      "cx": 1178.2,
+      "cy": 4676.9,
+      "w": 2102.0,
+      "h": 1518.0,
+      "angle": -1.0,
+      "score": 7.7
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "DEZHAUN STRIBLING COLLEGE MISSISSIPPI BORN KAPOLEI DRAFTED ERS INCEPTION POINT DEZHAUN WAS"
+    },
+    {
+     "card": 4,
+     "front": "10_4_front.jpg",
+     "back": "10_4_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3685.7,
+      "cy": 917.5,
+      "w": 2114.0,
+      "h": 1512.0,
+      "angle": -1.6,
+      "score": 9.1
+     },
+     "back_box": {
+      "cx": 3636.0,
+      "cy": 939.0,
+      "w": 2082.0,
+      "h": 1492.0,
+      "angle": 0.0,
+      "score": 8.7
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "BROCK BOWERS LAS VEGAS RAIDERS COLLEGE GEORGIA RAFTED RAIDERS BORN BROCK CREATES"
+    },
+    {
+     "card": 5,
+     "front": "10_5_front.jpg",
+     "back": "10_5_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3689.8,
+      "cy": 2724.5,
+      "w": 2088.0,
+      "h": 1522.0,
+      "angle": -2.8,
+      "score": 8.7
+     },
+     "back_box": {
+      "cx": 3614.0,
+      "cy": 2869.0,
+      "w": 2090.0,
+      "h": 1512.0,
+      "angle": 0.4,
+      "score": 7.6
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "NIK BONITTO COLLEGE OKLAHOMA BORN FORT LAUDERDALE DRAFTED BRONCOS INCEPTION POINT NIK"
+    },
+    {
+     "card": 6,
+     "front": "10_6_front.jpg",
+     "back": "10_6_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3620.0,
+      "cy": 4546.0,
+      "w": 2102.0,
+      "h": 1522.0,
+      "angle": -0.6,
+      "score": 7.6
+     },
+     "back_box": {
+      "cx": 3559.4,
+      "cy": 4673.2,
+      "w": 2102.0,
+      "h": 1522.0,
+      "angle": -1.6,
+      "score": 8.1
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "NICK BOSA COLLEGE OHIO STATE BORN FORT LAUDERDALE DRAFTED ERS INCEPTION POINT"
+    }
+   ]
+  },
+  {
+   "pair": 11,
+   "front_scan": "ebay 22.jpeg",
+   "back_scan": "ebay 23.jpeg",
+   "layout_relation": "same",
+   "text_matches": 7,
+   "cards": [
+    {
+     "card": 1,
+     "front": "11_1_front.jpg",
+     "back": "11_1_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1335.8,
+      "cy": 1107.8,
+      "w": 2102.0,
+      "h": 1522.0,
+      "angle": 1.0,
+      "score": 9.1
+     },
+     "back_box": {
+      "cx": 1316.2,
+      "cy": 997.0,
+      "w": 2102.0,
+      "h": 1520.0,
+      "angle": 0.6,
+      "score": 8.2
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "RAMW MIKE WASHINGTON ROOKIE AUTOGRAPH CARD FROM TOPPS INCEPTION FOOTBALL GUARANTEES THE"
+    },
+    {
+     "card": 2,
+     "front": "11_2_front.jpg",
+     "back": "11_2_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1365.6,
+      "cy": 2790.2,
+      "w": 2100.0,
+      "h": 1500.0,
+      "angle": 1.4,
+      "score": 8.1
+     },
+     "back_box": {
+      "cx": 1273.0,
+      "cy": 2674.0,
+      "w": 2100.0,
+      "h": 1498.0,
+      "angle": -0.2,
+      "score": 8.8
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "BRANDON AIYUK COLLEGE ARIZONA STATE BORN RENO DRAFTEL INCEPTION POINT WHEN BRANDON"
+    },
+    {
+     "card": 3,
+     "front": "11_3_front.jpg",
+     "back": "11_3_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1392.6,
+      "cy": 4499.3,
+      "w": 2098.0,
+      "h": 1522.0,
+      "angle": 0.8,
+      "score": 8.4
+     },
+     "back_box": {
+      "cx": 1323.5,
+      "cy": 4371.6,
+      "w": 2100.0,
+      "h": 1516.0,
+      "angle": -2.8,
+      "score": 8.7
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "CHUBA HUBBARD COLLEGE OKLAHOMA STATE BORN EDMONTON ALTA CANADA DRAFTED PANTHERS INCEPTION"
+    },
+    {
+     "card": 4,
+     "front": "11_4_front.jpg",
+     "back": "11_4_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3687.7,
+      "cy": 1136.1,
+      "w": 2126.0,
+      "h": 1518.0,
+      "angle": 0.8,
+      "score": 7.4
+     },
+     "back_box": {
+      "cx": 3636.8,
+      "cy": 970.5,
+      "w": 2102.0,
+      "h": 1508.0,
+      "angle": -1.0,
+      "score": 8.6
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "HAROLD FANNIN COLLEGE BOWLING GREEN BORN CANTON DRAFTED BROWNS INCEPTION POINT SAFETY"
+    },
+    {
+     "card": 5,
+     "front": "11_5_front.jpg",
+     "back": "11_5_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3737.0,
+      "cy": 2850.0,
+      "w": 2128.0,
+      "h": 1494.0,
+      "angle": -0.2,
+      "score": 8.4
+     },
+     "back_box": {
+      "cx": 3615.3,
+      "cy": 2700.3,
+      "w": 2100.0,
+      "h": 1522.0,
+      "angle": -1.8,
+      "score": 7.8
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "CADE KLUBNIK SETS COLLEGE CLEMSON BORN AUSTIN DRAFTED JETS INCEPTION POINT CADE"
+    }
+   ]
+  },
+  {
+   "pair": 12,
+   "front_scan": "ebay 24.jpeg",
+   "back_scan": "ebay 25.jpeg",
+   "layout_relation": "same",
+   "text_matches": 6,
+   "cards": [
+    {
+     "card": 1,
+     "front": "12_1_front.jpg",
+     "back": "12_1_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1646.8,
+      "cy": 1128.3,
+      "w": 2094.0,
+      "h": 1522.0,
+      "angle": -1.4,
+      "score": 8.9
+     },
+     "back_box": {
+      "cx": 1535.0,
+      "cy": 1182.0,
+      "w": 2096.0,
+      "h": 1522.0,
+      "angle": 0.0,
+      "score": 9.2
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "MIKE WASHINGTON LAS VEGAS COLLEGE DRAFTED RAIDERS BORN MIKE DYNAMIC SPEED MERCHANT"
+    },
+    {
+     "card": 2,
+     "front": "12_2_front.jpg",
+     "back": "12_2_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1647.0,
+      "cy": 3155.0,
+      "w": 2096.0,
+      "h": 1508.0,
+      "angle": -0.4,
+      "score": 8.2
+     },
+     "back_box": {
+      "cx": 1448.9,
+      "cy": 3105.0,
+      "w": 2130.0,
+      "h": 1506.0,
+      "angle": -2.6,
+      "score": 7.5
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "JERMOD MCCOY COLLEGE TENNESSEE TYLER DRAFTED RAIDERS INCEPTION POINT WHITEHOUSE HIGH JERMOD"
+    },
+    {
+     "card": 3,
+     "front": "12_3_front.jpg",
+     "back": "12_3_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3775.2,
+      "cy": 1949.3,
+      "w": 1510.0,
+      "h": 2110.0,
+      "angle": -1.2,
+      "score": 7.8
+     },
+     "back_box": {
+      "cx": 3663.0,
+      "cy": 2013.0,
+      "w": 1504.0,
+      "h": 2100.0,
+      "angle": -0.6,
+      "score": 8.4
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "REMGB GERMIE BERNARD PITTSBURGH STEELERS REM RELIC AUTOGRAPH CARD FROM TOPPS MIDNIGHT"
+    }
+   ]
+  },
+  {
+   "pair": 13,
+   "front_scan": "ebay 26.jpeg",
+   "back_scan": "ebay 27.jpeg",
+   "layout_relation": "same",
+   "text_matches": 6,
+   "cards": [
+    {
+     "card": 1,
+     "front": "13_1_front.jpg",
+     "back": "13_1_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1294.7,
+      "cy": 821.1,
+      "w": 2094.0,
+      "h": 1518.0,
+      "angle": 0.8,
+      "score": 8.3
+     },
+     "back_box": {
+      "cx": 1265.3,
+      "cy": 897.6,
+      "w": 2098.0,
+      "h": 1496.0,
+      "angle": 0.6,
+      "score": 8.6
+     },
+     "front_turns_ccw": 2,
+     "back_turns_ccw": 0,
+     "front_orientation_source": "ocr",
+     "back_text": "RAVJL JEREMIYAH LOVE ROOKIE AUTOGRAPH VARIATIONS CARD FROM TOPPS INCEPTION FOOTBALL TOPPS"
+    },
+    {
+     "card": 2,
+     "front": "13_2_front.jpg",
+     "back": "13_2_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1245.0,
+      "cy": 2463.0,
+      "w": 2096.0,
+      "h": 1500.0,
+      "angle": 0.0,
+      "score": 9.1
+     },
+     "back_box": {
+      "cx": 1221.7,
+      "cy": 2535.1,
+      "w": 2100.0,
+      "h": 1500.0,
+      "angle": 0.8,
+      "score": 8.8
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "FERNANDO MENDOZA RAIDERS COLLEGE INDIANA BORN BOSTON DRAFTED RAIDERS INCEPTION POINT FERNANDO"
+    },
+    {
+     "card": 3,
+     "front": "13_3_front.jpg",
+     "back": "13_3_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1160.9,
+      "cy": 4094.0,
+      "w": 2098.0,
+      "h": 1512.0,
+      "angle": 2.4,
+      "score": 9.4
+     },
+     "back_box": {
+      "cx": 1197.4,
+      "cy": 4222.6,
+      "w": 2096.0,
+      "h": 1514.0,
+      "angle": -0.6,
+      "score": 9.5
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr2",
+     "back_text": "NIX DENVER BRONCOS DENVERS YOUNG BRINGS IMPRESSIVE POISE AND SCHEMATIC OPERATIONAL EFFICIENCY"
+    },
+    {
+     "card": 4,
+     "front": "13_4_front.jpg",
+     "back": "13_4_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3620.0,
+      "cy": 803.0,
+      "w": 2102.0,
+      "h": 1508.0,
+      "angle": 0.0,
+      "score": 9.4
+     },
+     "back_box": {
+      "cx": 3554.0,
+      "cy": 845.0,
+      "w": 2110.0,
+      "h": 1508.0,
+      "angle": 0.2,
+      "score": 8.6
+     },
+     "front_turns_ccw": 2,
+     "back_turns_ccw": 0,
+     "front_orientation_source": "ocr",
+     "back_text": "CALEB WILLIAMS CHICAGO BEARS CALEB SET CHICAGO PLAYOFF RECORD WITH PASSING YARDS"
+    },
+    {
+     "card": 5,
+     "front": "13_5_front.jpg",
+     "back": "13_5_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3584.6,
+      "cy": 2527.0,
+      "w": 2102.0,
+      "h": 1522.0,
+      "angle": -2.2,
+      "score": 8.4
+     },
+     "back_box": {
+      "cx": 3567.0,
+      "cy": 2498.0,
+      "w": 2104.0,
+      "h": 1514.0,
+      "angle": 0.0,
+      "score": 8.7
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "PITTSBURGH STEELERS TOPPS FOOTBALL AUTOGRAPH CARD FROM TOPPS FLAGSHIP FOOTBALL TOPPS GUARANTEES"
+    },
+    {
+     "card": 6,
+     "front": "13_6_front.jpg",
+     "back": "13_6_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3509.1,
+      "cy": 4200.2,
+      "w": 2100.0,
+      "h": 1510.0,
+      "angle": 1.2,
+      "score": 9.4
+     },
+     "back_box": {
+      "cx": 3540.7,
+      "cy": 4220.9,
+      "w": 2108.0,
+      "h": 1508.0,
+      "angle": -1.6,
+      "score": 8.8
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "FERNAND LAS VEGAS RAIDERS COLLEGE INDIANA DRAFTED RAIDERS FERNANDO TOWERING POCKET PRESENCE"
+    }
+   ]
+  },
+  {
+   "pair": 14,
+   "front_scan": "ebay 28.jpeg",
+   "back_scan": "ebay 29.jpeg",
+   "layout_relation": "same",
+   "text_matches": 1,
+   "cards": [
+    {
+     "card": 1,
+     "front": "14_1_front.jpg",
+     "back": "14_1_back.jpg",
+     "flags": [
+      "corrected_by_hand"
+     ],
+     "front_box": {
+      "cx": 1034.9,
+      "cy": 1378.8,
+      "w": 1494.0,
+      "h": 2106.0,
+      "angle": -0.8,
+      "score": 8.6
+     },
+     "back_box": {
+      "cx": 1027.2,
+      "cy": 1363.2,
+      "w": 1506.0,
+      "h": 2110.0,
+      "angle": -5.0,
+      "score": 8.0
+     },
+     "front_turns_ccw": 2,
+     "back_turns_ccw": 2,
+     "front_orientation_source": "ocr",
+     "back_text": "ELIC AYOMANOR TENNESSEE TITANS"
+    }
+   ]
+  },
+  {
+   "pair": 15,
+   "front_scan": "ebay 30.jpeg",
+   "back_scan": "ebay 31.jpeg",
+   "layout_relation": "same",
+   "text_matches": 1,
+   "cards": [
+    {
+     "card": 1,
+     "front": "15_1_front.jpg",
+     "back": "15_1_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1496.1,
+      "cy": 979.0,
+      "w": 2090.0,
+      "h": 1508.0,
+      "angle": 0.6,
+      "score": 9.0
+     },
+     "back_box": {
+      "cx": 1469.0,
+      "cy": 1156.0,
+      "w": 2108.0,
+      "h": 1510.0,
+      "angle": 0.0,
+      "score": 8.9
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 1,
+     "front_orientation_source": "ocr",
+     "back_text": "CALEB WILLIAMS COLLEGE SOUTHERN CALIFORNIA BORN WASHINGTON DRAFTED BEARS INCEPTION POINT TAKES"
+    },
+    {
+     "card": 2,
+     "front": "15_2_front.jpg",
+     "back": "15_2_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1635.0,
+      "cy": 2790.3,
+      "w": 2104.0,
+      "h": 1522.0,
+      "angle": -2.2,
+      "score": 9.0
+     },
+     "back_box": {
+      "cx": 1413.0,
+      "cy": 2959.9,
+      "w": 2106.0,
+      "h": 1522.0,
+      "angle": -2.2,
+      "score": 8.0
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 1,
+     "front_orientation_source": "ocr2",
+     "back_text": "RACT INCEPTION CARNELL TATE ROOKIE AUTOGRAPH CARD FROM TOPPS INCEPTION FOOTBALL TOPPS"
+    },
+    {
+     "card": 3,
+     "front": "15_3_front.jpg",
+     "back": "15_3_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1569.8,
+      "cy": 4619.3,
+      "w": 2102.0,
+      "h": 1522.0,
+      "angle": -2.6,
+      "score": 9.2
+     },
+     "back_box": {
+      "cx": 1581.7,
+      "cy": 4895.5,
+      "w": 2104.0,
+      "h": 1520.0,
+      "angle": -7.6,
+      "score": 8.0
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 1,
+     "front_orientation_source": "ocr2",
+     "back_text": "RASS INCEPTION SONNY STYLES ROOKIE AUTOGRAPH CARD FROM TOPPS INCEPTION FOOTBALL TOPPS"
+    }
+   ]
+  },
+  {
+   "pair": 16,
+   "front_scan": "ebay 32.jpg",
+   "back_scan": "ebay 33.jpg",
+   "layout_relation": "same",
+   "text_matches": 5,
+   "cards": [
+    {
+     "card": 1,
+     "front": "16_1_front.jpg",
+     "back": "16_1_back.jpg",
+     "flags": [
+      "card_touches_scan_border"
+     ],
+     "front_box": {
+      "cx": 1140.2,
+      "cy": 850.2,
+      "w": 2102.0,
+      "h": 1518.0,
+      "angle": 0.6,
+      "score": 9.1
+     },
+     "back_box": {
+      "cx": 1139.5,
+      "cy": 814.0,
+      "w": 2100.0,
+      "h": 1522.0,
+      "angle": -0.6,
+      "score": 8.3
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 0,
+     "front_orientation_source": "ocr",
+     "back_text": "PATRICK MAHOMES KANSAS CITY CHIEFS TECH PATRICK EXPLODED WEEK THROWING FOR YARDS"
+    },
+    {
+     "card": 2,
+     "front": "16_2_front.jpg",
+     "back": "16_2_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1154.0,
+      "cy": 2677.0,
+      "w": 2098.0,
+      "h": 1500.0,
+      "angle": -0.2,
+      "score": 9.3
+     },
+     "back_box": {
+      "cx": 1159.0,
+      "cy": 2597.0,
+      "w": 2112.0,
+      "h": 1512.0,
+      "angle": 0.0,
+      "score": 7.7
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 0,
+     "front_orientation_source": "ocr",
+     "back_text": "LAMB DALLAS COWBOYS COLLEGE DRAFTED DALLAS BORN OPELOUSAS REG AVG ENG ASPATIAL"
+    },
+    {
+     "card": 3,
+     "front": "16_3_front.jpg",
+     "back": "16_3_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1127.0,
+      "cy": 4451.0,
+      "w": 2100.0,
+      "h": 1512.0,
+      "angle": 0.4,
+      "score": 9.3
+     },
+     "back_box": {
+      "cx": 1124.1,
+      "cy": 4441.1,
+      "w": 2098.0,
+      "h": 1508.0,
+      "angle": -0.6,
+      "score": 8.9
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr2",
+     "back_text": "MENDOZA LAS LAS WEGAS GETS TALL COMPOSED PASSER FERNANDO ONE BUILT MAKE"
+    },
+    {
+     "card": 4,
+     "front": "16_4_front.jpg",
+     "back": "16_4_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3531.0,
+      "cy": 812.0,
+      "w": 2096.0,
+      "h": 1518.0,
+      "angle": 0.2,
+      "score": 9.3
+     },
+     "back_box": {
+      "cx": 3536.0,
+      "cy": 832.0,
+      "w": 2098.0,
+      "h": 1514.0,
+      "angle": 0.2,
+      "score": 9.4
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr2",
+     "back_text": "FERNANDO MENDOZA LAS VEGAS RAIDERS MENDOZA WON THE HEISMAN TROPHY INDIANA WHILE"
+    },
+    {
+     "card": 5,
+     "front": "16_5_front.jpg",
+     "back": "16_5_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3537.9,
+      "cy": 2670.0,
+      "w": 2090.0,
+      "h": 1522.0,
+      "angle": 0.4,
+      "score": 8.8
+     },
+     "back_box": {
+      "cx": 3555.1,
+      "cy": 2614.0,
+      "w": 2092.0,
+      "h": 1522.0,
+      "angle": -0.4,
+      "score": 8.4
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "DONTE THORNTON COLLEGE TENNESSEE BORN BALTIMORE DRAFTED RAIDERS INCEPTION POINT FOOTBALL WAS"
+    },
+    {
+     "card": 6,
+     "front": "16_6_front.jpg",
+     "back": "16_6_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3531.7,
+      "cy": 4397.1,
+      "w": 2106.0,
+      "h": 1512.0,
+      "angle": -0.6,
+      "score": 9.3
+     },
+     "back_box": {
+      "cx": 3532.0,
+      "cy": 4474.0,
+      "w": 2102.0,
+      "h": 1518.0,
+      "angle": 0.2,
+      "score": 8.2
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 0,
+     "front_orientation_source": "ocr",
+     "back_text": "ISAS CITY CHIEFS COLLEGE LOUISIANA STATE LAKE CHARLES GARRETT THE CHIEFS QUARTERBACK"
+    }
+   ]
+  },
+  {
+   "pair": 17,
+   "front_scan": "ebay 34.png",
+   "back_scan": "ebay 35.png",
+   "layout_relation": "same",
+   "text_matches": 6,
+   "cards": [
+    {
+     "card": 1,
+     "front": "17_1_front.jpg",
+     "back": "17_1_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1149.0,
+      "cy": 809.1,
+      "w": 2108.0,
+      "h": 1520.0,
+      "angle": 0.4,
+      "score": 8.0
+     },
+     "back_box": {
+      "cx": 1148.0,
+      "cy": 853.0,
+      "w": 2102.0,
+      "h": 1508.0,
+      "angle": -0.2,
+      "score": 7.9
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "ROQUAN SMITH ROQUAN MIDDLEOFTHEFIELD MENACE WHO DIAGNOSES PLAYS BLINK LEADS THE RAVENS"
+    },
+    {
+     "card": 2,
+     "front": "17_2_front.jpg",
+     "back": "17_2_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1140.0,
+      "cy": 2636.0,
+      "w": 2090.0,
+      "h": 1506.0,
+      "angle": 0.4,
+      "score": 8.7
+     },
+     "back_box": {
+      "cx": 1141.1,
+      "cy": 2627.1,
+      "w": 2092.0,
+      "h": 1500.0,
+      "angle": -0.6,
+      "score": 8.6
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr2",
+     "back_text": "COLE KMET CHICAGO BEARS COLLEGE NOTRE DAME PHYSICAL PRESENCE WITH OPTIMAL SKILLS"
+    },
+    {
+     "card": 3,
+     "front": "17_3_front.jpg",
+     "back": "17_3_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 1145.0,
+      "cy": 4393.0,
+      "w": 2104.0,
+      "h": 1512.0,
+      "angle": -0.2,
+      "score": 8.8
+     },
+     "back_box": {
+      "cx": 1140.1,
+      "cy": 4486.0,
+      "w": 2098.0,
+      "h": 1518.0,
+      "angle": -0.4,
+      "score": 8.8
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 3,
+     "front_orientation_source": "ocr",
+     "back_text": "PROTONYX CALEB WILLIAMS CHICAGO BEARS ONLY HIS SECOND SEASON CALEB SET TEAM"
+    },
+    {
+     "card": 4,
+     "front": "17_4_front.jpg",
+     "back": "17_4_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3526.3,
+      "cy": 805.0,
+      "w": 2094.0,
+      "h": 1520.0,
+      "angle": 0.2,
+      "score": 9.2
+     },
+     "back_box": {
+      "cx": 3544.0,
+      "cy": 843.0,
+      "w": 2094.0,
+      "h": 1516.0,
+      "angle": 0.0,
+      "score": 8.3
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 0,
+     "front_orientation_source": "ocr",
+     "back_text": "MENDOZA LAS VEGAS RAIDERS COLLEGE INDIANA DRAFTED BORN BOSTON LAS VEGAS STARTS"
+    },
+    {
+     "card": 5,
+     "front": "17_5_front.jpg",
+     "back": "17_5_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3533.0,
+      "cy": 2653.0,
+      "w": 2108.0,
+      "h": 1512.0,
+      "angle": -0.2,
+      "score": 9.5
+     },
+     "back_box": {
+      "cx": 3537.0,
+      "cy": 2620.0,
+      "w": 2104.0,
+      "h": 1522.0,
+      "angle": 0.2,
+      "score": 8.4
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 0,
+     "front_orientation_source": "ocr",
+     "back_text": "CLEVELAND BROWNS ROOKIE VARIATION AUTOGRAPH CARD FROM TOPPS CHROME FOOTBALL TOPPS GUARANTEES"
+    },
+    {
+     "card": 6,
+     "front": "17_6_front.jpg",
+     "back": "17_6_back.jpg",
+     "flags": [],
+     "front_box": {
+      "cx": 3536.0,
+      "cy": 4459.0,
+      "w": 2102.0,
+      "h": 1508.0,
+      "angle": 0.0,
+      "score": 9.5
+     },
+     "back_box": {
+      "cx": 3538.5,
+      "cy": 4414.0,
+      "w": 2102.0,
+      "h": 1514.0,
+      "angle": -0.4,
+      "score": 8.3
+     },
+     "front_turns_ccw": 3,
+     "back_turns_ccw": 0,
+     "front_orientation_source": "ocr",
+     "back_text": "THORNTON LAS VEGAS RAIDERS COLLEGE TENNESSEE DRAFTED RAIDERS BORN BALTIMORE REG AVG"
+    }
+   ]
+  }
+ ],
+ "unpaired_scans": [],
+ "note": "Expected result for the 34 sample scans (ebay 0 .. ebay 35, 600 dpi). Produced by split_cards.py and checked by eye. One value was corrected by hand: pair 14 card 1 front_turns_ccw is 2 (the program gives 1)."
+}

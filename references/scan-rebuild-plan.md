@@ -4,8 +4,12 @@
 
 The owner's Claude Cowork splits the exact same scans perfectly with this skill:
 `references/card-scan-splitter/` (SKILL.md = the full algorithm spec, scripts/ = a tested
-reference program, tests/golden_manifest.json is NOT in the repo - ask the owner for the
-sample scans if the regression test is needed). What the app's scan flow must adopt from it
+reference program, tests/golden_manifest.json = the expected result for the owner's 34 sample
+scans; the scans themselves are not in the repo - they are the owner's folder `session 1`).
+
+**Since 17 Dec the procedure to follow is `docs/scan-replication-guide.md`:** run
+`scripts/split_pair.py` unchanged, once for each pair of sheets. It replaces the list below
+as the instruction; the list stays as background. What the app's scan flow must adopt from it
 (the differences that make it work where the app's LLM-only pairing fails):
 
 1. Pairing is LAYOUT-first, not name-first: matched card CENTRES in the two scans
