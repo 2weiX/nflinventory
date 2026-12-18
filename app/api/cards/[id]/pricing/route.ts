@@ -32,6 +32,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     pc_exact: pcExactCents(cc.row, rate.rate) !== null ? { cents: pcExactCents(cc.row, rate.rate), parallel: cc.row!.parallel, card_no: cc.row!.card_no } : null,
     estimates: cc.estimates,
     cc_variant: cc.variant,
+    scp_url: cc.row?.scp_url ?? null,
     cc_error: cc.error ?? null,
     asks: asks.asks,
     asks_error: asks.error ?? null,

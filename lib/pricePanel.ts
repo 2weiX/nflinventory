@@ -17,6 +17,9 @@ export type PcRow = {
   g9: PcPrice | null;
   strict: PcPrice | null; // tier-median estimate
   relaxed: PcPrice | null; // ladder-derivation estimate
+  as_of?: string | null;
+  scp_url?: string | null; // the card's sportscardspro product page
+  real?: boolean; // a stored/guessed row is not a sold price
 };
 
 export type PanelEstimate = { key: "strict" | "relaxed"; method: "tier-median" | "ladder-derivation"; cents: number };
@@ -43,6 +46,7 @@ const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null
 
 /** The rows of a `pc` reply (a bare array, or under rows / items / results / cards), normalised. Junk rows are dropped. */
 export function parsePcReply(raw: unknown): PcRow[] {
+  if (typeof raw === "string") return parsePcJsonLine(raw);
   const list = Array.isArray(raw) ? raw
     : raw && typeof raw === "object" ? ((raw as Record<string, unknown>).rows ?? (raw as Record<string, unknown>).items ?? (raw as Record<string, unknown>).results ?? (raw as Record<string, unknown>).cards)
     : null;
@@ -64,6 +68,41 @@ export function parsePcReply(raw: unknown): PcRow[] {
       g9: cell(o, ["g9"]),
       strict: cell(o, ["est_strict", "estimate_strict", "estimate", "price_estimate"]),
       relaxed: cell(o, ["est_relaxed", "estimate_relaxed", "estimate_alt", "alt_estimate"]),
+      ...(o.kind === "real" || o.real === true ? { real: true } : {}),
+    });
+  }
+  return out;
+}
+
+const PCJSON = "#PCJSON#";
+const usd = (v: unknown): PcPrice | null => (typeof v === "number" && Number.isFinite(v) && v > 0 ? { usd_cents: Math.round(v * 100), guess: false } : null);
+
+/** The rows of the pc tool's text reply: the JSON array after its "#PCJSON#" marker. No marker or bad JSON -> no rows. */
+function parsePcJsonLine(text: string): PcRow[] {
+  const at = text.indexOf(PCJSON);
+  if (at < 0) return [];
+  let list: unknown;
+  try { list = JSON.parse(text.slice(at + PCJSON.length).split("\n")[0].trim()); } catch { return []; }
+  if (!Array.isArray(list)) return [];
+  const out: PcRow[] = [];
+  for (const r of list) {
+    if (!r || typeof r !== "object") continue;
+    const o = r as Record<string, unknown>;
+    const card_no = typeof o.card_no === "string" || typeof o.card_no === "number" ? String(o.card_no).trim() : "";
+    if (!card_no) continue;
+    const run = Number(String(o.run ?? "").replace(/[^0-9]/g, ""));
+    out.push({
+      card_no,
+      parallel: str(o.parallel),
+      run: Number.isInteger(run) && run > 0 ? run : null,
+      raw: usd(o.raw_usd),
+      psa10: usd(o.psa10_usd),
+      g9: usd(o.g9_usd),
+      strict: usd(o.est_median) ?? usd(o.est_avg),
+      relaxed: usd(o.est_avg) ?? usd(o.est_median),
+      as_of: str(o.as_of),
+      scp_url: str(o.scp_url),
+      real: o.kind === "real",
     });
   }
   return out;
@@ -97,8 +136,8 @@ export function ccPanel(row: PcRow | null, rate: number) {
   };
 }
 
-/** The exact variant's sold-based price in EUR cents: only a real (non-guesstimate) raw price counts; else null. */
-export const pcExactCents = (row: PcRow | null, rate: number): number | null => (row?.raw && !row.raw.guess ? toEur(row.raw, rate) : null);
+/** The exact variant's sold-based price in EUR cents: only a real (kind "real", non-guesstimate) raw price counts; else null. */
+export const pcExactCents = (row: PcRow | null, rate: number): number | null => (row?.real === true && row.raw && !row.raw.guess ? toEur(row.raw, rate) : null);
 
 export type Tier = "exact" | "set" | "player";
 export type WritePlan = { comp_cents?: number; estimate_cents?: number; source: string; note: string };
@@ -107,7 +146,8 @@ const eur = (cents: number) => (cents / 100).toFixed(2);
 const asks = (n: number) => `${n} asking price${n === 1 ? "" : "s"}`;
 
 /** What the price store's exact variant writes (S27l): the sold-based price is a real comp, and the estimate follows it. */
-export function planPcExactWrite(_row: PcRow, cents: number): WritePlan {
+export function planPcExactWrite(row: PcRow, cents: number): WritePlan | null {
+  if (row.real !== true || !row.raw) return null; // a stored or guessed estimate never writes comp_cents
   return {
     comp_cents: cents,
     estimate_cents: cents,

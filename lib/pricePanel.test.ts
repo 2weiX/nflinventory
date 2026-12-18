@@ -93,8 +93,41 @@ test("median", () => {
   assert.equal(median([100, 201]), 151);
 });
 
+const SCP = "https://www.sportscardspro.com/console/football-cards-2026-topps-midnight";
+const PCTEXT = "Pricing\n| card | raw |\n#PCJSON#" + JSON.stringify([
+  { card_no: "7", players: "A", set_name: "S", product_name: "P", product_id: 1, parallel: "Gold", run: 50, kind: "real", raw_usd: 40.5, as_of: "2026-12-18", g9_usd: 60, psa10_usd: 120, est_avg: 55, est_median: 45, scp_url: SCP },
+  { card_no: "8", parallel: null, run: null, kind: "guess", raw_usd: 3, est_avg: 4, est_median: null, scp_url: null },
+  { card_no: "9", parallel: "Red", kind: "stored", raw_usd: null, est_avg: null, est_median: 9 },
+  { card_no: "10", kind: "none" },
+]) + "\n";
+
+test("parsePcReply: a #PCJSON# text reply -> rows with kinds, raw cents, scp_url and the est mapping", () => {
+  const rows = parsePcReply(PCTEXT);
+  assert.equal(rows.length, 4);
+  assert.deepEqual(rows[0], {
+    card_no: "7", parallel: "Gold", run: 50, raw: { usd_cents: 4050, guess: false }, psa10: { usd_cents: 12000, guess: false },
+    g9: { usd_cents: 6000, guess: false }, strict: { usd_cents: 4500, guess: false }, relaxed: { usd_cents: 5500, guess: false },
+    as_of: "2026-12-18", scp_url: SCP, real: true,
+  });
+  assert.equal(rows[1].real, false);
+  assert.deepEqual(rows[1].strict, { usd_cents: 400, guess: false }); // median missing -> avg
+  assert.deepEqual(rows[2].relaxed, { usd_cents: 900, guess: false }); // avg missing -> median
+  assert.equal(rows[2].raw, null);
+  assert.deepEqual(parsePcReply("no marker here"), []);
+  assert.deepEqual(parsePcReply("#PCJSON#{not json"), []);
+});
+
+test("planPcExactWrite fires only for a real row with a raw price", () => {
+  const [real, guess, stored] = parsePcReply(PCTEXT);
+  assert.equal(planPcExactWrite(real, 4000)?.comp_cents, 4000);
+  assert.equal(planPcExactWrite(guess, 400), null);
+  assert.equal(planPcExactWrite({ ...real, raw: null }, 400), null);
+  assert.equal(planPcExactWrite(stored, 900), null);
+  assert.equal(pcExactCents(guess, 1.25), null);
+});
+
 test("planPcExactWrite: the sold-based exact price is the comp and the estimate follows it", () => {
-  const row = parsePcReply([{ card_no: "7", parallel: "Gold", raw: 50 }])[0];
+  const row = parsePcReply([{ card_no: "7", parallel: "Gold", raw: 50, kind: "real" }])[0];
   assert.deepEqual(planPcExactWrite(row, 4000), {
     comp_cents: 4000, estimate_cents: 4000, source: "pc-exact",
     note: "comp set to 40.00 EUR from the price store's exact variant (sold-based); the estimate follows it",
@@ -102,7 +135,7 @@ test("planPcExactWrite: the sold-based exact price is the comp and the estimate 
 });
 
 test("pcExactCents: a real raw price counts; a guesstimate or missing raw never does", () => {
-  const [real, guess, none] = parsePcReply([{ card_no: "1", raw: 50 }, { card_no: "2", raw: "50.00*" }, { card_no: "3", psa10: 90 }]);
+  const [real, guess, none] = parsePcReply([{ card_no: "1", raw: 50, kind: "real" }, { card_no: "2", raw: "50.00*", kind: "real" }, { card_no: "3", psa10: 90, kind: "real" }]);
   assert.equal(pcExactCents(real, 1.25), 4000);
   assert.equal(pcExactCents(guess, 1.25), null);
   assert.equal(pcExactCents(none, 1.25), null);

@@ -12,8 +12,8 @@ export type CardForPrice = {
   card_number: string; parallel: string | null; serial_to: number | null; comp_cents: number | null; estimate_cents: number | null;
 };
 
-/** One tools/call against the cc-mcp (plain JSON or a single SSE frame); returns the tool's structured content. */
-export async function callCc(name: string, args: Record<string, unknown>): Promise<unknown> {
+/** One tools/call against the cc-mcp (plain JSON or a single SSE frame); returns the structured content and the reply text. */
+export async function callCcRaw(name: string, args: Record<string, unknown>): Promise<{ structured: unknown; text: string }> {
   const mcp = process.env.CC_MCP_URL;
   if (!mcp) throw new Error("CC_MCP_URL is not set");
   const res = await fetch(mcp, {
@@ -31,7 +31,15 @@ export async function callCc(name: string, args: Record<string, unknown>): Promi
   const text = await res.text();
   const payload = text.trimStart().startsWith("{") ? text : text.split("\n").find((l) => l.startsWith("data:"))?.slice(5) ?? "";
   const rpc = JSON.parse(payload);
-  return rpc?.result?.structuredContent ?? JSON.parse(rpc?.result?.content?.[0]?.text ?? "null");
+  const content = rpc?.result?.content;
+  const reply = Array.isArray(content) ? content.map((c: { text?: unknown }) => (typeof c?.text === "string" ? c.text : "")).join("\n") : "";
+  return { structured: rpc?.result?.structuredContent, text: reply };
+}
+
+/** One tools/call against the cc-mcp; returns the tool's structured content (else its text reply parsed as JSON). */
+export async function callCc(name: string, args: Record<string, unknown>): Promise<unknown> {
+  const { structured, text } = await callCcRaw(name, args);
+  return structured ?? JSON.parse(text || "null");
 }
 
 export type Asks = { tier: Tier; query: string; comps: Comp[]; median_cents: number; fetched_at: string | null };
@@ -83,14 +91,16 @@ export async function loadCc(userId: string, card: CardForPrice, rate: FxRate) {
   }
   try {
     // line-slug + year resolve the cc product (the room-stats ingest pattern); the variant is card number + parallel
-    const reply = await callCc("pc", {
+    const reply = await callCcRaw("pc", {
       product: card.year ? String(card.year) : undefined,
       set: card.set_name ?? undefined,
       card_no: card.card_number,
       ...(card.serial_to ? { run: String(card.serial_to) } : {}),
       limit: 400,
     });
-    const row = pickPcVariant(parsePcReply(reply), card);
+    // the pc rows live in the reply TEXT (a #PCJSON# line); structured content, if it ever carries rows, wins
+    const fromStructured = parsePcReply(reply.structured);
+    const row = pickPcVariant(fromStructured.length ? fromStructured : parsePcReply(reply.text), card);
     return { ...ccPanel(row, rate.rate), row, busy: false, error: undefined as string | undefined };
   } catch (e) {
     return { ...ccPanel(null, rate.rate), row: null as PcRow | null, busy: false, error: `The cc price lookup is not reachable right now: ${e instanceof Error ? e.message : String(e)}` };

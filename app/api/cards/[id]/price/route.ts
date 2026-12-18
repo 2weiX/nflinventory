@@ -45,9 +45,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (apply === "pc" || apply === "auto") {
     const cc = await loadCc(user.userId, card, rate);
     const cents = pcExactCents(cc.row, rate.rate);
-    if (cc.row && cents !== null) {
+    const exact = cc.row && cents !== null ? planPcExactWrite(cc.row, cents) : null;
+    if (exact) {
       tier = "pc-exact";
-      plan = planPcExactWrite(cc.row, cents);
+      plan = exact;
     } else if (apply === "pc") {
       return json({ error: cc.error ?? "no exact variant in the price store" }, 404);
     } else if (cc.error) {
