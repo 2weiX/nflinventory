@@ -145,7 +145,7 @@ test("price: bad apply is 400, and no sign-in is 401", async () => {
   assert.deepEqual(setPrice(), []);
 });
 
-const PC_EXACT = [{ card_no: "101", parallel: "Gold Wave Refractor", run: 50, raw: 50, est_strict: 125, est_relaxed: 300 }];
+const PC_EXACT = [{ card_no: "101", parallel: "Gold Wave Refractor", run: 50, kind: "real", raw: 50, est_strict: 125, est_relaxed: 300 }];
 const names = (calls: { name: string }[]) => calls.map((c) => c.name);
 
 test("price auto: an exact price-store variant writes comp + estimate and never asks eBay", async () => {
@@ -170,6 +170,36 @@ test("price auto: no exact variant (or only a guesstimate raw) falls to eBay ask
   net!.restore();
   withNet(rest({ cards: [CARD], ebay_comps_cache: [] }), cc({ [EXACT]: ASKS }, [{ ...PC_EXACT[0], raw: "50.00*" }]));
   assert.equal((await (await call(price, { apply: "auto" })).json()).source, "comps-exact");
+});
+
+test("price auto: a stored (non-real) row never writes the comp, even with a raw price", async () => {
+  withNet(rest({ cards: [CARD], ebay_comps_cache: [] }), cc({ [EXACT]: ASKS }, [{ ...PC_EXACT[0], kind: "stored" }]));
+  const j = await (await call(price, { apply: "auto" })).json();
+  assert.equal(j.source, "comps-exact");
+  assert.equal(j.comp_cents, null);
+});
+
+// the live cc-mcp shape: the pc rows ride in the reply TEXT as a #PCJSON# line, with no structured content
+const ccText = (rows: unknown[], calls: { name: string }[] = []): Handler => (url, _i, body) => {
+  if (url.hostname !== "mcp.test") return undefined;
+  const p = (body as { params: { name: string } }).params;
+  calls.push({ name: p.name });
+  const text = `Price check\n| table |\n#PCJSON#${JSON.stringify(rows)}`;
+  return Response.json({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text }] } });
+};
+const LIVE_ROW = { card_no: "101", players: "Caleb Williams", set_name: "Chrome", product_name: "Topps Chrome", product_id: 1, parallel: "Gold Wave Refractor", run: 50, kind: "real", raw_usd: 50, as_of: "2026-12-18", g9_usd: null, psa10_usd: 250, est_avg: 300, est_median: 125, scp_url: "https://www.sportscardspro.com/console/football-cards-2026-topps-chrome" };
+
+test("price auto: the pc rows in the reply text (#PCJSON#) yield the exact row -> comp + estimate are written", async () => {
+  const calls: { name: string }[] = [];
+  withNet(rest({ cards: [CARD], ebay_comps_cache: [] }), ccText([LIVE_ROW], calls));
+  const j = await (await call(price, { apply: "auto" })).json();
+  assert.equal(j.source, "pc-exact");
+  assert.equal(j.comp_cents, 4000);
+  assert.equal(j.estimate_cents, 4000);
+  assert.deepEqual(calls.map((c) => c.name), ["pc"]);
+  net!.restore();
+  withNet(rest({ cards: [CARD], ebay_comps_cache: [] }), ccText([LIVE_ROW]));
+  assert.equal((await (await call(pricing)).json()).scp_url, LIVE_ROW.scp_url);
 });
 
 test("price auto: no exact variant and no asks -> the cc strict estimate", async () => {

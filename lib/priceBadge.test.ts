@@ -18,6 +18,6 @@ test("priceColumnBadge: comp -> c, list fallback -> l, nothing -> null", () => {
 test("scpSearchUrl skips blanks and encodes", () => {
   assert.equal(
     scpSearchUrl({ year: 2026, brand: "Topps", set_name: "Chrome", subset: null, player_names: "J. Love & Co", card_number: "12" }),
-    "https://www.pricecharting.com/search?q=2026%20Topps%20Chrome%20J.%20Love%20%26%20Co%2012",
+    "https://www.sportscardspro.com/search?q=2026%20Topps%20Chrome%20J.%20Love%20%26%20Co%2012",
   );
 });

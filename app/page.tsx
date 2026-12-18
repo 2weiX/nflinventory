@@ -627,7 +627,7 @@ function EstText({ v, prefix = "" }: { v: RowView; prefix?: string }) {
 }
 
 function ScpLink({ v }: { v: RowView }) {
-  return <a href={v.scpUrl} target="_blank" rel="noreferrer" className="tap text-xs font-medium text-brand-700 underline" title="Search this card on PriceCharting">SCP ↗</a>;
+  return <a href={v.scpUrl} target="_blank" rel="noreferrer" className="tap text-xs font-medium text-brand-700 underline" title="Search this card on SportsCardsPro">SCP ↗</a>;
 }
 
 function Badges({ v }: { v: RowView }) {

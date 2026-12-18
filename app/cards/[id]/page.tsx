@@ -296,6 +296,7 @@ type Panel = {
   pc_exact: { cents: number; parallel: string | null; card_no: string } | null;
   estimates: { key: "strict" | "relaxed"; method: string; cents: number }[];
   cc_error: string | null;
+  scp_url?: string | null;
   asks: Asks | null;
   asks_error: string | null;
   psa10: { cents: number | null; estimated?: boolean; note?: string };
@@ -339,7 +340,7 @@ function PricingPanel({ cardId, card, onApplied }: { cardId: string; card: Card;
     <div className="space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <h2 className="text-sm font-semibold">Pricing</h2>
-        <a href={scpSearchUrl(card)} target="_blank" rel="noreferrer" className="tap text-xs font-medium text-brand-700 underline" title="Search this card on PriceCharting">SCP ↗</a>
+        <a href={p?.scp_url ?? scpSearchUrl(card)} target="_blank" rel="noreferrer" className="tap text-xs font-medium text-brand-700 underline" title={p?.scp_url ? "This card on SportsCardsPro" : "Search this card on SportsCardsPro"}>SCP ↗</a>
       </div>
       <p className="flex flex-wrap gap-x-4 text-sm tabular-nums">
         <span>Price {money(shown)}</span>

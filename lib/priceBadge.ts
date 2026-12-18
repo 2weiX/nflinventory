@@ -21,8 +21,8 @@ export const BADGE_TITLE: Record<PriceBadge, string> = {
 export const priceColumnBadge = (c: { comp_cents: number | null; list_price_cents: number | null }): PriceBadge | null =>
   c.comp_cents != null ? "c" : c.list_price_cents != null ? "l" : null;
 
-/** A pricecharting (SCP) search for the card; always buildable, even with no price yet. */
+/** A sportscardspro (SCP) search for the card; always buildable, even with no price yet. */
 export function scpSearchUrl(c: { year?: number | null; brand?: string | null; set_name?: string | null; subset?: string | null; player_names?: string | null; card_number?: string | null }): string {
   const q = [c.year, c.brand, c.set_name, c.subset, c.player_names, c.card_number].filter(Boolean).join(" ");
-  return `https://www.pricecharting.com/search?q=${encodeURIComponent(q)}`;
+  return `https://www.sportscardspro.com/search?q=${encodeURIComponent(q)}`;
 }
