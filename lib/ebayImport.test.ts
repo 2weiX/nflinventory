@@ -173,6 +173,19 @@ test("an UNPUBLISHED offer is eBay's draft state and imports as a draft listing"
   assert.equal(tables.listings[0].card_id, CARD);
 });
 
+test("the Trading source imports EUR prices natively (the owner's account currency); the inventory source refuses them", async () => {
+  const { db, tables } = memDb({ cards: [{ id: CARD, user_id: "u1" }] });
+  // Trading-shaped EUR listing: imports as-is, no USD conversion
+  const rEur = await importListings("u1", { db, env, fetch: net([], { live: [[{ id: "111", sku: SKU, price: "12.50", cur: "EUR" }]] }).f });
+  assert.equal(rEur.linked, 1);
+  assert.equal(tables.listings[0].price_cents, 1250); // euro cents, stored untouched
+  assert.equal(tables.listings[0].status, "active");
+  // inventory-API EUR offer (EBAY_US never speaks EUR): refused with a note
+  const m = memDb({ cards: [{ id: CARD, user_id: "u1" }] });
+  const rRef = await importListings("u1", { db: m.db, env, fetch: net([[offer({ sku: SKU, offerId: "OEUR2", status: "UNPUBLISHED", pricingSummary: { price: { value: "12.50", currency: "EUR" } } })]]).f });
+  assert.equal(rRef.linked + rRef.imported, 0);
+  assert.ok(rRef.notes.some((n) => n.includes("not supported")));
+});
 test("a missing eBay title is reported and the row falls back to sku + offer id", async () => {
   const { db, tables } = memDb();
   const r = await importListings("u1", { db, env, fetch: net([[offer({ sku: "NOTITLE", offerId: "O3" })]], { titles: false }).f });
@@ -301,8 +314,13 @@ test("a Trading failure is a warning, the inventory source still imports; a non-
   assert.equal(down.imported, 1);
   assert.equal(down.warnings.length, 1);
   assert.match(down.warnings[0], /Live listings could not be read/);
+  // Trading prices are the owner's account currency: EUR imports natively now (live 18 Dec), a third currency is still refused
   const eur = await importListings("u1", { db: memDb().db, env, fetch: net([], { live: [[{ id: "9", sku: "E1", cur: "EUR" }]] }).f });
-  assert.deepEqual([eur.imported, eur.skipped], [0, 1]);
+  assert.deepEqual([eur.imported, eur.skipped], [1, 0]);
+  assert.equal(eur.notes.length, 0);
+  const gbp = await importListings("u1", { db: memDb().db, env, fetch: net([], { live: [[{ id: "10", sku: "E2", cur: "GBP" }]] }).f });
+  assert.deepEqual([gbp.imported, gbp.skipped], [0, 1]);
+  assert.ok(gbp.notes.some((n) => n.includes("GBP")));
 });
 
 test("inventory pass is drafts only: ACTIVE and PUBLISHED-with-listing offers are ignored, and a draft row that Trading finds live is updated in place", async () => {
