@@ -18,7 +18,7 @@ function memDb(seed: { cards?: Row[]; listings?: Row[] } = {}) {
   const db = {
     from(table: string) {
       const filters: ((r: Row) => boolean)[] = [];
-      let op: "select" | "insert" | "update" = "select";
+      let op: "select" | "insert" | "update" | "delete" = "select";
       let patch: Row = {};
       const b: Record<string, unknown> = {};
       const run = () => {
@@ -198,7 +198,8 @@ test("Seller-Hub SKUs that are card numbers link by normalized card number, and 
   const r = await importListings("u1", { db, env, fetch: net([], { live: [[{ id: "301", sku: "RVA-FM", price: "12.50", cur: "EUR" }]] }).f });
   assert.equal(r.linked, 1);
   const l = tables.listings.find((x) => x.external_id === "301");
-  assert.equal(l.card_id, CARD, "the listing moved to the real card");
+  assert.ok(l, "the listing row exists");
+  assert.equal(l?.card_id, CARD, "the listing moved to the real card");
   assert.equal(tables.cards.find((c) => c.id === "shell1"), undefined, "the shell card is gone");
   // a card-number sku with no uuid match creates no shell anymore: it links straight to the numbered card
   const m = memDb({ cards: [{ id: "c82", user_id: "u1", card_number: "82" }] });
