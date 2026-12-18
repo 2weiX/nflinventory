@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { connection, DraftError, ebayErrorMessage, ebayFetch, MARKETPLACE, skuFor, type Sleep } from "./ebayDraft.ts";
 import { apiBase, type EbayEnv, type FetchLike } from "./ebayAuth.ts";
 import { eurUsdRate, usdToEurCents } from "./fx.ts";
-import { parseListingTitle } from "./listingTitle.ts";
+import { parseListingTitle, specsFromItemSpecifics, type CardSpecs } from "./listingTitle.ts";
 
 export const PAGE_SIZE = 100;
 export const MAX_PAGES = 10;
@@ -16,6 +16,7 @@ export type Offer = {
   sku?: string; offerId?: string; listingId?: string; status?: string; format?: string;
   pricingSummary?: { price?: { value?: string; currency?: string } };
   listing?: { listingId?: string };
+  specs?: CardSpecs;
 };
 export type InventoryItem = { sku?: string; product?: { title?: unknown } };
 export type ImportResult = {
@@ -55,7 +56,7 @@ export function cardIdFromSku(sku: string): string | null {
   return skuFor(id) === sku.toLowerCase() ? id : null;
 }
 
-export type TradingItem = { itemId: string; sku: string | null; title: string | null; price: string | null; currency: string | null; format: string | null };
+export type TradingItem = { itemId: string; sku: string | null; title: string | null; price: string | null; currency: string | null; format: string | null; specs?: CardSpecs };
 
 const unxml = (v: string) => v.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 const tag = (xml: string, name: string) => {
@@ -84,8 +85,37 @@ export function parseActiveList(xml: string): { items: TradingItem[]; read: numb
   return { items, read: blocks.length, total: Number.isFinite(total) ? total : null };
 }
 
+/** One GetItem per live listing: ActiveList carries no ItemSpecifics, but GetItem does (verified live 18 Dec -
+ * the owner's site is eBay.de, so the names arrive in German). A failed read costs the item its specs, never the run. */
+async function tradingItemSpecs(token: string, f: FetchLike, origin: string, itemId: string): Promise<CardSpecs | undefined> {
+  const body = `<?xml version="1.0" encoding="utf-8"?><GetItemRequest xmlns="urn:ebay:apis:eBLBaseComponents"><ItemID>${itemId}</ItemID><DetailLevel>ReturnAll</DetailLevel><IncludeItemSpecifics>true</IncludeItemSpecifics></GetItemRequest>`;
+  const res = await f(`${origin}/ws/api.dll`, {
+    method: "POST",
+    headers: {
+      "X-EBAY-API-SITEID": "0", "X-EBAY-API-CALL-NAME": "GetItem",
+      "X-EBAY-API-COMPATIBILITY-LEVEL": "1489", "X-EBAY-API-VERSION": "1489",
+      "X-EBAY-API-IAF-TOKEN": token, "Content-Type": "text/xml",
+    },
+    body,
+  });
+  if (!res.ok) return undefined;
+  const xml = await res.text();
+  const pairs: [string, string][] = [...xml.matchAll(/<NameValueList>\s*<Name>([^<]*)<\/Name>\s*<Value>([^<]*)<\/Value>/g)]
+    .map((m) => [unxml(m[1]), unxml(m[2])]);
+  return pairs.length ? specsFromItemSpecifics(pairs) : undefined;
+}
+
 /** The owner's real live listings (Trading API, GetMyeBaySelling ActiveList; a read). The token goes in the IAF header only. */
 async function tradingActiveList(token: string, f: FetchLike, apiBase: string): Promise<{ items: TradingItem[]; truncated: boolean }> {
+  const page = await tradingActiveListPages(token, f, apiBase);
+  const origin = new URL(apiBase).origin;
+  for (const it of page.items) {
+    it.specs = await tradingItemSpecs(token, f, origin, it.itemId).catch(() => undefined);
+  }
+  return page;
+}
+
+async function tradingActiveListPages(token: string, f: FetchLike, apiBase: string): Promise<{ items: TradingItem[]; truncated: boolean }> {
   const items: TradingItem[] = [];
   let read = 0;
   for (let page = 1; page <= MAX_PAGES; page++) {
@@ -168,6 +198,7 @@ export async function importListings(userId: string, deps: Deps): Promise<Import
       offers.push({
         sku: it.sku ?? `item-${it.itemId}`, offerId: it.itemId, listingId: it.itemId, status: "ACTIVE", format: it.format ?? undefined,
         pricingSummary: it.price ? { price: { value: it.price, currency: it.currency ?? "USD" } } : undefined,
+        specs: it.specs,
       });
     }
     await importPage(offers, userId, db, rate.rate, out, skip, seen, (o) => titles.get(o.offerId ?? "") ?? null, true); // the Trading source carries the owner's account currency
@@ -179,6 +210,28 @@ export async function importListings(userId: string, deps: Deps): Promise<Import
 
   if (out.truncated) out.warnings.push(`Stopped after ${MAX_PAGES * PAGE_SIZE} inventory items; eBay holds more than one run reads (the cap is ${MAX_PAGES} pages).`);
   return out;
+}
+
+
+/** The card identity an offer carries: eBay's ItemSpecifics first (verified live 18 Dec - the owner's site
+ * is eBay.de), the listing title as the fallback. The title's "Rookie" marks is_rookie either way. */
+function identityFor(o: Offer, title: string | null) {
+  const p = parseListingTitle(title);
+  const sp = o.specs ?? {};
+  return {
+    card_number: sp.cardNumber ?? p.cardNumber ?? "",
+    player_names: sp.player ?? p.playerNames ?? "",
+    year: sp.year ?? p.year ?? null,
+    set_name: sp.set ?? null,
+    brand: sp.brand ?? null,
+    team: sp.team ?? null,
+    parallel: sp.parallel ?? null,
+    subset: sp.subset ?? null,
+    serial_to: sp.serialTo ?? null,
+    is_auto: sp.isAuto === true,
+    is_patch: sp.isPatch === true,
+    is_rookie: /rookie\b/i.test(title ?? "") || false,
+  };
 }
 
 type ListingRow = { id: string; card_id: string; external_id: string | null; status: string; card?: ShellCheck | null };
@@ -266,9 +319,10 @@ async function importPage(offers: Offer[], userId: string, db: SupabaseClient, r
       // shell's sku resolves, and the titles are the only identity these cards will ever get (live 18 Dec)
       const shellQ = await db.from("cards").select("id, unverified, card_number, player_names, notes").eq("id", shellId).maybeSingle();
       if (isShell((shellQ.data ?? null) as ShellCheck | null)) {
-        const t = parseListingTitle(titleOf(o));
-        if (t.cardNumber || t.playerNames || t.year) {
-          await db.from("cards").update({ card_number: t.cardNumber ?? "", player_names: t.playerNames ?? "", year: t.year ?? null }).eq("id", shellId);
+        const id = identityFor(o, titleOf(o));
+        const fill = Object.fromEntries(Object.entries(id).filter(([, v]) => v !== null && v !== "" && v !== false));
+        if (Object.keys(fill).length) {
+          await db.from("cards").update(fill).eq("id", shellId);
         }
         if (skuCard && shellId !== skuCard) {
           const upd = await db.from("listings").update({ external_id, status, price_cents, format, card_id: skuCard }).eq("id", existing.id);
@@ -288,11 +342,11 @@ async function importPage(offers: Offer[], userId: string, db: SupabaseClient, r
     let cardId = skuCard && ownCards.has(skuCard) ? skuCard : null;
     const isNew = !cardId;
     if (!cardId) {
-      const t = parseListingTitle(titleOf(o));
+      const id = identityFor(o, titleOf(o));
       const { data, error } = await db.from("cards").insert({
-        user_id: userId, card_number: t.cardNumber ?? "", player_names: t.playerNames ?? "", year: t.year ?? null, unverified: true,
+        user_id: userId, ...id, unverified: true,
         status: status === "active" ? "listed" : "in_stock", list_price_cents: price_cents,
-        notes: `Imported from eBay (SKU ${o.sku}, ${o.offerId === listingIdOf(o) ? "listing" : "offer"} ${o.offerId}). Identity parsed from the listing title - check it.`,
+        notes: `Imported from eBay (SKU ${o.sku}, ${o.offerId === listingIdOf(o) ? "listing" : "offer"} ${o.offerId}). Identity from the listing's eBay attributes - check it.`,
       }).select("id").single();
       if (error || !data) { skip(o, `could not create the card: ${error?.message ?? "no row returned"}`); continue; }
       cardId = (data as { id: string }).id;

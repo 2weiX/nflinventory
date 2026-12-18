@@ -41,3 +41,57 @@ export function parseListingTitle(raw: string | null | undefined): ParsedTitle {
   }
   return { cardNumber, playerNames, year };
 }
+
+/** eBay ItemSpecifics -> card fields. His site is eBay.de, so the names arrive in German; EN aliases cover the rest. */
+export type CardSpecs = {
+  player?: string; cardNumber?: string; year?: number; set?: string; brand?: string; team?: string;
+  parallel?: string; subset?: string; serialTo?: number; isAuto?: boolean; isPatch?: boolean;
+};
+
+const ALIASES: Record<keyof CardSpecs, string[]> = {
+  player: ["player", "spieler/sportler", "spieler"],
+  cardNumber: ["card number", "kartennummer"],
+  year: ["year", "season", "saison", "herstellungsjahr"],
+  set: ["set", "edition"],
+  brand: ["brand", "manufacturer", "hersteller"],
+  team: ["team"],
+  parallel: ["parallel/variety", "parallel/variante", "variant", "variante"],
+  subset: ["card name", "kartenname", "subset"],
+  serialTo: ["print run", "auflage"],
+  isAuto: ["autographed", "mit autogramm"],
+  isPatch: [],
+};
+
+const first = (specs: Record<string, string>, names: string[]): string | undefined => {
+  for (const n of names) { const v = specs[n]; if (v && v.trim()) return v.trim(); }
+  return undefined;
+};
+
+export function specsFromItemSpecifics(pairs: [string, string][]): CardSpecs {
+  const specs: Record<string, string> = {};
+  for (const [name, value] of pairs) specs[name.trim().toLowerCase()] = value.trim();
+  const out: CardSpecs = {};
+  const player = first(specs, ALIASES.player);
+  if (player) out.player = player;
+  const num = first(specs, ALIASES.cardNumber);
+  if (num) out.cardNumber = num;
+  const year = first(specs, ALIASES.year);
+  if (year && /^\d{4}$/.test(year)) out.year = Number(year);
+  const set = first(specs, ALIASES.set);
+  if (set) out.set = set;
+  const brand = first(specs, ALIASES.brand);
+  if (brand) out.brand = brand;
+  const team = first(specs, ALIASES.team);
+  if (team && team.toLowerCase() !== "n/a") out.team = team;
+  const par = first(specs, ALIASES.parallel);
+  if (par) out.parallel = par;
+  const sub = first(specs, ALIASES.subset);
+  if (sub) out.subset = sub;
+  const run = first(specs, ALIASES.serialTo);
+  if (run && /^\d+$/.test(run)) out.serialTo = Number(run);
+  const auto = first(specs, ALIASES.isAuto);
+  if (auto && /^(ja|yes|1)$/i.test(auto)) out.isAuto = true;
+  const features = ["besonderheiten", "features", "features/notes"].map((n) => specs[n]).filter(Boolean).join(" ");
+  if (/patch/i.test(features)) out.isPatch = true;
+  return out;
+}
