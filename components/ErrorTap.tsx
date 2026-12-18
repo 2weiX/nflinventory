@@ -31,7 +31,7 @@ export default function ErrorTap() {
 
   if (!msg) return null;
   return (
-    <div className="fixed bottom-3 left-3 z-50 max-w-md rounded-md bg-red-600 p-3 text-xs text-white shadow-lg">
+    <div className="fixed bottom-20 left-3 sm:bottom-3 z-50 max-w-md rounded-md bg-red-600 p-3 text-xs text-white shadow-lg">
       <div className="flex items-start gap-2">
         <span className="flex-1 break-words">{msg}</span>
         <button className="underline" onClick={() => setMsg(null)}>×</button>

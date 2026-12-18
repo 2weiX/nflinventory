@@ -85,7 +85,7 @@ export default function BoardPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <Link href="/boards" className="tap text-sm underline">← Boards</Link>
-        <h1 className="text-lg font-semibold">{board.seller} · {board.product}{board.box_kind ? ` · ${board.box_kind}` : ""}</h1>
+        <h1>{board.seller} · {board.product}{board.box_kind ? ` · ${board.box_kind}` : ""}</h1>
         {board.url && <a href={board.url} target="_blank" rel="noreferrer" className="tap text-sm underline">Open on Whatnot</a>}
       </div>
       {board.title && <p className="text-sm text-zinc-600">{board.title}</p>}
@@ -116,7 +116,7 @@ export default function BoardPage() {
 
       <div className="card overflow-x-auto">
         <table className="w-full min-w-[56rem] text-left text-sm">
-          <thead className="border-b border-zinc-200 text-xs text-zinc-500">
+          <thead className="border-b border-brand-100 bg-brand-50 text-xs uppercase tracking-wide text-brand-800">
             <tr>
               <th className="px-3 py-2">#</th><th className="px-3 py-2">Spot</th><th className="px-3 py-2 text-right">Ask / sold</th>
               <th className="px-3 py-2 text-right">Room price</th><th className="px-3 py-2 text-right">Card value</th><th className="px-3 py-2 text-right">Max bid</th>

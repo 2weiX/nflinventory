@@ -75,7 +75,7 @@ export default function EbayCatalogMatch({ cardId, alsoIds = [], onConfirmed }: 
                 {c.unresolved && <p className="mt-1 text-amber-700">{c.unresolved}</p>}
                 <div className="mt-1 flex flex-wrap items-center gap-3">
                   {!c.unresolved && <button className="btn-primary" disabled={saving !== null} onClick={() => confirm(c)}>{saving === c.epid ? "Saving…" : "Use this ePID"}</button>}
-                  {c.url && <a className="tap text-sky-700 underline" href={c.url} target="_blank" rel="noreferrer">View ↗</a>}
+                  {c.url && <a className="tap text-brand-700 underline" href={c.url} target="_blank" rel="noreferrer">View ↗</a>}
                 </div>
               </li>
             ))}

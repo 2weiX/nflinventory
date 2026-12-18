@@ -2,22 +2,58 @@
 @source "../app";
 @source "../components";
 
+/* Identity: "pigskin navy" for primary actions, chrome and active states; "foil gold" as the single highlight. */
+@theme {
+  --color-brand-50: #eef3fb;
+  --color-brand-100: #dbe6f6;
+  --color-brand-200: #b7cdec;
+  --color-brand-300: #86a9dd;
+  --color-brand-400: #5481c9;
+  --color-brand-500: #2f62b5;
+  --color-brand-600: #244f98;
+  --color-brand-700: #1b3f7c;
+  --color-brand-800: #152f5e;
+  --color-brand-900: #0f2244;
+  --color-brand-950: #0a1830;
+  --color-foil-300: #f9d27a;
+  --color-foil-400: #f5b83d;
+  --color-foil-500: #e8a317;
+}
+
 :root { color-scheme: light; }
-body { @apply bg-zinc-50 text-zinc-900 antialiased; }
+body { @apply bg-brand-50/40 text-zinc-900 antialiased; }
 
 /* Placeholders stay >= 4.5:1 on white (the Tailwind default is currentColor at 50%). */
 input::placeholder, textarea::placeholder { color: var(--color-zinc-500); }
 
+/* One page-title look everywhere: a short foil bar marks it as the page's heading. */
+@layer base {
+  h1 { @apply text-xl font-bold tracking-tight text-brand-900; }
+  main a:not([class]) { @apply text-brand-700; }
+}
+
 @layer components {
   /* Touch first: >= 40 px tall and 16 px text (no iOS focus-zoom) on phones AND tablets; the compact sizes return only for a precise pointer (mouse). */
-  .input { @apply min-h-10 w-full rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-base outline-none pointer-fine:min-h-0 pointer-fine:text-sm focus:border-zinc-500 focus:ring-2 focus:ring-zinc-200; }
-  .label { @apply mb-1 block text-xs font-medium text-zinc-500; }
-  .btn { @apply inline-flex min-h-10 items-center gap-1.5 rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium hover:bg-zinc-100 pointer-fine:min-h-0 disabled:cursor-not-allowed disabled:opacity-50; }
-  .btn-primary { @apply inline-flex min-h-10 items-center gap-1.5 rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 pointer-fine:min-h-0 disabled:cursor-not-allowed disabled:opacity-50; }
+  .input { @apply min-h-10 w-full rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-base outline-none pointer-fine:min-h-0 pointer-fine:text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-200; }
+  .label { @apply mb-1 block text-xs font-semibold uppercase tracking-wide text-zinc-500; }
+  .btn { @apply inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3.5 py-1.5 text-sm font-medium text-zinc-800 shadow-sm hover:border-brand-300 hover:bg-brand-50 pointer-fine:min-h-0 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500; }
+  .btn-primary { @apply inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-brand-700 px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-800 pointer-fine:min-h-0 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500; }
   /* A tick-box row: the whole label is the tap target (>= 40 px on phones). */
   .tick { @apply inline-flex min-h-10 items-center gap-2 pointer-fine:min-h-0 pointer-fine:gap-1.5; }
-  .tick input[type="checkbox"], .tick input[type="radio"] { @apply size-5 shrink-0 pointer-fine:size-4; }
+  .tick input[type="checkbox"], .tick input[type="radio"] { @apply size-5 shrink-0 accent-brand-700 pointer-fine:size-4; }
+  input[type="checkbox"], input[type="radio"] { @apply accent-brand-700; }
   /* Text-like links and small buttons that need a phone-sized hit area. */
   .tap { @apply inline-flex min-h-10 items-center pointer-fine:min-h-0; }
-  .card { @apply rounded-lg border border-zinc-200 bg-white; }
+  /* The one tile look: inventory tiles, lots, boards, sales summaries, forms. */
+  .card { @apply rounded-xl border border-zinc-200 bg-white shadow-sm; }
+  .card-hover { @apply transition hover:border-brand-300 hover:shadow-md; }
+  /* A guiding empty state: icon, headline, one line, one action (.btn-primary). */
+  .empty { @apply flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-brand-200 bg-white px-6 py-10 text-center; }
+  .empty-icon { @apply grid size-12 place-items-center rounded-full bg-brand-50 text-2xl; }
+  .empty-title { @apply text-base font-semibold text-brand-900; }
+  .empty-text { @apply max-w-sm text-sm text-zinc-600; }
+  /* Small status chip (colour comes from the caller). */
+  .chip { @apply inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium; }
+  /* Summary figure on a tile (sales, inventory totals). */
+  .stat { @apply rounded-xl border border-foil-300 bg-foil-300/15 shadow-sm p-3; }
 }

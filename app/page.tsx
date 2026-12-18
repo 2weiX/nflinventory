@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { cardPhotoUrls } from "@/lib/cardPhotos";
 import { supabase } from "@/lib/supabase";
 import { centsToInput, download, MONEY_HINT, money, toCents, toCsv } from "@/lib/format";
 import { STATUS_LABEL, type Card, type Channel, type Status } from "@/lib/types";
@@ -203,15 +204,17 @@ export default function InventoryPage() {
   const allIds = filtered.map((c) => c.id);
 
   if (error) return <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>;
-  if (!cards) return <p role="status" className="animate-pulse text-sm text-zinc-500">Loading cards…</p>;
+  if (!cards) return <p role="status" className="animate-pulse text-sm text-brand-700">Loading cards…</p>;
 
   if (!cards.length)
     return (
-      <div className="card mx-auto max-w-lg p-8 text-center">
-        <h1 className="text-lg font-semibold">No cards yet</h1>
-        <p className="mt-2 text-sm text-zinc-500">Import your existing sheets, or add a card by hand.</p>
-        <div className="mt-4 flex justify-center gap-2">
+      <div className="empty mx-auto max-w-lg">
+        <span aria-hidden className="empty-icon">🏈</span>
+        <h1 className="empty-title">No cards yet</h1>
+        <p className="empty-text">Import your existing sheets, or add a card by hand.</p>
+        <div className="mt-2 flex flex-wrap justify-center gap-2">
           <Link href="/import" className="btn-primary">Import a sheet</Link>
+          <Link href="/scan" className="btn">Scan cards</Link>
           <Link href="/cards/new" className="btn">Add a card</Link>
         </div>
       </div>
@@ -219,10 +222,20 @@ export default function InventoryPage() {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-end">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1>Inventory</h1>
+          <p className="text-sm text-zinc-600">Your cards, best value first.</p>
+        </div>
+        <div className="grid grid-cols-2 gap-3 text-right">
+          <div className="stat"><div className="text-xs font-semibold uppercase tracking-wide text-zinc-600">Shown</div><div className="text-xl font-bold tabular-nums text-brand-900">{totals.count}</div></div>
+          <div className="stat"><div className="text-xs font-semibold uppercase tracking-wide text-zinc-600">Worth</div><div className="text-xl font-bold tabular-nums text-brand-900">{money(totals.est)}</div></div>
+        </div>
+      </div>
+      <div className="card grid grid-cols-2 gap-3 border-brand-100 p-3 sm:flex sm:flex-wrap sm:items-center">
         <div className="col-span-2 sm:min-w-60 sm:flex-1">
           <label className="label">Search</label>
-          <input className="input" placeholder="Player, card #, parallel, team, /99…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="input" type="search" placeholder="Player, card #, parallel, team, /99…" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         <div>
           <label className="label">Status</label>
@@ -257,13 +270,13 @@ export default function InventoryPage() {
       </div>
 
       <div className="flex flex-wrap items-center gap-3 text-sm">
-        <span className="text-zinc-500">
+        <span className="text-zinc-600">
           <b className="text-zinc-900">{totals.count}</b> cards · worth <b className="text-zinc-900">{money(totals.est)}</b>
         </span>
         <div className="flex w-full flex-wrap gap-2 sm:ml-auto sm:w-auto">
           {selected.size > 0 && (
             <>
-              <span className="self-center text-zinc-500">{selected.size} selected →</span>
+              <span className="self-center text-zinc-600">{selected.size} selected →</span>
               <button className="btn" disabled={massBusy} onClick={() => openPanel("delete")}>Delete</button>
               <button className="btn" disabled={massBusy} onClick={() => openPanel("edit")}>Edit</button>
               {selected.size >= 2 && <button className="btn-primary" disabled={lotBusy || massBusy} onClick={listAsLot}>{lotBusy ? "Creating lot…" : "Lot"}</button>}
@@ -282,12 +295,12 @@ export default function InventoryPage() {
         </p>
       )}
 
-      {selected.size > 0 && <p className="text-xs text-zinc-500">Selection applies to this view only: changing the search or filters drops cards that are no longer shown.</p>}
+      {selected.size > 0 && <p className="text-xs text-zinc-600">Selection applies to this view only: changing the search or filters drops cards that are no longer shown.</p>}
 
       {panel === "delete" && (() => {
         const soldCount = picked.filter((c) => c.status === "sold").length;
         return (
-          <div className="card space-y-2 border-red-200 p-4 text-sm">
+          <div className="card space-y-2 border-red-300 bg-red-50/40 p-4 text-sm">
             <p className="font-semibold">Delete {picked.length} card{picked.length === 1 ? "" : "s"}?</p>
             <p className="text-zinc-600">This cannot be undone. Cards in a live lot or with a live eBay draft are skipped and listed in the summary (checked again right before deleting).</p>
             {soldCount > 0 && (
@@ -307,7 +320,7 @@ export default function InventoryPage() {
       {panel === "edit" && (
         <div className="card space-y-3 p-4 text-sm">
           <p className="font-semibold">Edit {picked.length} card{picked.length === 1 ? "" : "s"}</p>
-          <p className="text-xs text-zinc-500">Only shared fields: status and note. Prices are per card by design (use the card page). Leave a field empty to keep it. Sold cards and cards in a live lot keep their status.</p>
+          <p className="text-xs text-zinc-600">Only shared fields: status and note. Prices are per card by design (use the card page). Leave a field empty to keep it. Sold cards and cards in a live lot keep their status.</p>
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
               <label className="label">Status</label>
@@ -335,7 +348,7 @@ export default function InventoryPage() {
       {panel === "sold" && (
         <div className="card space-y-3 p-4 text-sm">
           <p className="font-semibold">Mark {picked.length} card{picked.length === 1 ? "" : "s"} sold</p>
-          <p className="text-xs text-zinc-500">The sale record drives profit. Cards that already have a sale just change status. Cards in a live lot or with a live eBay draft are skipped.</p>
+          <p className="text-xs text-zinc-600">The sale record drives profit. Cards that already have a sale just change status. Cards in a live lot or with a live eBay draft are skipped.</p>
           <div className="space-y-1">
             <label className="tick items-start"><input type="radio" checked={saleKind === "card_price"} onChange={() => setSaleKind("card_price")} /> Record a sale at each card&apos;s own price (list price, else comp, else estimate; {picked.filter((c) => cardSalePrice(c) === null).length} without a price are skipped)</label>
             <label className="tick flex-wrap"><input type="radio" checked={saleKind === "fixed"} onChange={() => setSaleKind("fixed")} /> Record every sale at one price each:
@@ -361,7 +374,7 @@ export default function InventoryPage() {
           <p className={`font-semibold ${massResult.ok ? "text-emerald-700" : "text-amber-700"}`}>{massResult.title}: {massResult.summary}</p>
           {massResult.lines.length > 0 && (
             <details open={!massResult.ok}>
-              <summary className="tap cursor-pointer text-xs text-zinc-500">Per card ({massResult.lines.length})</summary>
+              <summary className="tap cursor-pointer text-xs text-zinc-600">Per card ({massResult.lines.length})</summary>
               <ul className="mt-1 max-h-64 list-disc space-y-0.5 overflow-y-auto pl-5 text-xs text-zinc-700">{massResult.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
             </details>
           )}
@@ -373,13 +386,13 @@ export default function InventoryPage() {
         return (
           <>
             {/* phones: one card per row (below sm) */}
-            <ul className="space-y-2 sm:hidden">
-              {views.map((v) => <InventoryCard key={v.id} v={v} checked={rowSelected(v, selected)} onToggle={() => toggle(v.ids)} matching={matching === v.id} onMatch={setMatching} onMatched={reload} />)}
+            <ul className="space-y-2.5 sm:hidden">
+              {views.map((v, i) => <InventoryCard key={v.id} v={v} userId={userIdOf(rows[i][0])} checked={rowSelected(v, selected)} onToggle={() => toggle(v.ids)} matching={matching === v.id} onMatch={setMatching} onMatched={reload} />)}
             </ul>
             {/* sm and up: the table, same data */}
-            <div className="card hidden overflow-x-auto sm:block">
+            <div className="card hidden overflow-hidden overflow-x-auto sm:block">
               <table className="w-full text-sm">
-                <thead className="border-b border-zinc-200 bg-zinc-50 text-left text-xs text-zinc-500">
+                <thead className="border-b border-brand-100 bg-brand-50 text-left text-xs uppercase tracking-wide text-brand-800">
                   <tr>
                     <th className="w-8 p-2">
                       <label className="flex items-center justify-center pointer-coarse:size-10">
@@ -397,11 +410,18 @@ export default function InventoryPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {views.map((v) => <InventoryTableRow key={v.id} v={v} checked={rowSelected(v, selected)} onToggle={() => toggle(v.ids)} matching={matching === v.id} onMatch={setMatching} onMatched={reload} />)}
+                  {views.map((v, i) => <InventoryTableRow key={v.id} v={v} userId={userIdOf(rows[i][0])} checked={rowSelected(v, selected)} onToggle={() => toggle(v.ids)} matching={matching === v.id} onMatch={setMatching} onMatched={reload} />)}
                 </tbody>
               </table>
             </div>
-            {!views.length && <p className="card p-6 text-center text-sm text-zinc-500">No cards match these filters.</p>}
+            {!views.length && (
+              <div className="empty">
+                <span aria-hidden className="empty-icon">🔍</span>
+                <p className="empty-title">No cards match these filters</p>
+                <p className="empty-text">Try a shorter search, or switch Status to “All” to include sold and personal cards.</p>
+                <Link href="/cards/new" className="btn mt-2">Add a card instead</Link>
+              </div>
+            )}
           </>
         );
       })()}
@@ -447,11 +467,24 @@ function ExportLinks() {
   );
 }
 
-type RowProps = { v: RowView; checked: boolean; onToggle: () => void; matching: boolean; onMatch: (id: string | null) => void; onMatched: () => void };
+type RowProps = { v: RowView; userId: string | null; checked: boolean; onToggle: () => void; matching: boolean; onMatch: (id: string | null) => void; onMatched: () => void };
+
 
 /** S12: one-click catalog match for a card without an ePID (opens the candidate list under the row). */
 function MatchButton({ v, matching, onMatch }: Pick<RowProps, "v" | "matching" | "onMatch">) {
-  return <button className="tap rounded-md px-2 text-xs text-sky-700 underline" onClick={() => onMatch(matching ? null : v.id)}>{matching ? "Close" : "Find ePID"}</button>;
+  return <button className="tap rounded-lg px-2 text-xs text-brand-700 underline" onClick={() => onMatch(matching ? null : v.id)}>{matching ? "Close" : "Find ePID"}</button>;
+}
+
+const userIdOf = (c: Card) => (c as Card & { user_id?: string }).user_id ?? null;
+
+/** Card photo tile (front). No photo base, no user, or a missing file: a plain placeholder, never a broken image. */
+function Thumb({ cardId, userId, label, className }: { cardId: string; userId: string | null; label: string; className: string }) {
+  const src = cardPhotoUrls(process.env.NEXT_PUBLIC_PHOTO_BASE_URL, userId, cardId)?.front ?? null;
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+  if (!src || failed) return <span aria-hidden className={`${className} grid place-items-center rounded-md border border-dashed border-brand-200 bg-brand-50 text-lg text-brand-300`}>🏈</span>;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src} alt={`${label} front`} loading="lazy" className={`${className} rounded-md border border-zinc-200 bg-zinc-50 object-cover`} onError={() => setFailed(true)} />;
 }
 
 const LOT_HINT = "In a lot (a mass action will skip it)";
@@ -459,35 +492,36 @@ const LOT_HINT = "In a lot (a mass action will skip it)";
 function Badges({ v }: { v: RowView }) {
   return (
     <>
-      <span className={`rounded px-1.5 py-0.5 text-xs ${v.statusStyle}`}>{v.statusLabel}</span>
-      {v.inLot && <span className="ml-1 rounded bg-indigo-100 px-1.5 py-0.5 text-xs text-indigo-800">in lot</span>}
+      <span className={`chip ${v.statusStyle}`}>{v.statusLabel}</span>
+      {v.inLot && <span className="chip ml-1 bg-brand-100 text-brand-800">in lot</span>}
     </>
   );
 }
 
 function GradeBadge({ v }: { v: RowView }) {
-  return v.gradeCandidate ? <span className="ml-1.5 rounded bg-violet-100 px-1.5 py-0.5 text-xs text-violet-800">grade {v.gradeCandidate}</span> : null;
+  return v.gradeCandidate ? <span className="chip ml-1.5 bg-foil-300/50 text-amber-900">grade {v.gradeCandidate}</span> : null;
 }
 
 /** Phone layout of one inventory row: the select box and the open-card tap stay >= 40 px. */
-function InventoryCard({ v, checked, onToggle, matching, onMatch, onMatched }: RowProps) {
+function InventoryCard({ v, userId, checked, onToggle, matching, onMatch, onMatched }: RowProps) {
   return (
-    <li className="card flex gap-1 p-2">
-      <label className="-m-0.5 flex size-11 shrink-0 items-start justify-center pt-2.5" title={v.inLot ? LOT_HINT : ""}>
+    <li className={`card card-hover flex gap-2 p-2 ${checked ? "border-brand-500 bg-brand-50 ring-1 ring-brand-500" : ""}`}>
+      <label className="-m-0.5 flex size-10 shrink-0 items-start justify-center pt-2.5" title={v.inLot ? LOT_HINT : ""}>
         <input type="checkbox" className="size-5" aria-label={`Select ${v.player} #${v.cardNumber}`} checked={checked} onChange={onToggle} />
       </label>
+      <Link href={v.href} tabIndex={-1} aria-hidden className="shrink-0"><Thumb cardId={v.id} userId={userId} label={v.player} className="h-24 w-[4.25rem]" /></Link>
       <div className="min-w-0 flex-1">
         <Link href={v.href} className="block min-h-10 py-1">
-          <span className="block break-words font-medium">{v.player}{v.qty && <span className="ml-1.5 tabular-nums text-zinc-500">×{v.qty}</span>}</span>
-          <span className="block break-words text-xs text-zinc-500">#{v.cardNumber} · {[v.setLine, v.team].filter(Boolean).join(" · ")}</span>
+          <span className="block break-words font-semibold text-brand-900">{v.player}{v.qty && <span className="ml-1.5 tabular-nums text-zinc-600">×{v.qty}</span>}</span>
+          <span className="block break-words text-xs text-zinc-600">#{v.cardNumber} · {[v.setLine, v.team].filter(Boolean).join(" · ")}</span>
           <span className="block break-words text-sm">{v.variant}<GradeBadge v={v} /></span>
         </Link>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-1 text-sm">
           <span><Badges v={v} /></span>
-          <span className="tabular-nums"><b>{v.price}</b> <span className="text-xs text-zinc-500">est. {v.estimate}</span></span>
-          {v.ebayCatalog && <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-700" title={v.ebayTitle}>catalog ✓</span>}
+          <span className="tabular-nums"><b className="text-base text-brand-900">{v.price}</b> <span className="text-xs text-zinc-600">est. {v.estimate}</span></span>
+          {v.ebayCatalog && <span className="chip bg-emerald-50 text-emerald-700" title={v.ebayTitle}>catalog ✓</span>}
           {!v.ebayCatalog && <MatchButton v={v} matching={matching} onMatch={onMatch} />}
-          <Link href={v.href} className="tap ml-auto rounded-md px-2 text-sky-700 underline">Open</Link>
+          <Link href={v.href} className="tap ml-auto rounded-lg bg-brand-50 px-3 font-medium text-brand-700">Open</Link>
         </div>
         {matching && <div className="pb-2"><EbayCatalogMatch cardId={v.id} alsoIds={v.ids} onConfirmed={() => { onMatch(null); onMatched(); }} /></div>}
       </div>
@@ -496,29 +530,31 @@ function InventoryCard({ v, checked, onToggle, matching, onMatch, onMatched }: R
 }
 
 /** Table layout (sm and up) of the same row. */
-function InventoryTableRow({ v, checked, onToggle, matching, onMatch, onMatched }: RowProps) {
+function InventoryTableRow({ v, userId, checked, onToggle, matching, onMatch, onMatched }: RowProps) {
   return (
     <>
-    <tr className="border-b border-zinc-100 last:border-0 hover:bg-zinc-50">
+    <tr className={`border-b border-zinc-100 last:border-0 hover:bg-brand-50/60 ${checked ? "bg-brand-50" : ""}`}>
       <td className="p-2">
         <label className="flex items-center justify-center pointer-coarse:size-10" title={v.inLot ? LOT_HINT : ""}>
           <input type="checkbox" className="pointer-coarse:size-5" aria-label={`Select ${v.player} #${v.cardNumber}`} checked={checked} onChange={onToggle} />
         </label>
       </td>
       <td className="whitespace-nowrap p-2">
-        <Link href={v.href} className="block font-medium hover:underline pointer-coarse:py-2.5">#{v.cardNumber}</Link>
-        <div className="text-xs text-zinc-500">{v.setLine}</div>
+        <Link href={v.href} className="flex items-center gap-3 pointer-coarse:py-1">
+          <Thumb cardId={v.id} userId={userId} label={v.player} className="h-14 w-10 shrink-0" />
+          <span><span className="block font-semibold text-brand-800 hover:underline">#{v.cardNumber}</span><span className="block text-xs text-zinc-600">{v.setLine}</span></span>
+        </Link>
       </td>
       <td className="p-2">
-        <Link href={v.href} className="block hover:underline pointer-coarse:py-2.5">{v.player}</Link>
-        <div className="text-xs text-zinc-500">{v.team}</div>
+        <Link href={v.href} className="block font-medium hover:underline pointer-coarse:py-2.5">{v.player}</Link>
+        <div className="text-xs text-zinc-600">{v.team}</div>
       </td>
       <td className="p-2">{v.variant}<GradeBadge v={v} /></td>
       <td className="p-2 text-right tabular-nums">{v.qty ? `×${v.qty}` : ""}</td>
       <td className="p-2"><Badges v={v} /></td>
-      <td className="p-2 text-right tabular-nums">{v.price}</td>
-      <td className="p-2 text-right tabular-nums text-zinc-500">{v.estimate}</td>
-      <td className="p-2">{v.ebayCatalog ? <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-700" title={v.ebayTitle}>catalog ✓</span> : <MatchButton v={v} matching={matching} onMatch={onMatch} />}</td>
+      <td className="p-2 text-right text-base font-semibold tabular-nums text-brand-900">{v.price}</td>
+      <td className="p-2 text-right tabular-nums text-zinc-600">{v.estimate}</td>
+      <td className="p-2">{v.ebayCatalog ? <span className="chip bg-emerald-50 text-emerald-700" title={v.ebayTitle}>catalog ✓</span> : <MatchButton v={v} matching={matching} onMatch={onMatch} />}</td>
     </tr>
     {matching && <tr className="border-b border-zinc-100 bg-zinc-50"><td colSpan={9} className="p-3"><div className="max-w-xl"><EbayCatalogMatch cardId={v.id} alsoIds={v.ids} onConfirmed={() => { onMatch(null); onMatched(); }} /></div></td></tr>}
     </>

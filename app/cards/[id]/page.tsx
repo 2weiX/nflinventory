@@ -144,7 +144,7 @@ export default function CardPage() {
       <div className="min-w-0 space-y-5">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Link href="/" className="tap text-sm text-zinc-500 hover:text-zinc-900">← Inventory</Link>
-          <h1 className="text-lg font-semibold">{isNew ? "Add card" : `${card.player_names} #${card.card_number}`}</h1>
+          <h1>{isNew ? "Add card" : `${card.player_names} #${card.card_number}`}</h1>
           {(card as Card).unverified && (
             <p className="rounded bg-amber-50 px-3 py-2 text-sm text-amber-800">
               Unverified: this card was not matched to a checklist. Correcting the player, number or set clears this when you save.{" "}
@@ -231,7 +231,7 @@ export default function CardPage() {
         </div>
       </div>
 
-      <aside className="min-w-0 space-y-4">
+      <aside className="min-w-0 space-y-4 lg:sticky lg:top-20 lg:self-start">
         <div className="card space-y-3 p-4">
           <h2 className="text-sm font-semibold">eBay</h2>
           <div>
@@ -245,7 +245,7 @@ export default function CardPage() {
             <input className="input" value={card.ebay_epid ?? ""} onChange={(e) => set("ebay_epid", nullIfBlank(e.target.value.replace(/\D/g, "")))} />
           </Field>
           {card.ebay_epid && (
-            <a className="tap block text-xs text-sky-700 hover:underline" href={`https://www.ebay.com/p/${card.ebay_epid}`} target="_blank" rel="noreferrer">
+            <a className="tap block text-xs text-brand-700 hover:underline" href={`https://www.ebay.com/p/${card.ebay_epid}`} target="_blank" rel="noreferrer">
               {card.ebay_catalog_title ?? "Open catalog page"} ↗
             </a>
           )}
@@ -253,7 +253,7 @@ export default function CardPage() {
             <EbayCatalogMatch cardId={id} onConfirmed={(epid, title) => setCard((c) => (c ? { ...c, ebay_epid: epid, ebay_catalog_title: title } : c))} />
           )}
           {!isNew && ("lot_id" in card && (card as Card).lot_id ? (
-            <p className="rounded bg-indigo-50 p-2 text-xs text-indigo-800">
+            <p className="rounded bg-brand-50 p-2 text-xs text-brand-800">
               This card is part of a lot, so it cannot be listed on its own. <Link href="/lots" className="underline">See lots →</Link>
             </p>
           ) : <EbayDraftButton cardId={id} />)}
@@ -331,7 +331,7 @@ function PricingPanel({ cardId, onApplied }: { cardId: string; onApplied: (comp:
             {p.estimates.length ? p.estimates.map((e) => (
               <div key={e.key} className="space-y-1">
                 <span className="block text-xs text-zinc-500">{e.method}</span>
-                <button disabled={busy} className="btn w-full justify-between tabular-nums text-sky-700" onClick={() => apply(e.key === "strict" ? "estimate_strict" : "estimate_relaxed")}><span>{money(e.cents)}</span><span>→ est.</span></button>
+                <button disabled={busy} className="btn w-full justify-between tabular-nums text-brand-700" onClick={() => apply(e.key === "strict" ? "estimate_strict" : "estimate_relaxed")}><span>{money(e.cents)}</span><span>→ est.</span></button>
               </div>
             )) : <div><span className="text-zinc-500">{p.cc_error ?? "No platform estimate on file."}</span></div>}
           </div>
@@ -341,11 +341,11 @@ function PricingPanel({ cardId, onApplied }: { cardId: string; onApplied: (comp:
               <>
                 {p.asks.comps.map((c, i) => (
                   <div key={i} className="flex items-baseline justify-between gap-2">
-                    {c.url ? <a className="tap min-w-0 flex-1 text-sky-700 hover:underline" href={c.url} target="_blank" rel="noreferrer"><span className="truncate">{c.title || "Listing"}</span>&nbsp;↗</a> : <span className="min-w-0 flex-1 truncate">{c.title || "Listing"}</span>}
+                    {c.url ? <a className="tap min-w-0 flex-1 text-brand-700 hover:underline" href={c.url} target="_blank" rel="noreferrer"><span className="truncate">{c.title || "Listing"}</span>&nbsp;↗</a> : <span className="min-w-0 flex-1 truncate">{c.title || "Listing"}</span>}
                     <b className="tabular-nums">{money(c.price_cents)}</b>
                   </div>
                 ))}
-                <button disabled={busy} className="btn mt-1 w-full justify-between text-sky-700" onClick={() => apply("asks")}>
+                <button disabled={busy} className="btn mt-1 w-full justify-between text-brand-700" onClick={() => apply("asks")}>
                   Use {money(p.asks.median_cents)} → {p.asks.tier === "exact" ? "comp" : "est."}
                 </button>
               </>
@@ -519,7 +519,7 @@ function CardPhoto({ src, side, label }: { src: string | null; side: "front" | "
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="card p-4">
-      <h2 className="mb-3 text-sm font-semibold">{title}</h2>
+      <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-brand-800">{title}</h2>
       <div className="grid gap-3 sm:grid-cols-4">{children}</div>
     </section>
   );

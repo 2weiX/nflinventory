@@ -79,7 +79,7 @@ export default function LoginPage() {
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
       <form onSubmit={submit} className="card w-full max-w-sm space-y-4 p-6">
-        <h1 className="text-lg font-semibold">🏈 NFL Inventory</h1>
+        <h1>🏈 NFL Inventory</h1>
         <div>
           <label className="label">Email</label>
           <input className="input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
