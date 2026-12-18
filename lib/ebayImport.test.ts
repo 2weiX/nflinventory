@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { cardIdFromSku, importListings, listingStatus, usdStringToCents, MAX_PAGES, PAGE_SIZE } from "./ebayImport.ts";
+import { cardIdFromSku, importListings, listingStatus, parseActiveList, usdStringToCents, MAX_PAGES, PAGE_SIZE, TRADING_PAGE_SIZE } from "./ebayImport.ts";
 import { encrypt } from "./ebayAuth.ts";
 import { skuFor } from "./ebayDraft.ts";
 
@@ -43,15 +43,30 @@ function memDb(seed: { cards?: Row[]; listings?: Row[] } = {}) {
 type Offer = Record<string, unknown>;
 const offer = (over: Offer = {}): Offer => ({ sku: SKU, offerId: "O1", status: "PUBLISHED", format: "FIXED_PRICE", pricingSummary: { price: { value: "11.00", currency: "USD" } }, ...over });
 
+type Live = { id?: string; sku?: string; title?: string; price?: string; type?: string; cur?: string };
+const xmlItem = (l: Live) => `<Item>${l.id === undefined ? "" : `<ItemID>${l.id}</ItemID>`}${l.sku ? `<SKU>${l.sku}</SKU>` : ""}<Title>${l.title ?? "Live title"}</Title><ListingType>${l.type ?? "FixedPriceItem"}</ListingType><SellingStatus><CurrentPrice currencyID="${l.cur ?? "USD"}">${l.price ?? "22.00"}</CurrentPrice></SellingStatus></Item>`;
+const activeList = (items: Live[], total = items.length) => `<?xml version="1.0"?><GetMyeBaySellingResponse xmlns="urn:ebay:apis:eBLBaseComponents"><Ack>Success</Ack><ActiveList><ItemArray>${items.map(xmlItem).join("")}</ItemArray><PaginationResult><TotalNumberOfEntries>${total}</TotalNumberOfEntries></PaginationResult></ActiveList></GetMyeBaySellingResponse>`;
+
 /** eBay + FX faked at fetch. pages: the offers per inventory page (page i = GET /inventory_item offset i*PAGE_SIZE); each offer's sku
  *  becomes an inventory item and is answered by GET /offer?sku=. noOffer: extra inventory items (on page 0) whose SKU has no offer. */
-function net(pages: Offer[][], opts: { rate?: number | null; hasNext?: boolean; titles?: boolean; noOffer?: string[] } = {}) {
+function net(pages: Offer[][], opts: { rate?: number | null; hasNext?: boolean; titles?: boolean; noOffer?: string[]; live?: Live[][]; liveTotal?: number; tradingStatus?: number } = {}) {
   const calls: string[] = [];
+  const tradingHeaders: Record<string, string>[] = [];
+  const tradingBodies: string[] = [];
   const rate = opts.rate === undefined ? 1.1 : opts.rate;
   const f = async (url: string, init?: RequestInit) => {
     calls.push(`${init?.method ?? "GET"} ${url}`);
     if (url.includes("bundesbank.de") || url.includes("frankfurter")) {
       return rate === null ? new Response("nope", { status: 500 }) : new Response(JSON.stringify({ base: "EUR", date: "2026-12-18", rates: { USD: rate } }), { status: 200 });
+    }
+    if (url.endsWith("/ws/api.dll")) {
+      tradingHeaders.push(init?.headers as Record<string, string>);
+      const body = String(init?.body);
+      tradingBodies.push(body);
+      if (opts.tradingStatus) return new Response("<Err/>", { status: opts.tradingStatus });
+      const pageNo = Number(/<PageNumber>(\d+)</.exec(body)?.[1]);
+      const live = opts.live ?? [];
+      return new Response(activeList(live[pageNo - 1] ?? [], opts.liveTotal ?? live.flat().length), { status: 200 });
     }
     if (url.includes("/oauth2/token")) return new Response('{"access_token":"at"}', { status: 200 });
     if (url.includes("/sell/inventory/v1/inventory_item")) {
@@ -74,7 +89,8 @@ function net(pages: Offer[][], opts: { rate?: number | null; hasNext?: boolean; 
     return new Response("{}", { status: 404 });
   };
   return {
-    f, calls,
+    f, calls, tradingHeaders, tradingBodies,
+    tradingCalls: () => calls.filter((c) => c.endsWith("/ws/api.dll")),
     offerCalls: () => calls.filter((c) => c.includes("/sell/inventory/v1/offer")),
     itemCalls: () => calls.filter((c) => c.includes("/sell/inventory/v1/inventory_item")),
   };
@@ -88,7 +104,7 @@ test("helpers: sku round-trip, status map, usd string", () => {
   assert.equal(listingStatus({ status: "PUBLISHED", listingId: "L9" }), "active");
   assert.equal(listingStatus({ status: "PUBLISHED" }), "draft");
   assert.equal(listingStatus({ status: "ENDED" }), null);
-  assert.equal(listingStatus({ status: "UNPUBLISHED" }), null);
+  assert.equal(listingStatus({ status: "UNPUBLISHED" }), "draft");
   assert.equal(listingStatus({ status: "DRAFT" }), null);
   assert.equal(usdStringToCents("12.3"), 1230);
   assert.equal(usdStringToCents("0.07"), 7);
@@ -97,12 +113,12 @@ test("helpers: sku round-trip, status map, usd string", () => {
 
 test("sku round-trip links to the user's own card; USD converts to EUR cents half-up", async () => {
   const { db, tables } = memDb({ cards: [{ id: CARD, user_id: "u1" }] });
-  const n = net([[offer({ status: "ACTIVE", listingId: "L1", pricingSummary: { price: { value: "11.00", currency: "USD" } } })]], { rate: 1.1 });
+  const n = net([], { rate: 1.1, live: [[{ id: "111", sku: SKU, price: "11.00" }]] });
   const r = await importListings("u1", { db, env, fetch: n.f });
   assert.deepEqual([r.imported, r.linked, r.skipped], [0, 1, 0]);
   assert.equal(tables.cards.length, 1, "no new card");
   assert.equal(tables.listings.length, 1);
-  assert.deepEqual({ ...tables.listings[0] }, { ...tables.listings[0], card_id: CARD, channel: "ebay", status: "active", external_id: "L1", price_cents: 1000, format: "fixed_price" });
+  assert.deepEqual({ ...tables.listings[0] }, { ...tables.listings[0], card_id: CARD, channel: "ebay", status: "active", external_id: "111", price_cents: 1000, format: "fixed_price" });
   // half-up: 1005 usd cents / 1.1 = 913.63.. -> 914
   const m = memDb({ cards: [{ id: CARD, user_id: "u1" }] });
   await importListings("u1", { db: m.db, env, fetch: net([[offer({ pricingSummary: { price: { value: "10.05", currency: "USD" } } })]]).f });
@@ -124,26 +140,28 @@ test("foreign sku becomes a new unverified, empty card; another user's card id d
 
 test("idempotent: the second run links instead of duplicating", async () => {
   const { db, tables } = memDb();
-  const pages = [[offer({ sku: "FOREIGN-1", offerId: "O5", status: "ACTIVE", listingId: "L5" }), offer({ sku: "FOREIGN-2", offerId: "O6" })]];
-  const first = await importListings("u1", { db, env, fetch: net(pages).f });
+  const pages = [[offer({ sku: "FOREIGN-2", offerId: "O6" })]];
+  const live: Live[][] = [[{ id: "555", sku: "FOREIGN-1" }]];
+  const first = await importListings("u1", { db, env, fetch: net(pages, { live }).f });
   assert.deepEqual([first.imported, first.linked], [2, 0]);
-  const second = await importListings("u1", { db, env, fetch: net(pages).f });
+  const second = await importListings("u1", { db, env, fetch: net(pages, { live }).f });
   assert.deepEqual([second.imported, second.linked, second.skipped], [0, 2, 0]);
   assert.equal(tables.cards.length, 2);
   assert.equal(tables.listings.length, 2);
-  // a draft that went live between runs is matched by its offer id and takes the listing id
-  const live = await importListings("u1", { db, env, fetch: net([[offer({ sku: "FOREIGN-2", offerId: "O6", status: "PUBLISHED", listingId: "L6" })]]).f });
-  assert.equal(live.linked, 1);
+  // the draft went live: the inventory pass ignores it (Trading owns live listings), nothing changes or duplicates
+  const wentLive = await importListings("u1", { db, env, fetch: net([[offer({ sku: "FOREIGN-2", offerId: "O6", status: "PUBLISHED", listingId: "L6" })]], { live }).f });
+  assert.deepEqual([wentLive.imported, wentLive.skipped], [0, 0]);
   assert.equal(tables.listings.length, 2);
-  assert.deepEqual([tables.listings[1].status, tables.listings[1].external_id], ["active", "L6"]);
+  assert.deepEqual(tables.listings.map((l) => [l.status, l.external_id]).sort(), [["active", "555"], ["draft", "O6"]]);
 });
 
-test("unsupported statuses (incl. UNPUBLISHED/DRAFT) are skipped with a note", async () => {
+test("unsupported statuses (ENDED, DRAFT, missing offer id) are skipped with a note; UNPUBLISHED is a draft and imported", async () => {
   const { db, tables } = memDb();
   const r = await importListings("u1", { db, env, fetch: net([[offer({ status: "ENDED" }), offer({ offerId: undefined }), offer({ offerId: "O8", status: "UNPUBLISHED" }), offer({ offerId: "O9", status: "DRAFT" })]]).f });
-  assert.equal(r.skipped, 4);
-  assert.equal(r.notes.length, 4);
-  assert.equal(tables.cards.length + tables.listings.length, 0);
+  assert.equal(r.skipped, 3);
+  assert.equal(r.notes.length, 3);
+  assert.equal(tables.listings.length, 1);
+  assert.deepEqual([tables.listings[0].status, tables.listings[0].external_id], ["draft", "O8"]);
 });
 
 test("a missing eBay title is reported and the row falls back to sku + offer id", async () => {
@@ -199,4 +217,97 @@ test("no FX rate: the run is refused before any inventory is read or row written
 
 test("no eBay connection / no config are plain refusals", async () => {
   await assert.rejects(importListings("u1", { db: memDb().db, env: {}, fetch: net([]).f }), (e: unknown) => (e as { code?: string }).code === "not_configured");
+});
+
+test("two sources: a Trading page (sku link + unknown sku) and an inventory UNPUBLISHED draft are each imported once", async () => {
+  const { db, tables } = memDb({ cards: [{ id: CARD, user_id: "u1" }] });
+  const n = net([[offer({ sku: "DRAFT-SKU", offerId: "OD1", status: "UNPUBLISHED" })]], {
+    live: [[{ id: "301", sku: SKU, price: "11.00", title: "Linked" }, { id: "302", sku: "RVA-FM", title: "Rookie & Co", type: "Chinese", price: "5.50" }]],
+  });
+  const r = await importListings("u1", { db, env, fetch: n.f });
+  assert.deepEqual([r.imported, r.linked, r.skipped], [2, 1, 0]);
+  assert.equal(tables.listings.length, 3);
+  const byExt = (id: string) => tables.listings.find((l) => l.external_id === id)!;
+  assert.deepEqual([byExt("301").card_id, byExt("301").status, byExt("301").price_cents, byExt("301").format, byExt("301").title], [CARD, "active", 1000, "fixed_price", "Linked"]);
+  assert.deepEqual([byExt("302").status, byExt("302").price_cents, byExt("302").format, byExt("302").title], ["active", 500, "auction", "Rookie & Co"]);
+  assert.equal(byExt("OD1").status, "draft");
+  assert.equal(tables.cards.filter((c) => c.unverified).length, 2, "one new card for the unknown live sku, one for the draft");
+  // the call: right endpoint, headers, token only in the IAF header, a read
+  assert.equal(n.tradingCalls().length, 1);
+  assert.match(n.tradingCalls()[0], /^POST https:\/\/api\.sandbox\.ebay\.com\/ws\/api\.dll$/);
+  const h = n.tradingHeaders[0];
+  assert.deepEqual([h["X-EBAY-API-CALL-NAME"], h["X-EBAY-API-COMPATIBILITY-LEVEL"], h["X-EBAY-API-IAF-TOKEN"], h["X-EBAY-API-SITEID"]], ["GetMyeBaySelling", "1489", "at", "0"]);
+  assert.ok(!n.tradingBodies[0].includes("at</") && /<EntriesPerPage>200</.test(n.tradingBodies[0]) && /<ActiveList>/.test(n.tradingBodies[0]));
+  // a second run links everything, creates nothing
+  const again = await importListings("u1", { db, env, fetch: n.f });
+  assert.deepEqual([again.imported, again.linked], [0, 3]);
+  assert.equal(tables.listings.length, 3);
+});
+
+test("dedupe: the same listing from both sources, and a draft row that went live for the same card, make one row", async () => {
+  const { db, tables } = memDb({ cards: [{ id: CARD, user_id: "u1" }] });
+  const both = net([[offer({ sku: "SHARED", offerId: "OS", status: "PUBLISHED", listingId: "777" })]], { live: [[{ id: "777", sku: "SHARED" }]] });
+  const r = await importListings("u1", { db, env, fetch: both.f });
+  assert.deepEqual([r.imported, r.linked, r.skipped], [1, 0, 0]);
+  assert.equal(tables.listings.filter((l) => l.external_id === "777").length, 1);
+  // draft for an own card, later live under a classic item id with the same sku
+  await importListings("u1", { db, env, fetch: net([[offer({ sku: SKU, offerId: "OC", status: "UNPUBLISHED" })]]).f });
+  assert.equal(tables.listings.filter((l) => l.card_id === CARD).length, 1);
+  const live = await importListings("u1", { db, env, fetch: net([], { live: [[{ id: "888", sku: SKU }]] }).f });
+  assert.deepEqual([live.imported, live.linked], [0, 1]);
+  const mine = tables.listings.filter((l) => l.card_id === CARD);
+  assert.equal(mine.length, 1);
+  assert.deepEqual([mine[0].status, mine[0].external_id], ["active", "888"]);
+});
+
+test("trading pagination: walks pages until TotalNumberOfEntries is read, then stops", async () => {
+  const page = (from: number, n: number): Live[] => Array.from({ length: n }, (_, i) => ({ id: String(1000 + from + i), sku: `S-${from + i}` }));
+  const three = net([], { live: [page(0, TRADING_PAGE_SIZE), page(TRADING_PAGE_SIZE, 5)], liveTotal: TRADING_PAGE_SIZE + 5 });
+  const r = await importListings("u1", { db: memDb().db, env, fetch: three.f });
+  assert.equal(r.imported, TRADING_PAGE_SIZE + 5);
+  assert.equal(three.tradingCalls().length, 2);
+  assert.ok(/<PageNumber>2</.test(three.tradingBodies[1]));
+  const exact = net([], { live: [page(0, 3)], liveTotal: 3 });
+  await importListings("u1", { db: memDb().db, env, fetch: exact.f });
+  assert.equal(exact.tradingCalls().length, 1);
+  // a lying total with an empty next page cannot loop forever
+  const lying = net([], { live: [page(0, 2)], liveTotal: 9999 });
+  await importListings("u1", { db: memDb().db, env, fetch: lying.f });
+  assert.equal(lying.tradingCalls().length, 2);
+});
+
+test("malformed Trading xml: an item without ItemID is skipped, the rest imports", async () => {
+  const { db, tables } = memDb();
+  const r = await importListings("u1", { db, env, fetch: net([], { live: [[{ sku: "NOID" }, { id: "444", sku: "OK-1" }, { id: "abc", sku: "BAD" }]] , liveTotal: 3 }).f });
+  assert.equal(r.imported, 1);
+  assert.equal(tables.listings.length, 1);
+  assert.equal(tables.listings[0].external_id, "444");
+  assert.deepEqual(parseActiveList("<garbage").items, []);
+  const p = parseActiveList(activeList([{ id: "1", sku: "A", cur: "EUR" }, { title: "x" }]));
+  assert.deepEqual([p.items.length, p.read, p.total, p.items[0].currency], [1, 2, 2, "EUR"]);
+});
+
+test("a Trading failure is a warning, the inventory source still imports; a non-USD live price is skipped", async () => {
+  const down = await importListings("u1", { db: memDb().db, env, fetch: net([[offer({ sku: "D1", offerId: "OD", status: "UNPUBLISHED" })]], { tradingStatus: 500 }).f, sleep: async () => {} });
+  assert.equal(down.imported, 1);
+  assert.equal(down.warnings.length, 1);
+  assert.match(down.warnings[0], /Live listings could not be read/);
+  const eur = await importListings("u1", { db: memDb().db, env, fetch: net([], { live: [[{ id: "9", sku: "E1", cur: "EUR" }]] }).f });
+  assert.deepEqual([eur.imported, eur.skipped], [0, 1]);
+});
+
+test("inventory pass is drafts only: ACTIVE and PUBLISHED-with-listing offers are ignored, and a draft row that Trading finds live is updated in place", async () => {
+  const { db, tables } = memDb({ cards: [{ id: CARD, user_id: "u1" }] });
+  const inv = [[offer({ sku: SKU, offerId: "OD", status: "UNPUBLISHED" }), offer({ sku: "A-1", offerId: "OA", status: "ACTIVE", listingId: "901" }), offer({ sku: "P-1", offerId: "OP", status: "PUBLISHED", listingId: "902" })]];
+  const first = await importListings("u1", { db, env, fetch: net(inv).f });
+  assert.deepEqual([first.imported, first.linked, first.skipped], [0, 1, 0]);
+  assert.equal(tables.listings.length, 1, "only the draft is imported from the inventory API");
+  assert.deepEqual([tables.listings[0].card_id, tables.listings[0].status, tables.listings[0].external_id], [CARD, "draft", "OD"]);
+  const rowId = tables.listings[0].id;
+  // the draft goes live: Trading reports it under the same SKU, the inventory offer now reads ACTIVE
+  const live = [[offer({ sku: SKU, offerId: "OD", status: "ACTIVE", listingId: "903" })]];
+  const second = await importListings("u1", { db, env, fetch: net(live, { live: [[{ id: "903", sku: SKU, price: "11.00", title: "Now live" }]] }).f });
+  assert.deepEqual([second.imported, second.linked, second.skipped], [0, 1, 0]);
+  assert.equal(tables.listings.length, 1, "same row, no duplicate");
+  assert.deepEqual([tables.listings[0].id, tables.listings[0].status, tables.listings[0].external_id], [rowId, "active", "903"]);
 });

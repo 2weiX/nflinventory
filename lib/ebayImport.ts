@@ -1,14 +1,15 @@
-// S25: import the owner's eBay offers into the inventory. READ-ONLY on eBay: one GET per inventory page and per SKU, nothing
-// is ever published, revised or ended. Offers whose SKU round-trips to one of the user's cards link to it;
+// S25: import the owner's eBay listings into the inventory. READ-ONLY on eBay: Trading GetMyeBaySelling (ActiveList) for the live
+// listings, one GET per inventory page and per SKU for API-created drafts; nothing is ever published, revised or ended. Offers whose SKU round-trips to one of the user's cards link to it;
 // any other offer becomes a new, unverified, otherwise empty card for the owner to fill in (never guessed).
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { connection, DraftError, ebayFetch, MARKETPLACE, skuFor, type Sleep } from "./ebayDraft.ts";
-import type { EbayEnv, FetchLike } from "./ebayAuth.ts";
+import { connection, DraftError, ebayErrorMessage, ebayFetch, MARKETPLACE, skuFor, type Sleep } from "./ebayDraft.ts";
+import { apiBase, type EbayEnv, type FetchLike } from "./ebayAuth.ts";
 import { eurUsdRate, usdToEurCents } from "./fx.ts";
 
 export const PAGE_SIZE = 100;
 export const MAX_PAGES = 10;
+export const TRADING_PAGE_SIZE = 200;
 
 export type Offer = {
   sku?: string; offerId?: string; listingId?: string; status?: string; format?: string;
@@ -26,8 +27,9 @@ export type ImportResult = {
 };
 type Deps = { db: SupabaseClient; env: EbayEnv; fetch?: FetchLike; sleep?: Sleep };
 
-/** Offer status -> listings.status; null = not importable (UNPUBLISHED, DRAFT, ENDED, ... are skipped with a note). PUBLISHED with no listing id is not live yet. */
+/** Offer status -> listings.status; null = not importable (ENDED, ... are skipped with a note). UNPUBLISHED and PUBLISHED with no listing id are drafts. */
 export function listingStatus(o: Offer): "active" | "draft" | null {
+  if (o.status === "UNPUBLISHED") return "draft";
   if (o.status === "ACTIVE") return "active";
   if (o.status === "PUBLISHED") return listingIdOf(o) ? "active" : "draft";
   return null;
@@ -49,6 +51,62 @@ export function cardIdFromSku(sku: string): string | null {
   return skuFor(id) === sku.toLowerCase() ? id : null;
 }
 
+export type TradingItem = { itemId: string; sku: string | null; title: string | null; price: string | null; currency: string | null; format: string | null };
+
+const unxml = (v: string) => v.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+const tag = (xml: string, name: string) => {
+  const m = new RegExp(`<${name}(?:\\s[^>]*)?>([^<]*)</${name}>`).exec(xml);
+  const v = m ? unxml(m[1]).trim() : "";
+  return v || null;
+};
+
+/** One GetMyeBaySelling ActiveList page -> items (an item without ItemID is dropped), how many <Item> blocks it held, and the reported total. */
+export function parseActiveList(xml: string): { items: TradingItem[]; read: number; total: number | null } {
+  const list = /<ActiveList>([\s\S]*?)<\/ActiveList>/.exec(xml)?.[1] ?? "";
+  const blocks = [...list.matchAll(/<Item>([\s\S]*?)<\/Item>/g)].map((m) => m[1]);
+  const items: TradingItem[] = [];
+  for (const b of blocks) {
+    const itemId = tag(b, "ItemID");
+    if (!itemId || !/^\d+$/.test(itemId)) continue;
+    const price = /<CurrentPrice(?:\s+currencyID="([A-Za-z]{3})")?[^>]*>([^<]*)<\/CurrentPrice>/.exec(b);
+    const type = tag(b, "ListingType");
+    items.push({
+      itemId, sku: tag(b, "SKU"), title: tag(b, "Title"),
+      price: price ? price[2].trim() : null, currency: price?.[1] ?? null,
+      format: type === "Chinese" || type === "Auction" ? "AUCTION" : type && /^(FixedPrice|StoreInventory)/.test(type) ? "FIXED_PRICE" : null,
+    });
+  }
+  const total = Number(/<TotalNumberOfEntries>\s*(\d+)\s*</.exec(list)?.[1]);
+  return { items, read: blocks.length, total: Number.isFinite(total) ? total : null };
+}
+
+/** The owner's real live listings (Trading API, GetMyeBaySelling ActiveList; a read). The token goes in the IAF header only. */
+async function tradingActiveList(token: string, f: FetchLike, base: string): Promise<{ items: TradingItem[]; truncated: boolean }> {
+  const items: TradingItem[] = [];
+  let read = 0;
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const body = `<?xml version="1.0" encoding="utf-8"?><GetMyeBaySellingRequest xmlns="urn:ebay:apis:eBLBaseComponents"><ActiveList><Include>true</Include><Pagination><EntriesPerPage>${TRADING_PAGE_SIZE}</EntriesPerPage><PageNumber>${page}</PageNumber></Pagination></ActiveList><DetailLevel>ReturnAll</DetailLevel></GetMyeBaySellingRequest>`;
+    const res = await f(`${base}/ws/api.dll`, {
+      method: "POST",
+      headers: {
+        "X-EBAY-API-SITEID": "0", "X-EBAY-API-CALL-NAME": "GetMyeBaySelling",
+        "X-EBAY-API-COMPATIBILITY-LEVEL": "1489", "X-EBAY-API-VERSION": "1489",
+        "X-EBAY-API-IAF-TOKEN": token, "Content-Type": "text/xml",
+      },
+      body,
+    });
+    const xml = await res.text();
+    if (!res.ok) throw new DraftError("ebay_error", ebayErrorMessage(res.status, null), res.status);
+    if (/<Ack>\s*Failure\s*<\/Ack>/.test(xml)) throw new DraftError("ebay_error", `eBay said: ${tag(xml, "ShortMessage") ?? "the listings request failed"}`);
+    const p = parseActiveList(xml);
+    items.push(...p.items);
+    read += p.read;
+    if (p.read === 0 || p.total === null || read >= p.total) return { items, truncated: false };
+    if (page === MAX_PAGES) return { items, truncated: true };
+  }
+  return { items, truncated: false };
+}
+
 export async function importListings(userId: string, deps: Deps): Promise<ImportResult> {
   const { db } = deps;
   const conn = await connection(userId, deps);
@@ -63,7 +121,7 @@ export async function importListings(userId: string, deps: Deps): Promise<Import
   const skip = (o: Offer, why: string) => { out.skipped++; out.notes.push(`${o.sku ?? o.offerId ?? "offer without id"}: ${why}`); };
   const seen = new Set<string>(); // an offer repeated across pages is handled once
 
-  // The source is the inventory-item list plus one GET /offer?sku= per item. The UNFILTERED GET /offer list is never
+  // Source 2, API-created DRAFTS (UNPUBLISHED, or PUBLISHED without a listing id); live listings belong to the Trading pass below: the inventory-item list plus one GET /offer?sku= per item. The UNFILTERED GET /offer list is never
   // called: for this seller it answers 400 errorId 25707 "invalid value for a SKU" persistently, even on a clean
   // inventory (live diagnosis 18 Dec, S27b) - an eBay-side defect nothing we hold can change.
   for (let page = 0; page < MAX_PAGES; page++) {
@@ -82,20 +140,44 @@ export async function importListings(userId: string, deps: Deps): Promise<Import
       const list = o.status === 200 ? ((o.body ?? {}) as { offers?: Offer[] }).offers ?? [] : [];
       const found = list.filter((x) => x && typeof x === "object");
       if (found.length === 0) { skip({ sku: item.sku }, "inventory item without an offer - not a listing"); continue; }
-      for (const x of found) offers.push({ ...x, sku: x.sku ?? item.sku });
+      for (const x of found) {
+        const mine = { ...x, sku: x.sku ?? item.sku };
+        if (listingStatus(mine) === "active") continue; // live: the Trading pass owns it
+        offers.push(mine);
+      }
     }
-    await importPage(offers, userId, db, rate.rate, out, skip, seen, (sku) => titles.get(sku) ?? null);
+    await importPage(offers, userId, db, rate.rate, out, skip, seen, (o) => (o.sku ? titles.get(o.sku) : null) ?? null);
     const more = !!body.next || (typeof body.total === "number" && (page + 1) * PAGE_SIZE < body.total);
     if (items.length === 0 || !more) break;
     if (page === MAX_PAGES - 1) out.truncated = true;
   }
+  // Source 1 (runs second, so a draft row that went live is reconciled in place by its card SKU): the owner's real live listings,
+  // read through the Trading API because the Inventory API cannot see classic listings (live diagnosis 18 Dec, S27c).
+  try {
+    const live = await tradingActiveList(await conn.access(), f, apiBase(conn.cfg));
+    const titles = new Map<string, string>();
+    const offers: Offer[] = [];
+    for (const it of live.items) {
+      if (it.title) titles.set(it.itemId, it.title);
+      offers.push({
+        sku: it.sku ?? `item-${it.itemId}`, offerId: it.itemId, listingId: it.itemId, status: "ACTIVE", format: it.format ?? undefined,
+        pricingSummary: it.price ? { price: { value: it.price, currency: it.currency ?? "USD" } } : undefined,
+      });
+    }
+    await importPage(offers, userId, db, rate.rate, out, skip, seen, (o) => titles.get(o.offerId ?? "") ?? null);
+    if (live.truncated) out.warnings.push(`Stopped after ${MAX_PAGES * TRADING_PAGE_SIZE} live listings; eBay holds more than one run reads.`);
+  } catch (e) {
+    if (!(e instanceof DraftError) || e.code === "save_failed") throw e;
+    out.warnings.push(`Live listings could not be read (${e.message}); only the API-created offers were imported.`);
+  }
+
   if (out.truncated) out.warnings.push(`Stopped after ${MAX_PAGES * PAGE_SIZE} inventory items; eBay holds more than one run reads (the cap is ${MAX_PAGES} pages).`);
   return out;
 }
 
 type ListingRow = { id: string; card_id: string; external_id: string | null; status: string };
 
-async function importPage(offers: Offer[], userId: string, db: SupabaseClient, rate: number, out: ImportResult, skip: (o: Offer, why: string) => void, seen: Set<string>, titleOf: (sku: string) => string | null) {
+async function importPage(offers: Offer[], userId: string, db: SupabaseClient, rate: number, out: ImportResult, skip: (o: Offer, why: string) => void, seen: Set<string>, titleOf: (o: Offer) => string | null) {
   const fresh = offers.filter((o) => {
     const key = o.offerId ?? "";
     if (key && seen.has(key)) return false;
@@ -119,6 +201,14 @@ async function importPage(offers: Offer[], userId: string, db: SupabaseClient, r
     for (const c of (data ?? []) as { id: string }[]) ownCards.add(c.id);
   }
 
+  // a draft row of the same card (same sku round-trip) is the listing this offer turned into, not a second one
+  const draftByCard = new Map<string, ListingRow>();
+  if (ownCards.size) {
+    const { data, error } = await db.from("listings").select("id, card_id, external_id, status").eq("user_id", userId).eq("channel", "ebay").eq("status", "draft").in("card_id", [...ownCards]);
+    if (error) throw new DraftError("save_failed", error.message);
+    for (const l of (data ?? []) as ListingRow[]) draftByCard.set(l.card_id, l);
+  }
+
   for (const o of fresh) {
     if (!o.offerId) { skip(o, "the offer carries no offer id"); continue; }
     if (!o.sku) { skip(o, "the offer carries no SKU"); continue; }
@@ -130,8 +220,10 @@ async function importPage(offers: Offer[], userId: string, db: SupabaseClient, r
     const format = o.format === "FIXED_PRICE" ? "fixed_price" : o.format === "AUCTION" ? "auction" : null;
     const external_id = status === "active" ? (listingIdOf(o) ?? o.offerId) : o.offerId;
 
-    const existing = keysOf(o).map((k) => existingListings.get(k)).find(Boolean);
+    const skuCard = cardIdFromSku(o.sku);
+    const existing = keysOf(o).map((k) => existingListings.get(k)).find(Boolean) ?? (status === "active" && skuCard ? draftByCard.get(skuCard) : undefined);
     if (existing) {
+      if (skuCard) draftByCard.delete(skuCard);
       const { error } = await db.from("listings").update({ external_id, status, price_cents, format }).eq("id", existing.id);
       if (error) { skip(o, `could not update the listing: ${error.message}`); continue; }
       out.linked++;
@@ -144,13 +236,13 @@ async function importPage(offers: Offer[], userId: string, db: SupabaseClient, r
       const { data, error } = await db.from("cards").insert({
         user_id: userId, card_number: "", player_names: "", unverified: true,
         status: status === "active" ? "listed" : "in_stock", list_price_cents: price_cents,
-        notes: `Imported from eBay (SKU ${o.sku}, offer ${o.offerId}). Player, set and number left empty on purpose: fill them in.`,
+        notes: `Imported from eBay (SKU ${o.sku}, ${o.offerId === listingIdOf(o) ? "listing" : "offer"} ${o.offerId}). Player, set and number left empty on purpose: fill them in.`,
       }).select("id").single();
       if (error || !data) { skip(o, `could not create the card: ${error?.message ?? "no row returned"}`); continue; }
       cardId = (data as { id: string }).id;
     }
-    // the offer carries no title: the inventory item behind its SKU does (already fetched)
-    const title = titleOf(o.sku);
+    // the offer carries no title: the inventory item behind its SKU (or the Trading item) does (already fetched)
+    const title = titleOf(o);
     if (!title) out.warnings.push(`${o.sku}: eBay returned no title for this item; the listing row keeps its SKU and offer id instead.`);
     const { error } = await db.from("listings").insert({
       user_id: userId, card_id: cardId, channel: "ebay", external_id, status, price_cents, format,
