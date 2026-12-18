@@ -333,16 +333,26 @@ async function importPage(offers: Offer[], userId: string, db: SupabaseClient, r
       const shellId = existing.card_id;
       // a shell is checked and healed regardless of whether the sku resolves: with an empty inventory no
       // shell's sku resolves, and the titles are the only identity these cards will ever get (live 18 Dec)
-      const shellQ = await db.from("cards").select("id, unverified, card_number, player_names, notes").eq("id", shellId).maybeSingle();
-      if (isShell((shellQ.data ?? null) as ShellCheck | null)) {
+      const cardQ = await db.from("cards").select("id, unverified, card_number, player_names, notes, set_name, brand, team, parallel, subset, serial_to, is_auto, is_patch, is_rookie").eq("id", shellId).maybeSingle();
+      const card = (cardQ.data ?? null) as (ShellCheck & { year: number | null; set_name: string | null; brand: string | null; team: string | null; parallel: string | null; subset: string | null; serial_to: number | null; is_auto: boolean; is_patch: boolean; is_rookie: boolean }) | null;
+      if (card) {
+        // eBay's ItemSpecifics are the better source: a shell gets the full identity, a card that already
+        // carries the title-parsed identity gets only its EMPTY fields filled - a hand edit is never overwritten.
         const id = identityFor(o, titleOf(o));
-        const fill = Object.fromEntries(Object.entries(id).filter(([, v]) => v !== null && v !== "" && v !== false));
+        const fill: Record<string, unknown> = {};
+        for (const f of ["card_number", "player_names", "year", "set_name", "brand", "team", "parallel", "subset", "serial_to"] as const) {
+          const v = id[f];
+          if ((v === null || v === "" || v === undefined) === false && (card[f] == null || card[f] === "")) fill[f] = v;
+        }
+        for (const f of ["is_auto", "is_patch", "is_rookie"] as const) {
+          if (id[f] === true && card[f] === false) fill[f] = true;
+        }
         if (Object.keys(fill).length) {
           const upd = await db.from("cards").update(fill).eq("id", shellId);
           if (upd.error) out.notes.push(`${o.sku}: the card identity could not be saved (${upd.error.message})`);
           else out.healed++;
         }
-        if (skuCard && shellId !== skuCard) {
+        if (isShell(card) && skuCard && shellId !== skuCard) {
           const upd = await db.from("listings").update({ external_id, status, price_cents, format, card_id: skuCard }).eq("id", existing.id);
           if (!upd.error) {
             moved = true;

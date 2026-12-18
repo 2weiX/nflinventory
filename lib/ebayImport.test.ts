@@ -280,6 +280,32 @@ test("a failed GetItem costs the item its specs, not the run: the title parse st
   assert.equal(shell.year, 2023);
 });
 
+test("a card that already has the title-parsed identity gains the EMPTY attribute fields from ItemSpecifics; a hand edit is never overwritten", async () => {
+  // the card has player+number from the title pass, but no set/team/parallel
+  const m = memDb({ cards: [{ id: "c1", user_id: "u1", card_number: "82", player_names: "KC Concepcion", year: 2026, unverified: true, notes: "Imported from eBay (SKU 82, listing 601)." }] });
+  m.tables.listings.push({ id: "L6", user_id: "u1", card_id: "c1", channel: "ebay", external_id: "601", status: "active", price_cents: 9900, format: "fixed_price", title: "t" });
+  const r = await importListings("u1", { db: m.db, env, fetch: net([], {
+    live: [[{ id: "601", sku: "82", title: "#82 KC Concepcion Rookie BOOKEND", price: "99.0", cur: "EUR" }]],
+    specs: { "601": [["Spieler/Sportler", "KC Concepcion"], ["Kartennummer", "82"], ["Edition", "2026 Topps Midnight"], ["Hersteller", "Topps"], ["Team", "Cleveland Browns"], ["Parallel/Variante", "Equinox"], ["Kartenname", "Base"], ["Auflage", "20"]] },
+  }).f });
+  assert.equal(r.linked, 1);
+  const c = m.tables.cards[0];
+  assert.equal(c.player_names, "KC Concepcion", "the existing player is kept");
+  assert.equal(c.set_name, "2026 Topps Midnight");
+  assert.equal(c.brand, "Topps");
+  assert.equal(c.team, "Cleveland Browns");
+  assert.equal(c.parallel, "Equinox");
+  assert.equal(c.subset, "Base");
+  assert.equal(c.serial_to, 20);
+  // the second run changes nothing (idempotent)
+  const r2 = await importListings("u1", { db: m.db, env, fetch: net([], {
+    live: [[{ id: "601", sku: "82", title: "#82 KC Concepcion Rookie BOOKEND", price: "99.0", cur: "EUR" }]],
+    specs: { "601": [["Edition", "2026 Topps Midnight"], ["Team", "Cleveland Browns"]] },
+  }).f });
+  assert.equal(r2.linked, 1);
+  assert.equal(r2.healed, 0);
+});
+
 test("a missing eBay title is reported and the row falls back to sku + offer id", async () => {
   const { db, tables } = memDb();
   const r = await importListings("u1", { db, env, fetch: net([[offer({ sku: "NOTITLE", offerId: "O3" })]], { titles: false }).f });
