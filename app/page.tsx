@@ -405,7 +405,45 @@ export default function InventoryPage() {
           </>
         );
       })()}
+      <ExportLinks />
     </div>
+  );
+}
+
+const EXPORTS = [
+  { label: "Cards CSV", path: "/api/export/cards", file: "cards.csv", type: "text/csv" },
+  { label: "Sales CSV", path: "/api/export/sales", file: "sales.csv", type: "text/csv" },
+  { label: "Full backup JSON", path: "/api/export/backup", file: "backup.json", type: "application/json" },
+];
+
+/** S6: your data is never locked in. The routes need the access token, so each link fetches with it and saves the file. */
+function ExportLinks() {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState("");
+  async function run(e: (typeof EXPORTS)[number]) {
+    setBusy(e.path); setErr("");
+    try {
+      const { data } = await supabase.auth.getSession();
+      const res = await fetch(e.path, { headers: { authorization: `Bearer ${data.session?.access_token ?? ""}` } });
+      if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { message?: string } | null)?.message ?? `Export failed (${res.status})`);
+      const name = res.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1] ?? e.file;
+      download(name, await res.text(), e.type);
+    } catch (x) {
+      setErr(x instanceof Error ? x.message : "Export failed.");
+    } finally {
+      setBusy(null);
+    }
+  }
+  return (
+    <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-zinc-200 pt-3 text-sm text-zinc-500">
+      <span>Export &amp; backup:</span>
+      {EXPORTS.map((e) => (
+        <button key={e.path} type="button" disabled={busy !== null} onClick={() => run(e)} className="tap rounded-md px-2 text-sky-700 underline disabled:opacity-50">
+          {busy === e.path ? "Preparing…" : e.label}
+        </button>
+      ))}
+      {err && <span role="alert" className="text-red-700">{err}</span>}
+    </footer>
   );
 }
 
