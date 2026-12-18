@@ -43,8 +43,9 @@ function memDb(seed: { cards?: Row[]; listings?: Row[] } = {}) {
 type Offer = Record<string, unknown>;
 const offer = (over: Offer = {}): Offer => ({ sku: SKU, offerId: "O1", status: "PUBLISHED", format: "FIXED_PRICE", pricingSummary: { price: { value: "11.00", currency: "USD" } }, ...over });
 
-/** eBay + FX faked at fetch. pages: the offers each GET /offer call returns, in order. */
-function net(pages: Offer[][], opts: { rate?: number | null; hasNext?: boolean; titles?: boolean } = {}) {
+/** eBay + FX faked at fetch. pages: the offers per inventory page (page i = GET /inventory_item offset i*PAGE_SIZE); each offer's sku
+ *  becomes an inventory item and is answered by GET /offer?sku=. noOffer: extra inventory items (on page 0) whose SKU has no offer. */
+function net(pages: Offer[][], opts: { rate?: number | null; hasNext?: boolean; titles?: boolean; noOffer?: string[] } = {}) {
   const calls: string[] = [];
   const rate = opts.rate === undefined ? 1.1 : opts.rate;
   const f = async (url: string, init?: RequestInit) => {
@@ -53,20 +54,30 @@ function net(pages: Offer[][], opts: { rate?: number | null; hasNext?: boolean; 
       return rate === null ? new Response("nope", { status: 500 }) : new Response(JSON.stringify({ base: "EUR", date: "2026-12-18", rates: { USD: rate } }), { status: 200 });
     }
     if (url.includes("/oauth2/token")) return new Response('{"access_token":"at"}', { status: 200 });
-    if (url.includes("/sell/inventory/v1/offer")) {
+    if (url.includes("/sell/inventory/v1/inventory_item")) {
       const offset = Number(new URL(url).searchParams.get("offset"));
       const i = offset / PAGE_SIZE;
-      const body: Offer = { offers: pages[i] ?? [] };
+      const skus = [...new Set((pages[i] ?? []).map((o) => String(o.sku)))];
+      if (i === 0) skus.push(...(opts.noOffer ?? []));
+      const inventoryItems = skus.map((sku) => (opts.titles === false ? { sku } : { sku, product: { title: `Title of ${sku}` } }));
+      const body: Record<string, unknown> = { inventoryItems };
       if (opts.hasNext ?? i < pages.length - 1) body.next = "more";
       return new Response(JSON.stringify(body), { status: 200 });
     }
-    if (url.includes("/sell/inventory/v1/inventory_item/")) {
-      if (opts.titles === false) return new Response("{}", { status: 404 });
-      return new Response(JSON.stringify({ product: { title: `Title of ${decodeURIComponent(url.split("/inventory_item/")[1])}` } }), { status: 200 });
+    if (url.includes("/sell/inventory/v1/offer")) {
+      const sku = new URL(url).searchParams.get("sku");
+      if (!sku) return new Response(JSON.stringify({ errors: [{ errorId: 25707 }] }), { status: 400 }); // the unfiltered call must never happen
+      const offers = pages.flat().filter((o) => o.sku === sku);
+      if (!offers.length) return new Response(JSON.stringify({ errors: [{ errorId: 25713 }] }), { status: 404 });
+      return new Response(JSON.stringify({ offers }), { status: 200 });
     }
     return new Response("{}", { status: 404 });
   };
-  return { f, calls, offerCalls: () => calls.filter((c) => c.includes("/sell/inventory/v1/offer")) };
+  return {
+    f, calls,
+    offerCalls: () => calls.filter((c) => c.includes("/sell/inventory/v1/offer")),
+    itemCalls: () => calls.filter((c) => c.includes("/sell/inventory/v1/inventory_item")),
+  };
 }
 
 test("helpers: sku round-trip, status map, usd string", () => {
@@ -144,28 +155,45 @@ test("a missing eBay title is reported and the row falls back to sku + offer id"
   assert.match(String(tables.listings[0].title), /NOTITLE.*O3/);
 });
 
-test("pagination follows next, stops on the last page, and caps at 10 pages", async () => {
+test("pagination walks inventory pages, stops on the last page, and caps at 10 pages", async () => {
   const mk = (i: number) => [offer({ sku: `F${i}`, offerId: `O${i}` })];
   const two = net([mk(1), mk(2)]);
   const r = await importListings("u1", { db: memDb().db, env, fetch: two.f });
-  assert.equal(r.imported, 2);
-  assert.equal(two.offerCalls().length, 2);
-  assert.ok(two.offerCalls()[0].includes("marketplace_id=EBAY_US&limit=50&offset=0"));
-  assert.ok(two.offerCalls()[1].includes("offset=50"));
-  assert.ok(two.offerCalls().every((c) => c.startsWith("GET ")), "read-only: only GETs against /offer");
+  assert.equal(r.imported, 2, "an offer on the second inventory page is imported");
+  assert.equal(two.itemCalls().length, 2);
+  assert.ok(two.itemCalls()[0].includes(`marketplace_id=EBAY_US&limit=${PAGE_SIZE}&offset=0`));
+  assert.ok(two.itemCalls()[1].includes(`offset=${PAGE_SIZE}`));
+  assert.equal(two.offerCalls().length, 2, "one offer lookup per sku");
+  assert.ok(two.offerCalls().every((c) => c.startsWith("GET ") && c.includes("&sku=")), "read-only, always filtered by sku");
 
   const endless = net(Array.from({ length: 30 }, (_, i) => mk(i)), { hasNext: true });
   const capped = await importListings("u1", { db: memDb().db, env, fetch: endless.f });
-  assert.equal(endless.offerCalls().length, MAX_PAGES);
+  assert.equal(endless.itemCalls().length, MAX_PAGES);
   assert.equal(capped.truncated, true);
   assert.equal(capped.imported, MAX_PAGES);
 });
 
-test("no FX rate: the run is refused before any offer is read or row written", async () => {
+test("an inventory item without an offer is skipped with a note", async () => {
+  const { db, tables } = memDb();
+  const n = net([[offer({ sku: "HASOFFER" })]], { noOffer: ["BARE1"] });
+  const r = await importListings("u1", { db, env, fetch: n.f });
+  assert.deepEqual([r.imported, r.linked, r.skipped], [1, 0, 1]);
+  assert.equal(r.notes.length, 1);
+  assert.match(r.notes[0], /^BARE1: inventory item without an offer - not a listing$/);
+  assert.equal(tables.listings.length, 1);
+});
+
+test("sku is url-encoded in the per-sku offer lookup", async () => {
+  const n = net([[offer({ sku: "A B/C" })]]);
+  await importListings("u1", { db: memDb().db, env, fetch: n.f });
+  assert.ok(n.offerCalls()[0].includes("sku=A%20B%2FC"));
+});
+
+test("no FX rate: the run is refused before any inventory is read or row written", async () => {
   const { db, tables } = memDb();
   const n = net([[offer()]], { rate: null });
   await assert.rejects(importListings("u1", { db, env, fetch: n.f }), (e: unknown) => (e as { code?: string }).code === "ebay_error" && /rate is unavailable/.test((e as Error).message));
-  assert.equal(n.offerCalls().length, 0);
+  assert.equal(n.itemCalls().length + n.offerCalls().length, 0);
   assert.equal(tables.cards.length + tables.listings.length, 0);
 });
 

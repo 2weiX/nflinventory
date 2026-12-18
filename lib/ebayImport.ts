@@ -1,4 +1,4 @@
-// S25: import the owner's eBay offers into the inventory. READ-ONLY on eBay: one GET /offer per page, nothing
+// S25: import the owner's eBay offers into the inventory. READ-ONLY on eBay: one GET per inventory page and per SKU, nothing
 // is ever published, revised or ended. Offers whose SKU round-trips to one of the user's cards link to it;
 // any other offer becomes a new, unverified, otherwise empty card for the owner to fill in (never guessed).
 
@@ -7,7 +7,7 @@ import { connection, DraftError, ebayFetch, MARKETPLACE, skuFor, type Sleep } fr
 import type { EbayEnv, FetchLike } from "./ebayAuth.ts";
 import { eurUsdRate, usdToEurCents } from "./fx.ts";
 
-export const PAGE_SIZE = 50;
+export const PAGE_SIZE = 100;
 export const MAX_PAGES = 10;
 
 export type Offer = {
@@ -15,11 +15,12 @@ export type Offer = {
   pricingSummary?: { price?: { value?: string; currency?: string } };
   listing?: { listingId?: string };
 };
+export type InventoryItem = { sku?: string; product?: { title?: unknown } };
 export type ImportResult = {
   imported: number; linked: number; skipped: number;
   /** one plain-words note per skipped (or partly handled) offer */
   notes: string[];
-  /** true when the 10-page cap stopped the run with more offers left on eBay */
+  /** true when the 10-page cap stopped the run with more inventory items left on eBay */
   truncated: boolean;
   warnings: string[];
 };
@@ -62,38 +63,39 @@ export async function importListings(userId: string, deps: Deps): Promise<Import
   const skip = (o: Offer, why: string) => { out.skipped++; out.notes.push(`${o.sku ?? o.offerId ?? "offer without id"}: ${why}`); };
   const seen = new Set<string>(); // an offer repeated across pages is handled once
 
+  // The source is the inventory-item list plus one GET /offer?sku= per item. The UNFILTERED GET /offer list is never
+  // called: for this seller it answers 400 errorId 25707 "invalid value for a SKU" persistently, even on a clean
+  // inventory (live diagnosis 18 Dec, S27b) - an eBay-side defect nothing we hold can change.
   for (let page = 0; page < MAX_PAGES; page++) {
-    const url = `${base}/offer?marketplace_id=${MARKETPLACE}&limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}`;
-    const r = await ebayFetch(url, { method: "GET", headers }, f, deps.sleep, { allow404: true });
-    // eBay 400s the WHOLE offer list (errorId 25707 "invalid value for a SKU") when ANY inventory item on the
-    // account carries a SKU eBay dislikes - e.g. card numbers with dashes created outside skuFor (board #95,
-    // live 18 Dec: TD-5, 91TRC-37, S-15, S-16, TD-21). Name the cause; the import cannot run until they are fixed.
-    const errBody = (r.body ?? {}) as { errors?: { errorId?: number; message?: string }[] };
-    if (r.status === 400 && errBody.errors?.some((e) => e.errorId === 25707)) {
-      throw new DraftError("ebay_error",
-        "eBay refuses to list your offers because some inventory items carry invalid SKUs (SKUs may only use letters and numbers, up to 50 characters - dashes and spaces are not allowed). Fix those SKUs on eBay (Seller Hub or the eBay inventory), then run the import again. Nothing here can change them.");
+    const url = `${base}/inventory_item?marketplace_id=${MARKETPLACE}&limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}`;
+    const r = await ebayFetch(url, { method: "GET", headers }, f, deps.sleep);
+    const body = (r.body ?? {}) as { inventoryItems?: InventoryItem[]; next?: string; total?: number };
+    const items = (body.inventoryItems ?? []).filter((i) => i && typeof i === "object");
+    const offers: Offer[] = [];
+    const titles = new Map<string, string>();
+    for (const item of items) {
+      if (!item.sku) { skip({}, "the inventory item carries no SKU"); continue; }
+      const t = item.product?.title;
+      if (typeof t === "string" && t.trim()) titles.set(item.sku, t.trim());
+      const o = await ebayFetch(`${base}/offer?marketplace_id=${MARKETPLACE}&sku=${encodeURIComponent(item.sku)}`, { method: "GET", headers }, f, deps.sleep, { allow404: true });
+      // 404 (errorId 25713) = this SKU has no offer
+      const list = o.status === 200 ? ((o.body ?? {}) as { offers?: Offer[] }).offers ?? [] : [];
+      const found = list.filter((x) => x && typeof x === "object");
+      if (found.length === 0) { skip({ sku: item.sku }, "inventory item without an offer - not a listing"); continue; }
+      for (const x of found) offers.push({ ...x, sku: x.sku ?? item.sku });
     }
-    const body = (r.body ?? {}) as { offers?: Offer[]; next?: string; total?: number };
-    const offers = (body.offers ?? []).filter((o) => o && typeof o === "object");
-    const titleOf = async (sku: string): Promise<string | null> => {
-      try {
-        const r = await ebayFetch(`${base}/inventory_item/${encodeURIComponent(sku)}`, { method: "GET", headers }, f, deps.sleep, { allow404: true });
-        const t = (r.body as { product?: { title?: unknown } } | null)?.product?.title;
-        return r.status === 200 && typeof t === "string" && t.trim() ? t.trim() : null;
-      } catch { return null; }
-    };
-    await importPage(offers, userId, db, rate.rate, out, skip, seen, titleOf);
+    await importPage(offers, userId, db, rate.rate, out, skip, seen, (sku) => titles.get(sku) ?? null);
     const more = !!body.next || (typeof body.total === "number" && (page + 1) * PAGE_SIZE < body.total);
-    if (offers.length === 0 || !more) break;
+    if (items.length === 0 || !more) break;
     if (page === MAX_PAGES - 1) out.truncated = true;
   }
-  if (out.truncated) out.warnings.push(`Stopped after ${MAX_PAGES * PAGE_SIZE} offers; eBay holds more offers than one run reads (the cap is 10 pages).`);
+  if (out.truncated) out.warnings.push(`Stopped after ${MAX_PAGES * PAGE_SIZE} inventory items; eBay holds more than one run reads (the cap is ${MAX_PAGES} pages).`);
   return out;
 }
 
 type ListingRow = { id: string; card_id: string; external_id: string | null; status: string };
 
-async function importPage(offers: Offer[], userId: string, db: SupabaseClient, rate: number, out: ImportResult, skip: (o: Offer, why: string) => void, seen: Set<string>, titleOf: (sku: string) => Promise<string | null>) {
+async function importPage(offers: Offer[], userId: string, db: SupabaseClient, rate: number, out: ImportResult, skip: (o: Offer, why: string) => void, seen: Set<string>, titleOf: (sku: string) => string | null) {
   const fresh = offers.filter((o) => {
     const key = o.offerId ?? "";
     if (key && seen.has(key)) return false;
@@ -147,8 +149,8 @@ async function importPage(offers: Offer[], userId: string, db: SupabaseClient, r
       if (error || !data) { skip(o, `could not create the card: ${error?.message ?? "no row returned"}`); continue; }
       cardId = (data as { id: string }).id;
     }
-    // the offer carries no title: the inventory item behind its SKU does (read-only GET)
-    const title = await titleOf(o.sku);
+    // the offer carries no title: the inventory item behind its SKU does (already fetched)
+    const title = titleOf(o.sku);
     if (!title) out.warnings.push(`${o.sku}: eBay returned no title for this item; the listing row keeps its SKU and offer id instead.`);
     const { error } = await db.from("listings").insert({
       user_id: userId, card_id: cardId, channel: "ebay", external_id, status, price_cents, format,
