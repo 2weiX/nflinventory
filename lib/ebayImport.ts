@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { connection, DraftError, ebayErrorMessage, ebayFetch, MARKETPLACE, skuFor, type Sleep } from "./ebayDraft.ts";
 import { apiBase, type EbayEnv, type FetchLike } from "./ebayAuth.ts";
 import { eurUsdRate, usdToEurCents } from "./fx.ts";
+import { parseListingTitle } from "./listingTitle.ts";
 
 export const PAGE_SIZE = 100;
 export const MAX_PAGES = 10;
@@ -261,9 +262,15 @@ async function importPage(offers: Offer[], userId: string, db: SupabaseClient, r
       // sku now resolves to a real own card, move the listing and drop the shell - the import heals itself.
       let moved = false;
       const shellId = existing.card_id;
-      if (skuCard && shellId !== skuCard) {
-        const c = await db.from("cards").select("id, unverified, card_number, player_names, notes").eq("id", shellId).maybeSingle();
-        if (isShell((c.data ?? null) as ShellCheck | null)) {
+      // a shell is checked and healed regardless of whether the sku resolves: with an empty inventory no
+      // shell's sku resolves, and the titles are the only identity these cards will ever get (live 18 Dec)
+      const shellQ = await db.from("cards").select("id, unverified, card_number, player_names, notes").eq("id", shellId).maybeSingle();
+      if (isShell((shellQ.data ?? null) as ShellCheck | null)) {
+        const t = parseListingTitle(titleOf(o));
+        if (t.cardNumber || t.playerNames || t.year) {
+          await db.from("cards").update({ card_number: t.cardNumber ?? "", player_names: t.playerNames ?? "", year: t.year ?? null }).eq("id", shellId);
+        }
+        if (skuCard && shellId !== skuCard) {
           const upd = await db.from("listings").update({ external_id, status, price_cents, format, card_id: skuCard }).eq("id", existing.id);
           if (!upd.error) {
             moved = true;
@@ -281,10 +288,11 @@ async function importPage(offers: Offer[], userId: string, db: SupabaseClient, r
     let cardId = skuCard && ownCards.has(skuCard) ? skuCard : null;
     const isNew = !cardId;
     if (!cardId) {
+      const t = parseListingTitle(titleOf(o));
       const { data, error } = await db.from("cards").insert({
-        user_id: userId, card_number: "", player_names: "", unverified: true,
+        user_id: userId, card_number: t.cardNumber ?? "", player_names: t.playerNames ?? "", year: t.year ?? null, unverified: true,
         status: status === "active" ? "listed" : "in_stock", list_price_cents: price_cents,
-        notes: `Imported from eBay (SKU ${o.sku}, ${o.offerId === listingIdOf(o) ? "listing" : "offer"} ${o.offerId}). Player, set and number left empty on purpose: fill them in.`,
+        notes: `Imported from eBay (SKU ${o.sku}, ${o.offerId === listingIdOf(o) ? "listing" : "offer"} ${o.offerId}). Identity parsed from the listing title - check it.`,
       }).select("id").single();
       if (error || !data) { skip(o, `could not create the card: ${error?.message ?? "no row returned"}`); continue; }
       cardId = (data as { id: string }).id;

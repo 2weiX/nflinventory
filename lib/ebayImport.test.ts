@@ -214,6 +214,28 @@ test("Seller-Hub SKUs that are card numbers link by normalized card number, and 
   assert.equal(u.tables.cards.length, 2);
 });
 
+test("a listing title fills the new card's identity (number, player, year); a shell card gains it on re-import", async () => {
+  const u = memDb();
+  const r = await importListings("u1", { db: u.db, env, fetch: net([], { live: [[{ id: "401", sku: "NEW-1", title: "#41 Drake Maye Rookie Auto 2024 Panini", price: "9.99", cur: "EUR" }]] }).f });
+  assert.equal(r.imported, 1);
+  const c = u.tables.cards[0];
+  assert.equal(c.card_number, "41");
+  assert.equal(c.player_names, "Drake Maye");
+  assert.equal(c.year, 2024);
+  assert.equal(c.unverified, true);
+
+  // a shell from an earlier run gains the identity in place (no card created)
+  const m = memDb({ cards: [{ id: "shell2", user_id: "u1", card_number: "", player_names: "", unverified: true, notes: "Imported from eBay (SKU NEW-2, listing 402)." }] });
+  m.tables.listings.push({ id: "L2", user_id: "u1", card_id: "shell2", channel: "ebay", external_id: "402", status: "active", price_cents: null, format: "fixed_price", title: "t" });
+  const r2 = await importListings("u1", { db: m.db, env, fetch: net([], { live: [[{ id: "402", sku: "NEW-2", title: "#7 CJ Stroud Rookie 2023", price: "8.00", cur: "EUR" }]] }).f });
+  assert.equal(r2.linked, 1);
+  assert.equal(m.tables.cards.length, 1, "no new card");
+  const shell = m.tables.cards[0];
+  assert.equal(shell.card_number, "7");
+  assert.equal(shell.player_names, "CJ Stroud");
+  assert.equal(shell.year, 2023);
+});
+
 test("a missing eBay title is reported and the row falls back to sku + offer id", async () => {
   const { db, tables } = memDb();
   const r = await importListings("u1", { db, env, fetch: net([[offer({ sku: "NOTITLE", offerId: "O3" })]], { titles: false }).f });
