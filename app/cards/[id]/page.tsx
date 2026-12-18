@@ -231,7 +231,7 @@ export default function CardPage() {
         </div>
       </div>
 
-      <aside className="min-w-0 space-y-4">
+      <aside className="min-w-0 space-y-4 lg:sticky lg:top-20 lg:self-start">
         <div className="card space-y-3 p-4">
           <h2 className="text-sm font-semibold">eBay</h2>
           <div>

@@ -32,6 +32,6 @@ export function EbayDrafts({ drafts, error }: { drafts: DraftRow[] | null; error
     h("h2", { className: "text-base font-semibold" }, "Your drafts"),
     error ? h("p", { className: "text-sm text-red-700" }, error)
       : drafts === null ? h("p", { className: "text-sm text-zinc-500" }, "Loading drafts…")
-      : drafts.length === 0 ? h("div", { className: "empty" }, h("span", { "aria-hidden": true, className: "empty-icon" }, "🏷️"), h("p", { className: "empty-text" }, "No eBay drafts."), h("a", { className: "btn-primary mt-1", href: "/" }, "Pick a card to draft"))
+      : drafts.length === 0 ? h("div", { className: "empty border-0 bg-transparent py-6" }, h("span", { "aria-hidden": true, className: "empty-icon" }, "🏷️"), h("p", { className: "empty-text" }, "No eBay drafts."), h("a", { className: "btn-primary mt-1", href: "/" }, "Pick a card to draft"))
       : h("ul", { className: "divide-y divide-zinc-100" }, drafts.map((d) => h(DraftItem, { key: d.id, d }))));
 }

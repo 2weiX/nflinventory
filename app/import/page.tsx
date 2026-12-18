@@ -179,7 +179,7 @@ export default function ImportPage() {
             <input className="input min-w-0" placeholder="https://docs.google.com/spreadsheets/d/…" value={link} onChange={(e) => setLink(e.target.value)} />
             <button className="btn" disabled={!link || busy} onClick={onLink}>Load</button>
           </div>
-          <p className="mt-1 text-xs text-zinc-500">The sheet must be shared as “Anyone with the link can view”.</p>
+          <p className="mt-1 text-pretty text-xs text-zinc-600">The sheet must be shared as “Anyone with the link can view”.</p>
         </div>
       </div>
 

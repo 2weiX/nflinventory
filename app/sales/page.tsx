@@ -69,7 +69,7 @@ export default function SalesPage() {
   }, [shown]);
 
   if (err) return <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{err}</p>;
-  if (!rows) return <p role="status" className="animate-pulse text-sm text-zinc-500">Loading…</p>;
+  if (!rows) return <p role="status" className="animate-pulse text-sm text-zinc-600">Loading…</p>;
 
   return (
     <div className="space-y-4">
@@ -96,7 +96,7 @@ export default function SalesPage() {
             {sync.result.counts.updated} updated · {sync.result.counts.created} created · {sync.result.counts.already_imported} already imported · {sync.result.counts.review} to review
             {sync.result.counts.skipped ? ` · ${sync.result.counts.skipped} skipped` : ""}
           </div>
-          <div className="text-xs text-zinc-500">{sync.result.earliestSoldAt ? `Everything eBay still exposes: sales from ${sync.result.earliestSoldAt} to ${sync.result.latestSoldAt}.` : "eBay returned no sales."}</div>
+          <div className="text-xs text-zinc-600">{sync.result.earliestSoldAt ? `Everything eBay still exposes: sales from ${sync.result.earliestSoldAt} to ${sync.result.latestSoldAt}.` : "eBay returned no sales."}</div>
           {sync.result.review.length > 0 && (
             <ul className="list-disc pl-5 text-xs text-amber-800">
               {sync.result.review.map((r) => <li key={r.item_id}>{r.title} · €{r.price.toFixed(2)} · {r.sold_at} — {r.reason ?? "needs a look"} (not imported)</li>)}
@@ -114,7 +114,7 @@ export default function SalesPage() {
           ["Profit", money(sum.profit)],
         ].map(([k, v]) => (
           <div key={k} className="stat">
-            <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{k}</div>
+            <div className="text-xs font-semibold uppercase tracking-wide text-zinc-600">{k}</div>
             <div className={`text-lg font-semibold tabular-nums ${k === "Profit" ? (sum.profit >= 0 ? "text-emerald-700" : "text-red-600") : ""}`}>{v}</div>
           </div>
         ))}

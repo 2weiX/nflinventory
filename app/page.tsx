@@ -225,14 +225,14 @@ export default function InventoryPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1>Inventory</h1>
-          <p className="text-sm text-zinc-500">Your cards, best value first.</p>
+          <p className="text-sm text-zinc-600">Your cards, best value first.</p>
         </div>
         <div className="grid grid-cols-2 gap-3 text-right">
-          <div className="stat"><div className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Shown</div><div className="text-xl font-bold tabular-nums text-brand-900">{totals.count}</div></div>
-          <div className="stat"><div className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Worth</div><div className="text-xl font-bold tabular-nums text-brand-900">{money(totals.est)}</div></div>
+          <div className="stat"><div className="text-xs font-semibold uppercase tracking-wide text-zinc-600">Shown</div><div className="text-xl font-bold tabular-nums text-brand-900">{totals.count}</div></div>
+          <div className="stat"><div className="text-xs font-semibold uppercase tracking-wide text-zinc-600">Worth</div><div className="text-xl font-bold tabular-nums text-brand-900">{money(totals.est)}</div></div>
         </div>
       </div>
-      <div className="card grid grid-cols-2 gap-3 border-brand-100 p-3 sm:flex sm:flex-wrap sm:items-end">
+      <div className="card grid grid-cols-2 gap-3 border-brand-100 p-3 sm:flex sm:flex-wrap sm:items-center">
         <div className="col-span-2 sm:min-w-60 sm:flex-1">
           <label className="label">Search</label>
           <input className="input" type="search" placeholder="Player, card #, parallel, team, /99…" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -270,13 +270,13 @@ export default function InventoryPage() {
       </div>
 
       <div className="flex flex-wrap items-center gap-3 text-sm">
-        <span className="text-zinc-500">
+        <span className="text-zinc-600">
           <b className="text-zinc-900">{totals.count}</b> cards · worth <b className="text-zinc-900">{money(totals.est)}</b>
         </span>
         <div className="flex w-full flex-wrap gap-2 sm:ml-auto sm:w-auto">
           {selected.size > 0 && (
             <>
-              <span className="self-center text-zinc-500">{selected.size} selected →</span>
+              <span className="self-center text-zinc-600">{selected.size} selected →</span>
               <button className="btn" disabled={massBusy} onClick={() => openPanel("delete")}>Delete</button>
               <button className="btn" disabled={massBusy} onClick={() => openPanel("edit")}>Edit</button>
               {selected.size >= 2 && <button className="btn-primary" disabled={lotBusy || massBusy} onClick={listAsLot}>{lotBusy ? "Creating lot…" : "Lot"}</button>}
@@ -295,7 +295,7 @@ export default function InventoryPage() {
         </p>
       )}
 
-      {selected.size > 0 && <p className="text-xs text-zinc-500">Selection applies to this view only: changing the search or filters drops cards that are no longer shown.</p>}
+      {selected.size > 0 && <p className="text-xs text-zinc-600">Selection applies to this view only: changing the search or filters drops cards that are no longer shown.</p>}
 
       {panel === "delete" && (() => {
         const soldCount = picked.filter((c) => c.status === "sold").length;
@@ -320,7 +320,7 @@ export default function InventoryPage() {
       {panel === "edit" && (
         <div className="card space-y-3 p-4 text-sm">
           <p className="font-semibold">Edit {picked.length} card{picked.length === 1 ? "" : "s"}</p>
-          <p className="text-xs text-zinc-500">Only shared fields: status and note. Prices are per card by design (use the card page). Leave a field empty to keep it. Sold cards and cards in a live lot keep their status.</p>
+          <p className="text-xs text-zinc-600">Only shared fields: status and note. Prices are per card by design (use the card page). Leave a field empty to keep it. Sold cards and cards in a live lot keep their status.</p>
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
               <label className="label">Status</label>
@@ -348,7 +348,7 @@ export default function InventoryPage() {
       {panel === "sold" && (
         <div className="card space-y-3 p-4 text-sm">
           <p className="font-semibold">Mark {picked.length} card{picked.length === 1 ? "" : "s"} sold</p>
-          <p className="text-xs text-zinc-500">The sale record drives profit. Cards that already have a sale just change status. Cards in a live lot or with a live eBay draft are skipped.</p>
+          <p className="text-xs text-zinc-600">The sale record drives profit. Cards that already have a sale just change status. Cards in a live lot or with a live eBay draft are skipped.</p>
           <div className="space-y-1">
             <label className="tick items-start"><input type="radio" checked={saleKind === "card_price"} onChange={() => setSaleKind("card_price")} /> Record a sale at each card&apos;s own price (list price, else comp, else estimate; {picked.filter((c) => cardSalePrice(c) === null).length} without a price are skipped)</label>
             <label className="tick flex-wrap"><input type="radio" checked={saleKind === "fixed"} onChange={() => setSaleKind("fixed")} /> Record every sale at one price each:
@@ -374,7 +374,7 @@ export default function InventoryPage() {
           <p className={`font-semibold ${massResult.ok ? "text-emerald-700" : "text-amber-700"}`}>{massResult.title}: {massResult.summary}</p>
           {massResult.lines.length > 0 && (
             <details open={!massResult.ok}>
-              <summary className="tap cursor-pointer text-xs text-zinc-500">Per card ({massResult.lines.length})</summary>
+              <summary className="tap cursor-pointer text-xs text-zinc-600">Per card ({massResult.lines.length})</summary>
               <ul className="mt-1 max-h-64 list-disc space-y-0.5 overflow-y-auto pl-5 text-xs text-zinc-700">{massResult.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
             </details>
           )}
@@ -512,13 +512,13 @@ function InventoryCard({ v, userId, checked, onToggle, matching, onMatch, onMatc
       <Link href={v.href} tabIndex={-1} aria-hidden className="shrink-0"><Thumb cardId={v.id} userId={userId} label={v.player} className="h-24 w-[4.25rem]" /></Link>
       <div className="min-w-0 flex-1">
         <Link href={v.href} className="block min-h-10 py-1">
-          <span className="block break-words font-semibold text-brand-900">{v.player}{v.qty && <span className="ml-1.5 tabular-nums text-zinc-500">×{v.qty}</span>}</span>
-          <span className="block break-words text-xs text-zinc-500">#{v.cardNumber} · {[v.setLine, v.team].filter(Boolean).join(" · ")}</span>
+          <span className="block break-words font-semibold text-brand-900">{v.player}{v.qty && <span className="ml-1.5 tabular-nums text-zinc-600">×{v.qty}</span>}</span>
+          <span className="block break-words text-xs text-zinc-600">#{v.cardNumber} · {[v.setLine, v.team].filter(Boolean).join(" · ")}</span>
           <span className="block break-words text-sm">{v.variant}<GradeBadge v={v} /></span>
         </Link>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-1 text-sm">
           <span><Badges v={v} /></span>
-          <span className="tabular-nums"><b className="text-base text-brand-900">{v.price}</b> <span className="text-xs text-zinc-500">est. {v.estimate}</span></span>
+          <span className="tabular-nums"><b className="text-base text-brand-900">{v.price}</b> <span className="text-xs text-zinc-600">est. {v.estimate}</span></span>
           {v.ebayCatalog && <span className="chip bg-emerald-50 text-emerald-700" title={v.ebayTitle}>catalog ✓</span>}
           {!v.ebayCatalog && <MatchButton v={v} matching={matching} onMatch={onMatch} />}
           <Link href={v.href} className="tap ml-auto rounded-lg bg-brand-50 px-3 font-medium text-brand-700">Open</Link>
@@ -542,18 +542,18 @@ function InventoryTableRow({ v, userId, checked, onToggle, matching, onMatch, on
       <td className="whitespace-nowrap p-2">
         <Link href={v.href} className="flex items-center gap-3 pointer-coarse:py-1">
           <Thumb cardId={v.id} userId={userId} label={v.player} className="h-14 w-10 shrink-0" />
-          <span><span className="block font-semibold text-brand-800 hover:underline">#{v.cardNumber}</span><span className="block text-xs text-zinc-500">{v.setLine}</span></span>
+          <span><span className="block font-semibold text-brand-800 hover:underline">#{v.cardNumber}</span><span className="block text-xs text-zinc-600">{v.setLine}</span></span>
         </Link>
       </td>
       <td className="p-2">
         <Link href={v.href} className="block font-medium hover:underline pointer-coarse:py-2.5">{v.player}</Link>
-        <div className="text-xs text-zinc-500">{v.team}</div>
+        <div className="text-xs text-zinc-600">{v.team}</div>
       </td>
       <td className="p-2">{v.variant}<GradeBadge v={v} /></td>
       <td className="p-2 text-right tabular-nums">{v.qty ? `×${v.qty}` : ""}</td>
       <td className="p-2"><Badges v={v} /></td>
       <td className="p-2 text-right text-base font-semibold tabular-nums text-brand-900">{v.price}</td>
-      <td className="p-2 text-right tabular-nums text-zinc-500">{v.estimate}</td>
+      <td className="p-2 text-right tabular-nums text-zinc-600">{v.estimate}</td>
       <td className="p-2">{v.ebayCatalog ? <span className="chip bg-emerald-50 text-emerald-700" title={v.ebayTitle}>catalog ✓</span> : <MatchButton v={v} matching={matching} onMatch={onMatch} />}</td>
     </tr>
     {matching && <tr className="border-b border-zinc-100 bg-zinc-50"><td colSpan={9} className="p-3"><div className="max-w-xl"><EbayCatalogMatch cardId={v.id} alsoIds={v.ids} onConfirmed={() => { onMatch(null); onMatched(); }} /></div></td></tr>}

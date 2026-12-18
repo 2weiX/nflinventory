@@ -55,5 +55,5 @@ input::placeholder, textarea::placeholder { color: var(--color-zinc-500); }
   /* Small status chip (colour comes from the caller). */
   .chip { @apply inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium; }
   /* Summary figure on a tile (sales, inventory totals). */
-  .stat { @apply rounded-xl border border-zinc-200 bg-white shadow-sm border-l-4 border-l-foil-400 p-3; }
+  .stat { @apply rounded-xl border border-foil-300 bg-foil-300/15 shadow-sm p-3; }
 }

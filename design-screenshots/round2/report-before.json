@@ -1,0 +1,168 @@
+{
+ "inventory desktop": {
+  "path": "/",
+  "hOverflow": false,
+  "dock": false,
+  "findings": [],
+  "small": [
+   "checkbox 13x13",
+   "checkbox 13x13",
+   "#44 206x20",
+   "Malik Nabers 212x20",
+   "checkbox 13x13",
+   "#101 206x20",
+   "Patrick Mahomes 212x20",
+   "checkbox 13x13",
+   "#201 206x20",
+   "Caleb Williams 212x20",
+   "checkbox 13x13",
+   "#77 206x20",
+   "Brock Purdy 212x20",
+   "checkbox 13x13",
+   "#15 206x20",
+   "Jayden Daniels 212x20",
+   "checkbox 13x13",
+   "#88 206x20",
+   "Justin Jefferson 212x20",
+   "checkbox 13x13",
+   "#9 206x20",
+   "Bo Nix 212x20",
+   "checkbox 13x13",
+   "#150 206x20",
+   "Josh Allen 212x20"
+  ]
+ },
+ "lots desktop": {
+  "path": "/lots",
+  "hOverflow": false,
+  "dock": false,
+  "findings": [],
+  "small": []
+ },
+ "sales desktop": {
+  "path": "/sales",
+  "hOverflow": false,
+  "dock": false,
+  "findings": [],
+  "small": [
+   "C.J. Stroud #305 230x20"
+  ]
+ },
+ "boards desktop": {
+  "path": "/boards",
+  "hOverflow": false,
+  "dock": false,
+  "findings": [],
+  "small": []
+ },
+ "scan desktop": {
+  "path": "/scan",
+  "hOverflow": false,
+  "dock": false,
+  "findings": [],
+  "small": []
+ },
+ "entry desktop": {
+  "path": "/entry",
+  "hOverflow": false,
+  "dock": false,
+  "findings": [],
+  "small": []
+ },
+ "add-card desktop": {
+  "path": "/cards/new",
+  "hOverflow": false,
+  "dock": false,
+  "findings": [
+   "first-viewport-column-overflow: div.grid.gap-6.lg:grid-cols-[1fr_340px] opens the page with one column running 146% of the"
+  ],
+  "small": []
+ },
+ "ebay desktop": {
+  "path": "/ebay",
+  "hOverflow": false,
+  "dock": false,
+  "findings": [
+   "flat-type-hierarchy: Role sizes: body 14px, h2 16px, h1 18px (largest adjacent step 1.14:1; target 1.25:1; weig"
+  ],
+  "small": []
+ },
+ "import desktop": {
+  "path": "/import",
+  "hOverflow": false,
+  "dock": false,
+  "findings": [],
+  "small": []
+ },
+ "inventory mobile": {
+  "path": "/",
+  "hOverflow": false,
+  "dock": false,
+  "findings": [
+   "em-dash-overuse: 9 em-dashes in body text"
+  ],
+  "small": []
+ },
+ "lots mobile": {
+  "path": "/lots",
+  "hOverflow": false,
+  "dock": false,
+  "findings": [],
+  "small": []
+ },
+ "sales mobile": {
+  "path": "/sales",
+  "hOverflow": false,
+  "dock": false,
+  "findings": [],
+  "small": []
+ },
+ "boards mobile": {
+  "path": "/boards",
+  "hOverflow": false,
+  "dock": false,
+  "findings": [],
+  "small": []
+ },
+ "scan mobile": {
+  "path": "/scan",
+  "hOverflow": false,
+  "dock": false,
+  "findings": [],
+  "small": []
+ },
+ "entry mobile": {
+  "path": "/entry",
+  "hOverflow": false,
+  "dock": false,
+  "findings": [
+   "straggler: \"cell.\" alone on the last of 4 lines (8% of the measure)"
+  ],
+  "small": []
+ },
+ "add-card mobile": {
+  "path": "/cards/new",
+  "hOverflow": false,
+  "dock": false,
+  "findings": [],
+  "small": []
+ },
+ "ebay mobile": {
+  "path": "/ebay",
+  "hOverflow": false,
+  "dock": false,
+  "findings": [
+   "flat-type-hierarchy: Role sizes: body 14px, h2 16px, h1 18px (largest adjacent step 1.14:1; target 1.25:1; weig"
+  ],
+  "small": []
+ },
+ "import mobile": {
+  "path": "/import",
+  "hOverflow": false,
+  "dock": false,
+  "findings": [
+   "straggler: \"view”.\" alone on the last of 2 lines (11% of the measure)"
+  ],
+  "small": []
+ }
+}

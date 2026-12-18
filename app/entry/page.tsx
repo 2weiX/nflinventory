@@ -124,7 +124,7 @@ export default function EntryPage() {
     <div className="space-y-4">
       <div>
         <h1>Quick entry</h1>
-        <p className="text-sm text-zinc-500">
+        <p className="text-pretty text-sm text-zinc-600">
           Type set, card number and a word about the parallel, row after row. Enter moves down, Tab moves right. Paste rows from your sheet into any cell.
         </p>
       </div>

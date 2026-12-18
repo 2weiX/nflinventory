@@ -1,0 +1,150 @@
+{
+ "inventory desktop": {
+  "path": "/",
+  "hOverflow": false,
+  "dock": "none",
+  "findings": [],
+  "small": [
+   "checkbox 13x13",
+   "checkbox 13x13",
+   "Malik Nabers 190x20",
+   "checkbox 13x13",
+   "Patrick Mahomes 190x20",
+   "checkbox 13x13",
+   "Caleb Williams 190x20",
+   "checkbox 13x13",
+   "Brock Purdy 190x20",
+   "checkbox 13x13",
+   "Jayden Daniels 190x20",
+   "checkbox 13x13",
+   "Justin Jefferson 190x20",
+   "checkbox 13x13",
+   "Bo Nix 190x20",
+   "checkbox 13x13",
+   "Josh Allen 190x20"
+  ]
+ },
+ "lots desktop": {
+  "path": "/lots",
+  "hOverflow": false,
+  "dock": "none",
+  "findings": [],
+  "small": []
+ },
+ "sales desktop": {
+  "path": "/sales",
+  "hOverflow": false,
+  "dock": "none",
+  "findings": [],
+  "small": [
+   "C.J. Stroud #305 218x20"
+  ]
+ },
+ "boards desktop": {
+  "path": "/boards",
+  "hOverflow": false,
+  "dock": "none",
+  "findings": [],
+  "small": []
+ },
+ "scan desktop": {
+  "path": "/scan",
+  "hOverflow": false,
+  "dock": "none",
+  "findings": [],
+  "small": []
+ },
+ "entry desktop": {
+  "path": "/entry",
+  "hOverflow": false,
+  "dock": "none",
+  "findings": [],
+  "small": []
+ },
+ "add-card desktop": {
+  "path": "/cards/new",
+  "hOverflow": false,
+  "dock": "none",
+  "findings": [],
+  "small": []
+ },
+ "ebay desktop": {
+  "path": "/ebay",
+  "hOverflow": false,
+  "dock": "none",
+  "findings": [],
+  "small": []
+ },
+ "import desktop": {
+  "path": "/import",
+  "hOverflow": false,
+  "dock": "none",
+  "findings": [],
+  "small": []
+ },
+ "inventory mobile": {
+  "path": "/",
+  "hOverflow": false,
+  "dock": "grid",
+  "findings": [
+   "em-dash-overuse: 9 em-dashes in body text"
+  ],
+  "small": []
+ },
+ "lots mobile": {
+  "path": "/lots",
+  "hOverflow": false,
+  "dock": "grid",
+  "findings": [],
+  "small": []
+ },
+ "sales mobile": {
+  "path": "/sales",
+  "hOverflow": false,
+  "dock": "grid",
+  "findings": [],
+  "small": []
+ },
+ "boards mobile": {
+  "path": "/boards",
+  "hOverflow": false,
+  "dock": "grid",
+  "findings": [],
+  "small": []
+ },
+ "scan mobile": {
+  "path": "/scan",
+  "hOverflow": false,
+  "dock": "grid",
+  "findings": [],
+  "small": []
+ },
+ "entry mobile": {
+  "path": "/entry",
+  "hOverflow": false,
+  "dock": "grid",
+  "findings": [],
+  "small": []
+ },
+ "add-card mobile": {
+  "path": "/cards/new",
+  "hOverflow": false,
+  "dock": "grid",
+  "findings": [],
+  "small": []
+ },
+ "ebay mobile": {
+  "path": "/ebay",
+  "hOverflow": false,
+  "dock": "grid",
+  "findings": [],
+  "small": []
+ },
+ "import mobile": {
+  "path": "/import",
+  "hOverflow": false,
+  "dock": "grid",
+  "findings": [],
+  "small": []
+ }
+}

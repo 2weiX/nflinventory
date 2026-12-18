@@ -79,8 +79,8 @@ export default function AuthGate({ children }: { children: ReactNode }) {
       </header>
       <div className="border-b border-brand-100 bg-white">
         <div className="mx-auto flex max-w-7xl items-center gap-2 px-4 py-1.5 text-xs text-zinc-500">
-          <span className="font-semibold text-brand-700">NFL Inventory</span>
-          {section && <><span aria-hidden>›</span><span className="font-medium text-zinc-700">{section}</span></>}
+          <span className="whitespace-nowrap font-semibold text-brand-700">NFL Inventory</span>
+          {section && <><span aria-hidden>›</span><span className="whitespace-nowrap font-medium text-zinc-700">{section}</span></>}
           <span className="ml-auto truncate">Signed in as {session.user.email}</span>
         </div>
       </div>

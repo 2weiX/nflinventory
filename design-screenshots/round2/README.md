@@ -1,1 +1,5 @@
-Gate and screenshots captured 2026-12-18 with a headless Chrome shell (IMPECCABLE_BROWSER). `impeccable detect` on / and /login: exit 0, `[]` at 1280x800 and 375x812 (0 findings). Signed-out `/` redirects to /login, so only login screenshots exist; signed-in screens still need capturing.
+Signed-in screens captured 2026-12-18 at 1280x800 and 375x812 (`<route>-<size>.png`, `-full.png` = full page; the dock floats mid-page in full shots, a capture artefact).
+Method: no real credentials, so the app was built against a local mock Supabase (fake user, 10 fixture cards, one sale; lots/boards empty -> empty states shown) and a headless Chrome driven over CDP. `impeccable detect --cdp` scanned each signed-in page. Real data was never touched.
+Counts per route (before = commit 35446e4, after = this branch; desktop / mobile), see report-before.json, report-after.json:
+inventory 0/1 -> 0/1 (advisory em-dash: lib/format.ts money() null placeholder, convention kept) | lots 0/0 -> 0/0 | sales 0/0 -> 0/0 | boards 0/0 -> 0/0 | scan 0/0 -> 0/0 | entry 0/1 -> 0/0 | add-card 1/0 -> 0/0 | ebay 1/1 -> 0/0 | import 0/1 -> 0/0 | login 0/0 -> 0/0.
+Tap targets (<40 px, visible controls): 0 on every route at 375 px; on desktop (mouse) only checkboxes/inline links remain. Phone dock visible on all routes at 375 px, no horizontal overflow anywhere.

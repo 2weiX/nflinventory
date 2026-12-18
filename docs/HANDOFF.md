@@ -2,6 +2,15 @@
 Status: S10 (mobile-at-a-show + home-screen install) and S6 (CSV exports + full JSON backup) merged from the overnight sweep - both reviewer-approved, gates re-run by the parent (540 tests, 0 fail). Design round 2 (story/s24-design-round-2) built its changes but the reviewer loop stalled on criteria outside the builder's reach (signed-in visual verification + deploy checks are the parent's job); the parent verifies and merges it next.
 Sweep log: /home/dennis/harness/overnight-sweep-2026-12-18.log. e2e probe: comps_refresh answered 42 priced asks for a test card (the C023 cc-mcp fix works live).
 
+## 2026-12-18 · Claude (design) · S24 design round 2, reviewer fixes 2
+Status: In progress (code + evidence done; NOT shipped)
+Branch / PR: story/s24-design-round-2; no PR: this machine has no `gh` and no GitHub token, so open/merge, Vercel check and live /login smoke check are not done.
+What changed: signed-in screenshots (9 routes x 2 sizes) in design-screenshots/round2/; per-route before/after gate counts in its README. Fixes found by that: `.stat` side stripe (side-tab finding) -> full tinted border; zinc-500 -> zinc-600 on tinted tiles (contrast); eBay drafts empty state no longer a card in a card; add-card sidebar sticky; text-pretty on two paragraphs; filter panel centred; breadcrumb no-wrap. Classes only.
+Evidence: npm test 532 pass/0 fail/5 skipped, typecheck clean, build OK. Gate via `--cdp` on a mock-Supabase build: after 0 findings everywhere except one advisory (em-dash, money() placeholder in lib/). Before: 6 findings across 6 route/size pairs.
+Open issues / next step: ship per AGENTS.md (PR, squash merge, Vercel status, smoke /login). Boards screenshot shows the empty state only (mock had no boards).
+Anything Dennis must do: open/merge the PR or give the agent a token; then smoke-check live /login.
+>>>>>>> d865ad5 (S24 round 2: signed-in screenshots, per-route gate counts, gate-driven fixes)
+
 ## 2026-12-18 · Claude (design) · S24 design round 2, reviewer fixes
 Status: In progress (branch pushed, NOT merged)
 Branch / PR: story/s24-design-round-2 (pushed, no PR opened; no gh or API token on this machine)

@@ -295,7 +295,7 @@ function Row({ item, saving, onChange, onConfirm, onResolve }: { item: Item; sav
                 <img src={src!} alt={`${item.name} ${side}`} className="h-40 w-1/2 max-w-28 rounded object-contain bg-zinc-100 sm:w-28" />
                 {item.state === "ready" && (
                   <button type="button" title={`Rotate the ${side} 90 counterclockwise - what you see is what gets saved`}
-                    className="tap justify-center px-2 text-xs text-zinc-500 hover:text-zinc-900"
+                    className="tap justify-center px-2 text-xs text-zinc-600 hover:text-zinc-900"
                     onClick={async () => {
                       const rotated = await rotateDataUrl(src!, 1);
                       onChange({ [finalKey]: rotated, preview: side === "front" ? rotated : item.preview, preview2: side === "back" ? rotated : item.preview2 } as Partial<Item>);
@@ -307,18 +307,18 @@ function Row({ item, saving, onChange, onConfirm, onResolve }: { item: Item; sav
             ))}
         </div>
         <div className="min-w-0 flex-1 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs text-zinc-500">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs text-zinc-600">
             <span className="min-w-0 truncate">{item.name}</span>
             {item.model && <span>{item.model}{item.confidence != null && ` · ${Math.round(item.confidence * 100)}% sure`}</span>}
           </div>
-          {item.state === "scanning" && <p role="status" className="animate-pulse text-sm text-zinc-500">Reading the card…</p>}
+          {item.state === "scanning" && <p role="status" className="animate-pulse text-sm text-zinc-600">Reading the card…</p>}
           {item.state === "error" && <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{item.error}</p>}
           {item.state === "saved" && <p role="status" className="text-sm font-medium text-emerald-700">✓ Saved.</p>}
           {item.state === "ready" && (
             <>
               <div className="grid gap-2 sm:grid-cols-4">
                 {FIELDS.map((c) => (
-                  <label key={c.key} className="text-xs text-zinc-500">{c.label}
+                  <label key={c.key} className="text-xs text-zinc-600">{c.label}
                     <input value={f[c.key] as string} onChange={(e) => set({ [c.key]: e.target.value })}
                       className="input mt-0.5" />
                   </label>
@@ -330,7 +330,7 @@ function Row({ item, saving, onChange, onConfirm, onResolve }: { item: Item; sav
                 </div>
               </div>
               <div className="text-sm">
-                {res === null && <span className="text-zinc-500">Checking the checklist…</span>}
+                {res === null && <span className="text-zinc-600">Checking the checklist…</span>}
                 {res?.kind === "matched" && (
                   <span className="font-medium text-emerald-700">Checklist match: {res.match.set_label} #{res.match.card_no} {res.match.player_names}{res.match.parallel ? ` · ${res.match.parallel}` : ""}</span>
                 )}
@@ -871,19 +871,19 @@ export default function ScanPage() {
     <div className="space-y-4">
       <div>
         <h1>Scan cards</h1>
-        <p className="text-sm text-zinc-500">Drop, paste or pick photos. Each card is read, matched against your checklist, and shown for review. Nothing saves until you confirm it.</p>
+        <p className="text-sm text-zinc-600">Drop, paste or pick photos. Each card is read, matched against your checklist, and shown for review. Nothing saves until you confirm it.</p>
       </div>
       <div
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => { e.preventDefault(); void add([...e.dataTransfer.files]); }}
-        className="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-brand-300 bg-brand-50/50 p-4 text-sm text-zinc-500 sm:p-6"
+        className="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-brand-300 bg-brand-50/50 p-4 text-sm text-zinc-600 sm:p-6"
       >
         <span className="hidden sm:inline">Drop photos here, or paste (Ctrl+V)</span>
         <input type="file" accept="image/*" multiple onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }}
           className="w-full max-w-md text-sm file:mr-3 file:min-h-10 file:rounded-md file:border-0 file:bg-brand-700 file:px-4 file:text-sm file:font-medium file:text-white sm:w-auto pointer-fine:file:min-h-0 pointer-fine:file:py-1.5" />
         <input value={hint} onChange={(e) => setHint(e.target.value)} placeholder="Optional hint for the reader, e.g. 2026 Topps Chrome"
           className="input max-w-md" />
-        <label className="flex w-full max-w-md items-center justify-between gap-2 text-xs text-zinc-500 sm:w-auto">Scanner DPI
+        <label className="flex w-full max-w-md items-center justify-between gap-2 text-xs text-zinc-600 sm:w-auto">Scanner DPI
           <input type="number" min={150} max={2400} value={scanDpi} onChange={(e) => setScanDpi(Number(e.target.value) || 600)}
             className="input ml-2 w-24" />
         </label>
