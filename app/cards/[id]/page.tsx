@@ -12,6 +12,7 @@ import EbayCatalogMatch from "@/components/EbayCatalogMatch";
 import { lotMemberBlock } from "@/lib/lotGuard";
 import { duplicateCardRow, saleRollbackMessage } from "@/lib/cardCopy";
 import { STALE_MESSAGE, interpretUpdate, saveNext } from "@/lib/cardSave";
+import { cardPhotoUrls } from "@/lib/cardPhotos";
 import { recordValueHistory, valueHistoryRows, type ValueFields } from "@/lib/valueHistory";
 
 const EMPTY: CardDraft = {
@@ -151,6 +152,10 @@ export default function CardPage() {
             </p>
           )}
         </div>
+
+        {!isNew && (
+          <CardPhotos userId={(card as Card & { user_id?: string }).user_id} cardId={id} label={`${card.player_names} ${card.set_name ?? ""}`.replace(/\s+/g, " ").trim()} />
+        )}
 
         <Section title="Card">
           <Field label="Year"><input className="input" inputMode="numeric" value={card.year ?? ""} onChange={(e) => set("year", intOrNull(e.target.value))} /></Field>
@@ -474,6 +479,32 @@ function SalesBox({ cardId, lotId, cost, sales, onChange }: { cardId: string; lo
       </div>
       {err && <p className="text-xs text-red-600">{err}</p>}
       <button className="btn w-full justify-center" onClick={add}>Record sale</button>
+    </div>
+  );
+}
+
+/** Front and back photos side by side (stacked on a phone). A missing photo, or no photo URL at all, is a plain
+ * labelled box, never a broken image icon. */
+function CardPhotos({ userId, cardId, label }: { userId: string | null | undefined; cardId: string; label: string }) {
+  const urls = cardPhotoUrls(process.env.NEXT_PUBLIC_PHOTO_BASE_URL, userId, cardId);
+  return (
+    <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
+      <CardPhoto src={urls?.front ?? null} side="front" label={label} />
+      <CardPhoto src={urls?.back ?? null} side="back" label={label} />
+    </div>
+  );
+}
+
+function CardPhoto({ src, side, label }: { src: string | null; side: "front" | "back"; label: string }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+  if (!src || failed) {
+    return <div className="flex h-24 items-center justify-center rounded-md border border-zinc-300 text-sm text-zinc-400">{side}</div>;
+  }
+  return (
+    <div className="flex max-h-60 items-center justify-center rounded-md border border-zinc-200 bg-zinc-50">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={`${label} ${side}`} className="max-h-60 w-full object-contain" onError={() => setFailed(true)} />
     </div>
   );
 }
