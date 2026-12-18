@@ -26,9 +26,12 @@ export type ImportResult = {
 };
 type Deps = { db: SupabaseClient; env: EbayEnv; fetch?: FetchLike; sleep?: Sleep };
 
-/** Offer status -> listings.status; null = not importable (UNPUBLISHED, DRAFT, ENDED, ... are skipped with a note). PUBLISHED with no listing id is not live yet. */
+/** Offer status -> listings.status; null = not importable (ENDED and unknown states are skipped with a note).
+ * UNPUBLISHED is eBay's draft state - the owner's ruling (18 Dec) is that drafts import too; the original
+ * S25 mapping skipped them, which made the import report the owner's own draft as "without an offer" (live). */
 export function listingStatus(o: Offer): "active" | "draft" | null {
   if (o.status === "ACTIVE") return "active";
+  if (o.status === "UNPUBLISHED") return "draft";
   if (o.status === "PUBLISHED") return listingIdOf(o) ? "active" : "draft";
   return null;
 }

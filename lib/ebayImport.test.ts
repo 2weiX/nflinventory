@@ -86,9 +86,9 @@ test("helpers: sku round-trip, status map, usd string", () => {
   assert.equal(cardIdFromSku("abc"), null);
   assert.equal(listingStatus({ status: "ACTIVE" }), "active");
   assert.equal(listingStatus({ status: "PUBLISHED", listingId: "L9" }), "active");
+  assert.equal(listingStatus({ status: "UNPUBLISHED" }), "draft"); // eBay's draft state imports (C024-era ruling: drafts import too)
   assert.equal(listingStatus({ status: "PUBLISHED" }), "draft");
   assert.equal(listingStatus({ status: "ENDED" }), null);
-  assert.equal(listingStatus({ status: "UNPUBLISHED" }), null);
   assert.equal(listingStatus({ status: "DRAFT" }), null);
   assert.equal(usdStringToCents("12.3"), 1230);
   assert.equal(usdStringToCents("0.07"), 7);
@@ -138,12 +138,21 @@ test("idempotent: the second run links instead of duplicating", async () => {
   assert.deepEqual([tables.listings[1].status, tables.listings[1].external_id], ["active", "L6"]);
 });
 
-test("unsupported statuses (incl. UNPUBLISHED/DRAFT) are skipped with a note", async () => {
+test("unsupported statuses (ENDED and unknown) are skipped with a note", async () => {
   const { db, tables } = memDb();
-  const r = await importListings("u1", { db, env, fetch: net([[offer({ status: "ENDED" }), offer({ offerId: undefined }), offer({ offerId: "O8", status: "UNPUBLISHED" }), offer({ offerId: "O9", status: "DRAFT" })]]).f });
+  const r = await importListings("u1", { db, env, fetch: net([[offer({ status: "ENDED" }), offer({ offerId: undefined }), offer({ offerId: "O8", status: "INVALID" }), offer({ offerId: "O9", status: "DRAFT" })]]).f });
   assert.equal(r.skipped, 4);
   assert.equal(r.notes.length, 4);
   assert.equal(tables.cards.length + tables.listings.length, 0);
+});
+
+test("an UNPUBLISHED offer is eBay's draft state and imports as a draft listing", async () => {
+  const { db, tables } = memDb({ cards: [{ id: CARD, user_id: "u1" }] });
+  const r = await importListings("u1", { db, env, fetch: net([[offer({ sku: SKU, offerId: "OD1", status: "UNPUBLISHED" })]]).f });
+  assert.equal(r.linked, 1); // the offer's SKU round-trips to the owner's own card: it links instead of creating one
+  assert.equal(tables.listings[0].status, "draft");
+  assert.equal(tables.listings[0].external_id, "OD1");
+  assert.equal(tables.listings[0].card_id, CARD);
 });
 
 test("a missing eBay title is reported and the row falls back to sku + offer id", async () => {
