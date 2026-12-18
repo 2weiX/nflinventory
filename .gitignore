@@ -13,3 +13,4 @@ __pycache__/
 
 # S15c crop service venv
 tools/cropsheet/.venv
+.mcp.json
