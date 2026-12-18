@@ -24,6 +24,7 @@ function memDb(seed: { cards?: Row[]; listings?: Row[] } = {}) {
       const run = () => {
         if (table === "ebay_tokens") return { data: { refresh_token_enc: encrypt("refresh-1", SECRET) }, error: null };
         if (op === "update") { for (const r of tables[table].filter((x) => filters.every((f) => f(x)))) Object.assign(r, patch); return { data: null, error: null }; }
+        if (op === "delete") { const gone = tables[table].filter((x) => filters.every((f) => f(x))); tables[table] = tables[table].filter((x) => !filters.every((f) => f(x))); return { data: gone, error: null }; }
         return { data: tables[table].filter((x) => filters.every((f) => f(x))), error: null };
       };
       b.select = () => b;
@@ -32,6 +33,7 @@ function memDb(seed: { cards?: Row[]; listings?: Row[] } = {}) {
       b.maybeSingle = async () => { const r = run(); return { data: Array.isArray(r.data) ? r.data[0] ?? null : r.data, error: null }; };
       b.insert = (row: Row) => { op = "insert"; patch = { id: `${table}-${++n}`, ...row }; tables[table].push(patch); return b; };
       b.update = (p: Row) => { op = "update"; patch = p; return b; };
+      b.delete = () => { op = "delete"; return b; };
       b.single = async () => ({ data: patch, error: null });
       b.then = (res: (v: unknown) => void) => res(op === "insert" ? { error: null } : run());
       return b;
@@ -186,6 +188,31 @@ test("the Trading source imports EUR prices natively (the owner's account curren
   assert.equal(rRef.linked + rRef.imported, 0);
   assert.ok(rRef.notes.some((n) => n.includes("not supported")));
 });
+test("Seller-Hub SKUs that are card numbers link by normalized card number, and a shell card from a past import is repaired in place", async () => {
+  const { db, tables } = memDb({ cards: [
+    { id: CARD, user_id: "u1", card_number: "#RVA-FM" },        // his real card, hashtag+dashes
+    { id: "shell1", user_id: "u1", card_number: "", player_names: "", unverified: true, notes: "Imported from eBay (SKU RVA-FM, listing 301)." },
+  ] });
+  // the listing sits on the shell from a past run (the bug this repairs)
+  tables.listings.push({ id: "L1", user_id: "u1", card_id: "shell1", channel: "ebay", external_id: "301", status: "active", price_cents: null, format: "fixed_price", title: "Live title" });
+  const r = await importListings("u1", { db, env, fetch: net([], { live: [[{ id: "301", sku: "RVA-FM", price: "12.50", cur: "EUR" }]] }).f });
+  assert.equal(r.linked, 1);
+  const l = tables.listings.find((x) => x.external_id === "301");
+  assert.equal(l.card_id, CARD, "the listing moved to the real card");
+  assert.equal(tables.cards.find((c) => c.id === "shell1"), undefined, "the shell card is gone");
+  // a card-number sku with no uuid match creates no shell anymore: it links straight to the numbered card
+  const m = memDb({ cards: [{ id: "c82", user_id: "u1", card_number: "82" }] });
+  const r2 = await importListings("u1", { db: m.db, env, fetch: net([], { live: [[{ id: "302", sku: "#82", price: "5.00", cur: "EUR" }]] }).f });
+  assert.equal(r2.linked, 1);
+  assert.equal(m.tables.cards.length, 1, "no shell created");
+  assert.equal(m.tables.listings[0].card_id, "c82");
+  // a genuinely unknown sku still creates an unverified card (unchanged)
+  const u = memDb({ cards: [{ id: CARD, user_id: "u1", card_number: "#RVA-FM" }] });
+  const r3 = await importListings("u1", { db: u.db, env, fetch: net([], { live: [[{ id: "303", sku: "ZZ-Z9", price: "5.00", cur: "EUR" }]] }).f });
+  assert.equal(r3.imported, 1);
+  assert.equal(u.tables.cards.length, 2);
+});
+
 test("a missing eBay title is reported and the row falls back to sku + offer id", async () => {
   const { db, tables } = memDb();
   const r = await importListings("u1", { db, env, fetch: net([[offer({ sku: "NOTITLE", offerId: "O3" })]], { titles: false }).f });
