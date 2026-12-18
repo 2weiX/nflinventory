@@ -18,6 +18,8 @@ export type RowView = {
   statusStyle: string;
   inLot: boolean;
   price: string;
+  /** the PRICE column shows the owner's list price because there is no comp yet */
+  priceIsList: boolean;
   estimate: string;
   ebayCatalog: boolean;
   ebayTitle: string;
@@ -28,6 +30,7 @@ export type RowView = {
 
 export function rowView(g: Card[], listing?: { external_id: string | null; price_cents: number | null } | null): RowView {
   const c = g[0];
+  const priceIsList = c.comp_cents == null && c.list_price_cents != null;
   return {
     id: c.id,
     ids: g.map((x) => x.id),
@@ -42,7 +45,8 @@ export function rowView(g: Card[], listing?: { external_id: string | null; price
     statusLabel: STATUS_LABEL[c.status],
     statusStyle: STATUS_STYLE[c.status],
     inLot: !!c.lot_id,
-    price: money(c.comp_cents),
+    price: money(priceIsList ? c.list_price_cents : c.comp_cents),
+    priceIsList,
     estimate: money(c.estimate_cents),
     ebayCatalog: !!c.ebay_epid,
     ebayTitle: c.ebay_catalog_title ?? "",
