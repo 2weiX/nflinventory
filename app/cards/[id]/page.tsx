@@ -13,7 +13,7 @@ import { lotMemberBlock } from "@/lib/lotGuard";
 import { duplicateCardRow, saleRollbackMessage } from "@/lib/cardCopy";
 import { STALE_MESSAGE, interpretUpdate, saveNext } from "@/lib/cardSave";
 import { cardPhotoUrls } from "@/lib/cardPhotos";
-import { BADGE_TITLE, priceColumnBadge, scpSearchUrl, sourceBadge } from "@/lib/priceBadge";
+import { BADGE_TITLE, scpSearchUrl, sourceBadge } from "@/lib/priceBadge";
 import { recordValueHistory, valueHistoryRows, type ValueFields } from "@/lib/valueHistory";
 
 const EMPTY: CardDraft = {
@@ -334,7 +334,6 @@ function PricingPanel({ cardId, card, onApplied }: { cardId: string; card: Card;
 
   const p = state.kind === "ready" ? state.panel : null;
   const estBadge = card.estimate_cents != null ? sourceBadge(card.estimate_source) : null;
-  const priceBadge = priceColumnBadge(card);
   const shown = card.comp_cents ?? card.list_price_cents;
   return (
     <div className="space-y-2">
@@ -343,7 +342,7 @@ function PricingPanel({ cardId, card, onApplied }: { cardId: string; card: Card;
         <a href={scpSearchUrl(card)} target="_blank" rel="noreferrer" className="tap text-xs font-medium text-brand-700 underline" title="Search this card on PriceCharting">SCP ↗</a>
       </div>
       <p className="flex flex-wrap gap-x-4 text-sm tabular-nums">
-        <span title={priceBadge ? BADGE_TITLE[priceBadge] : undefined}>Price {money(shown)}{priceBadge ? ` - ${priceBadge}` : ""}</span>
+        <span>Price {money(shown)}</span>
         <span className="text-zinc-600" title={estBadge ? BADGE_TITLE[estBadge] : undefined}>est. {money(card.estimate_cents)}{estBadge ? ` - ${estBadge}` : ""}</span>
       </p>
       <button className="btn w-full justify-center" disabled={state.kind === "loading" || busy} onClick={open}>
