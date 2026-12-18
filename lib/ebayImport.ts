@@ -20,7 +20,7 @@ export type Offer = {
 };
 export type InventoryItem = { sku?: string; product?: { title?: unknown } };
 export type ImportResult = {
-  imported: number; linked: number; skipped: number;
+  imported: number; linked: number; skipped: number; healed: number;
   /** one plain-words note per skipped (or partly handled) offer */
   notes: string[];
   /** true when the 10-page cap stopped the run with more inventory items left on eBay */
@@ -153,7 +153,7 @@ export async function importListings(userId: string, deps: Deps): Promise<Import
   if (!rate) throw new DraftError("ebay_error", "The euro/dollar reference rate is unavailable right now - try the import again in a moment.");
 
   const headers = { authorization: `Bearer ${await conn.access()}`, "content-language": "en-US", "accept-language": "en-US" };
-  const out: ImportResult = { imported: 0, linked: 0, skipped: 0, notes: [], truncated: false, warnings: [...conn.warnings] };
+  const out: ImportResult = { imported: 0, linked: 0, skipped: 0, healed: 0, notes: [], truncated: false, warnings: [...conn.warnings] };
   const skip = (o: Offer, why: string) => { out.skipped++; out.notes.push(`${o.sku ?? o.offerId ?? "offer without id"}: ${why}`); };
   const seen = new Set<string>(); // an offer repeated across pages is handled once
 
@@ -209,6 +209,7 @@ export async function importListings(userId: string, deps: Deps): Promise<Import
   }
 
   if (out.truncated) out.warnings.push(`Stopped after ${MAX_PAGES * PAGE_SIZE} inventory items; eBay holds more than one run reads (the cap is ${MAX_PAGES} pages).`);
+  if (out.healed) out.notes.push(`identity filled on ${out.healed} imported card${out.healed === 1 ? "" : "s"}`);
   return out;
 }
 
@@ -322,7 +323,9 @@ async function importPage(offers: Offer[], userId: string, db: SupabaseClient, r
         const id = identityFor(o, titleOf(o));
         const fill = Object.fromEntries(Object.entries(id).filter(([, v]) => v !== null && v !== "" && v !== false));
         if (Object.keys(fill).length) {
-          await db.from("cards").update(fill).eq("id", shellId);
+          const upd = await db.from("cards").update(fill).eq("id", shellId);
+          if (upd.error) out.notes.push(`${o.sku}: the card identity could not be saved (${upd.error.message})`);
+          else out.healed++;
         }
         if (skuCard && shellId !== skuCard) {
           const upd = await db.from("listings").update({ external_id, status, price_cents, format, card_id: skuCard }).eq("id", existing.id);
