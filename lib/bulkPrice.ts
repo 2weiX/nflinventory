@@ -4,6 +4,12 @@ import type { Card } from "./types.ts";
 export const unpricedIds = (cards: readonly Pick<Card, "id" | "comp_cents" | "estimate_cents">[]): string[] =>
   cards.filter((c) => c.comp_cents == null && c.estimate_cents == null).map((c) => c.id);
 
+export type BulkMode = "missing" | "all";
+
+/** Which cards a pass walks: "missing" = no comp and no estimate yet (S27j), "all" = every card, refreshing its comps (S27k). */
+export const idsForMode = (cards: readonly Pick<Card, "id" | "comp_cents" | "estimate_cents">[], mode: BulkMode): string[] =>
+  mode === "all" ? cards.map((c) => c.id) : unpricedIds(cards);
+
 export const BUSY_WAIT_MS = 3000;
 export const BUSY_MAX_RETRIES = 5;
 

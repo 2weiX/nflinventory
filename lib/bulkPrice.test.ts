@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BUSY_MAX_RETRIES, BUSY_WAIT_MS, runBulkPrice, unpricedIds } from "./bulkPrice.ts";
+import { BUSY_MAX_RETRIES, BUSY_WAIT_MS, idsForMode, runBulkPrice, unpricedIds } from "./bulkPrice.ts";
 
 const reply = (status: number, body: unknown = {}) => new Response(JSON.stringify(body), { status });
 const harness = (script: Record<string, Response[]>) => {
@@ -69,4 +69,15 @@ test("runBulkPrice: stop ends the pass before the next request", async () => {
   assert.deepEqual(h.calls, ["a"]);
   assert.equal(r.stopped, true);
   assert.equal(r.priced, 1);
+});
+
+test("idsForMode: missing = unpriced only, all = every card regardless of comps", () => {
+  const cards = [
+    { id: "a", comp_cents: null, estimate_cents: null },
+    { id: "b", comp_cents: 100, estimate_cents: null },
+    { id: "c", comp_cents: null, estimate_cents: 50 },
+  ];
+  assert.deepEqual(idsForMode(cards, "missing"), ["a"]);
+  assert.deepEqual(idsForMode(cards, "all"), ["a", "b", "c"]);
+  assert.deepEqual(idsForMode([], "all"), []);
 });

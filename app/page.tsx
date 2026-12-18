@@ -13,7 +13,7 @@ import {
 import { loadGuards, runDelete, runEdit, runMarkSold } from "@/lib/massRun";
 import EbayCatalogMatch from "@/components/EbayCatalogMatch";
 import { rowSelected, rowView, type RowView } from "@/lib/inventoryRow";
-import { runBulkPrice, unpricedIds } from "@/lib/bulkPrice";
+import { idsForMode, runBulkPrice, unpricedIds, type BulkMode } from "@/lib/bulkPrice";
 
 type SortKey = "estimate" | "player" | "number" | "newest";
 
@@ -76,8 +76,8 @@ export default function InventoryPage() {
   const stopPricing = useRef(false);
   const toPrice = useMemo(() => unpricedIds(cards ?? []), [cards]);
 
-  async function priceAll() {
-    const ids = toPrice;
+  async function priceAll(mode: BulkMode = "missing") {
+    const ids = idsForMode(cards ?? [], mode);
     if (!ids.length || pricing) return;
     stopPricing.current = false;
     setPriceMsg(null);
@@ -341,7 +341,12 @@ export default function InventoryPage() {
               <span className="self-center text-zinc-600">Pricing {Math.min(pricing.done + 1, pricing.total)}/{pricing.total}…</span>
               <button className="btn" onClick={() => { stopPricing.current = true; }}>Stop</button>
             </>
-          ) : toPrice.length > 0 && <button className="btn" onClick={priceAll}>Price {toPrice.length} cards</button>}
+          ) : (
+            <>
+              {toPrice.length > 0 && <button className="btn" onClick={() => priceAll("missing")}>Price {toPrice.length} cards</button>}
+              {(cards?.length ?? 0) > 0 && <button className="btn" onClick={() => priceAll("all")} title="Re-price every card and overwrite its comps with fresh data">Update all comps</button>}
+            </>
+          )}
           <button className="btn" onClick={() => setSelected(selectAllIds(allIds))} disabled={!allIds.length || selected.size === allIds.length}>Select all {allIds.length} filtered</button>
           <button className="btn" onClick={exportCsv}>Export CSV</button>
         </div>
