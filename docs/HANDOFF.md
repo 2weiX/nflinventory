@@ -1,3 +1,7 @@
+## 2026-12-18 10:1x · Ultron (overnight sweep results merged) · S10 + S6 landed; design round 2 pending
+Status: S10 (mobile-at-a-show + home-screen install) and S6 (CSV exports + full JSON backup) merged from the overnight sweep - both reviewer-approved, gates re-run by the parent (540 tests, 0 fail). Design round 2 (story/s24-design-round-2) built its changes but the reviewer loop stalled on criteria outside the builder's reach (signed-in visual verification + deploy checks are the parent's job); the parent verifies and merges it next.
+Sweep log: /home/dennis/harness/overnight-sweep-2026-12-18.log. e2e probe: comps_refresh answered 42 priced asks for a test card (the C023 cc-mcp fix works live).
+
 ## 2026-12-18 00:5x · Ultron (harness, builder wave) · C022: Accept-Language on every eBay call
 Status: Done, merged to main (PR #90), gates re-run by the parent.
 What changed (0.5.26):
