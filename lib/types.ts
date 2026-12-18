@@ -11,6 +11,8 @@ export type Card = CardDraft & {
   lot_id?: string | null;
   /** true until the identity is confirmed: created by mass entry/scan with no checklist match. See supabase/tests/README.md. */
   unverified?: boolean;
+  /** where estimate_cents came from (pc-exact, comps-*, cc-*); migration 0019, absent until applied */
+  estimate_source?: string | null;
 };
 
 export type Sale = {

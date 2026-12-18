@@ -62,3 +62,17 @@ test("inventoryLayout: cards on phones, table from the sm breakpoint", () => {
   assert.equal(inventoryLayout(768), "table");
   assert.equal(inventoryLayout(1280), "table");
 });
+
+test("rowView: estimate badge from estimate_source, scp search url, price column badge", () => {
+  const e = rowView([card("a", { estimate_cents: 2724, estimate_source: "cc-estimate" })]);
+  assert.equal(e.estimateBadge, "e");
+  assert.equal(e.priceBadge, "c");
+  assert.equal(e.scpUrl, "https://www.pricecharting.com/search?q=" + encodeURIComponent("2026 Topps Chrome Pat Mahomes 12"));
+  assert.equal(rowView([card("a", { estimate_cents: 100, estimate_source: "comps-set" })]).estimateBadge, "l");
+  // column not applied yet / no estimate: no badge, still a link
+  assert.equal(rowView([card("a", { estimate_cents: 100 })]).estimateBadge, null);
+  assert.equal(rowView([card("a", { estimate_cents: null, estimate_source: "cc-estimate" })]).estimateBadge, null);
+  assert.match(rowView([card("a")]).scpUrl, /^https:\/\/www\.pricecharting\.com\/search\?q=/);
+  assert.equal(rowView([card("a", { comp_cents: null, list_price_cents: 900 })]).priceBadge, "l");
+  assert.equal(rowView([card("a", { comp_cents: null, list_price_cents: null })]).priceBadge, null);
+});

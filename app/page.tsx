@@ -12,6 +12,7 @@ import {
 } from "@/lib/massActions";
 import { loadGuards, runDelete, runEdit, runMarkSold } from "@/lib/massRun";
 import EbayCatalogMatch from "@/components/EbayCatalogMatch";
+import { BADGE_TITLE, type PriceBadge } from "@/lib/priceBadge";
 import { rowSelected, rowView, type RowView } from "@/lib/inventoryRow";
 import { idsForMode, runBulkPrice, unpricedIds, type BulkMode } from "@/lib/bulkPrice";
 
@@ -613,9 +614,20 @@ const LOT_HINT = "In a lot (a mass action will skip it)";
 
 /** The PRICE column: the comp in bold brand colour, or (no comp yet) the owner's list price, muted. */
 function PriceText({ v, className = "" }: { v: RowView; className?: string }) {
+  const tag = v.priceBadge ? <span className="ml-1 text-xs font-normal text-zinc-500" title={BADGE_TITLE[v.priceBadge]}>- {v.priceBadge}</span> : null;
   return v.priceIsList
-    ? <span className={`${className} text-zinc-500`} title="your listing price">{v.price}</span>
-    : <b className={`${className} font-semibold text-brand-900`}>{v.price}</b>;
+    ? <span className={`${className} text-zinc-500`} title="your listing price">{v.price}{tag}</span>
+    : <b className={`${className} font-semibold text-brand-900`}>{v.price}{tag}</b>;
+}
+
+/** "est. 27,24 € - e": the estimate with its source badge, same muted style. */
+function EstText({ v, prefix = "" }: { v: RowView; prefix?: string }) {
+  const b: PriceBadge | null = v.estimateBadge;
+  return <span title={b ? BADGE_TITLE[b] : undefined}>{prefix}{v.estimate}{b ? ` - ${b}` : ""}</span>;
+}
+
+function ScpLink({ v }: { v: RowView }) {
+  return <a href={v.scpUrl} target="_blank" rel="noreferrer" className="tap text-xs font-medium text-brand-700 underline" title="Search this card on PriceCharting">SCP ↗</a>;
 }
 
 function Badges({ v }: { v: RowView }) {
@@ -647,10 +659,11 @@ function InventoryCard({ v, userId, checked, onToggle, matching, onMatch, onMatc
         </Link>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-1 text-sm">
           <span><Badges v={v} /></span>
-          <span className="tabular-nums"><PriceText v={v} className="text-base" /> <span className="text-xs text-zinc-600">est. {v.estimate}</span></span>
+          <span className="tabular-nums"><PriceText v={v} className="text-base" /> <span className="text-xs text-zinc-600"><EstText v={v} prefix="est. " /></span></span>
           {v.ebayUrl && <a href={v.ebayUrl} target="_blank" rel="noreferrer" className="tap text-xs font-medium text-brand-700 underline" title="Your eBay listing">Listing{v.ebayPrice ? ` · ${v.ebayPrice}` : ""} ↗</a>}
           {v.ebayCatalog && <span className="chip bg-emerald-50 text-emerald-700" title={v.ebayTitle}>catalog ✓</span>}
           {!v.ebayCatalog && <MatchButton v={v} matching={matching} onMatch={onMatch} />}
+          <ScpLink v={v} />
           <Link href={v.href} className="tap ml-auto rounded-lg bg-brand-50 px-3 font-medium text-brand-700">Open</Link>
         </div>
         {matching && <div className="pb-2"><EbayCatalogMatch cardId={v.id} alsoIds={v.ids} onConfirmed={() => { onMatch(null); onMatched(); }} /></div>}
@@ -683,11 +696,12 @@ function InventoryTableRow({ v, userId, checked, onToggle, matching, onMatch, on
       <td className="p-2 text-right tabular-nums">{v.qty ? `×${v.qty}` : ""}</td>
       <td className="p-2"><Badges v={v} /></td>
       <td className="p-2 text-right text-base tabular-nums"><PriceText v={v} /></td>
-      <td className="p-2 text-right tabular-nums text-zinc-600">{v.estimate}</td>
+      <td className="p-2 text-right tabular-nums text-zinc-600"><EstText v={v} /></td>
       <td className="p-2">
         {v.ebayUrl && <a href={v.ebayUrl} target="_blank" rel="noreferrer" className="tap text-xs font-medium text-brand-700 underline" title="Your eBay listing">Listing{v.ebayPrice ? ` · ${v.ebayPrice}` : ""} ↗</a>}
         {v.ebayCatalog && <span className="chip bg-emerald-50 text-emerald-700" title={v.ebayTitle}>catalog ✓</span>}
         {!v.ebayCatalog && <MatchButton v={v} matching={matching} onMatch={onMatch} />}
+        <ScpLink v={v} />
       </td>
     </tr>
     {matching && <tr className="border-b border-zinc-100 bg-zinc-50"><td colSpan={9} className="p-3"><div className="max-w-xl"><EbayCatalogMatch cardId={v.id} alsoIds={v.ids} onConfirmed={() => { onMatch(null); onMatched(); }} /></div></td></tr>}

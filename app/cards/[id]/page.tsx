@@ -13,6 +13,7 @@ import { lotMemberBlock } from "@/lib/lotGuard";
 import { duplicateCardRow, saleRollbackMessage } from "@/lib/cardCopy";
 import { STALE_MESSAGE, interpretUpdate, saveNext } from "@/lib/cardSave";
 import { cardPhotoUrls } from "@/lib/cardPhotos";
+import { BADGE_TITLE, priceColumnBadge, scpSearchUrl, sourceBadge } from "@/lib/priceBadge";
 import { recordValueHistory, valueHistoryRows, type ValueFields } from "@/lib/valueHistory";
 
 const EMPTY: CardDraft = {
@@ -275,9 +276,9 @@ export default function CardPage() {
         {!isNew && (
           <>
             <ValueHistory cardId={id} onRecorded={(c) => { setMoney((m) => ({ ...m, estimate: centsToInput(c) })); setCard((p) => (p ? { ...p, estimate_cents: c } : p)); }} />
-            <PricingPanel cardId={id} onApplied={(c, e) => {
+            <PricingPanel cardId={id} card={card as Card} onApplied={(c, e, src) => {
               if (c) { setMoney((m) => ({ ...m, comp: centsToInput(c) })); setCard((p) => (p ? { ...p, comp_cents: c } : p)); }
-              if (e) { setMoney((m) => ({ ...m, estimate: centsToInput(e) })); setCard((p) => (p ? { ...p, estimate_cents: e } : p)); }
+              if (e) { setMoney((m) => ({ ...m, estimate: centsToInput(e) })); setCard((p) => (p ? { ...p, estimate_cents: e, estimate_source: src ?? (p as Card).estimate_source } as CardDraft : p)); }
             }} />
             <Link href={`/cards/${id}/research`} className="btn w-full justify-center">Price research &amp; eBay comps →</Link>
           </>
@@ -307,7 +308,7 @@ const TIER_WORDS = { exact: "the exact card", set: "the set tier (right card, an
 /** The one pricing button and its panel (S19): sold, platform estimates, the cheapest live eBay asks, the PSA 10.
  * Tapping a value writes it into the matching card field (comp -> Price, estimate -> Est. price), in euro; the
  * listing price is never touched. The research page keeps the deep view. */
-function PricingPanel({ cardId, onApplied }: { cardId: string; onApplied: (comp: number | null, estimate: number | null) => void }) {
+function PricingPanel({ cardId, card, onApplied }: { cardId: string; card: Card; onApplied: (comp: number | null, estimate: number | null, source: string | null) => void }) {
   const [state, setState] = useState<PanelState>({ kind: "idle" });
   const [busy, setBusy] = useState(false);
   const authHeader = async () => ({ authorization: `Bearer ${(await supabase.auth.getSession()).data.session?.access_token ?? ""}` });
@@ -328,14 +329,25 @@ function PricingPanel({ cardId, onApplied }: { cardId: string; onApplied: (comp:
     setBusy(false);
     if (!res.ok) return setState({ kind: "ready", panel: state.panel, note: `Not written: ${j.error ?? `HTTP ${res.status}`}` });
     setState({ kind: "ready", panel: state.panel, note: j.note });
-    onApplied(j.comp_cents ?? null, j.estimate_cents ?? null);
+    onApplied(j.comp_cents ?? null, j.estimate_cents ?? null, typeof j.source === "string" ? j.source : null);
   }
 
   const p = state.kind === "ready" ? state.panel : null;
+  const estBadge = card.estimate_cents != null ? sourceBadge(card.estimate_source) : null;
+  const priceBadge = priceColumnBadge(card);
+  const shown = card.comp_cents ?? card.list_price_cents;
   return (
     <div className="space-y-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h2 className="text-sm font-semibold">Pricing</h2>
+        <a href={scpSearchUrl(card)} target="_blank" rel="noreferrer" className="tap text-xs font-medium text-brand-700 underline" title="Search this card on PriceCharting">SCP ↗</a>
+      </div>
+      <p className="flex flex-wrap gap-x-4 text-sm tabular-nums">
+        <span title={priceBadge ? BADGE_TITLE[priceBadge] : undefined}>Price {money(shown)}{priceBadge ? ` - ${priceBadge}` : ""}</span>
+        <span className="text-zinc-600" title={estBadge ? BADGE_TITLE[estBadge] : undefined}>est. {money(card.estimate_cents)}{estBadge ? ` - ${estBadge}` : ""}</span>
+      </p>
       <button className="btn w-full justify-center" disabled={state.kind === "loading" || busy} onClick={open}>
-        {state.kind === "loading" ? "Looking up prices…" : "Pricing"}
+        {state.kind === "loading" ? "Looking up prices…" : "Look up prices"}
       </button>
       {p && (
         <div className="card divide-y divide-zinc-100 p-3 text-sm [&>*]:py-2.5 [&>:first-child]:pt-0 [&>:last-child]:pb-0">
