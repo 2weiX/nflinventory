@@ -180,7 +180,15 @@ export async function importListings(userId: string, deps: Deps): Promise<Import
   return out;
 }
 
-type ListingRow = { id: string; card_id: string; external_id: string | null; status: string };
+type ListingRow = { id: string; card_id: string; external_id: string | null; status: string; card?: ShellCheck | null };
+type ShellCheck = { id: string; unverified: boolean; card_number: string | null; player_names: string | null; notes: string | null };
+
+/** An import-created shell card: unverified, no identity fields, marked by the import note. Only such a card may be deleted by the repair. */
+const isShell = (c: ShellCheck | null | undefined) =>
+  !!c && c.unverified === true && !(c.card_number ?? "").trim() && !(c.player_names ?? "").trim() && /Imported from eBay/.test(c.notes ?? "");
+
+/** Card numbers and Seller-Hub SKUs differ in dashes, case and hashtags (#RVA-FM vs rvafm): compare alphanumerics only. */
+const normKey = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 async function importPage(offers: Offer[], userId: string, db: SupabaseClient, rate: number, out: ImportResult, skip: (o: Offer, why: string) => void, seen: Set<string>, titleOf: (o: Offer) => string | null, allowEur = false) {
   const fresh = offers.filter((o) => {
@@ -191,7 +199,21 @@ async function importPage(offers: Offer[], userId: string, db: SupabaseClient, r
   });
   const keysOf = (o: Offer) => [o.offerId, listingIdOf(o)].filter((x): x is string => !!x);
   const extIds = [...new Set(fresh.flatMap(keysOf))];
-  const skuCardIds = [...new Set(fresh.map((o) => (o.sku ? cardIdFromSku(o.sku) : null)).filter((x): x is string => !!x))];
+  // Seller-Hub SKUs are often the CARD NUMBER the owner typed (#82, RVA-FM), not the app's uuid SKU:
+  // resolve those against the user's own cards by normalized card number (live 18 Dec: 30 listings fell
+  // through to unnamed shell cards because only the uuid round-trip was tried).
+  const byNumber = new Map<string, string>();
+  const numberKeys = new Set(fresh.map((o) => (cardIdFromSku(o.sku ?? "") ? "" : normKey(o.sku ?? ""))).filter(Boolean));
+  if (numberKeys.size) {
+    const { data, error } = await db.from("cards").select("id, card_number").eq("user_id", userId);
+    if (error) throw new DraftError("save_failed", error.message);
+    for (const c of (data ?? []) as { id: string; card_number: string | null }[]) {
+      const k = normKey(c.card_number ?? "");
+      if (k && numberKeys.has(k) && !byNumber.has(k)) byNumber.set(k, c.id);
+    }
+  }
+  const resolveCardId = (o: Offer): string | null => cardIdFromSku(o.sku ?? "") ?? byNumber.get(normKey(o.sku ?? "")) ?? null;
+  const skuCardIds = [...new Set(fresh.map(resolveCardId).filter((x): x is string => !!x))];
 
   const existingListings = new Map<string, ListingRow>();
   if (extIds.length) {
@@ -205,6 +227,7 @@ async function importPage(offers: Offer[], userId: string, db: SupabaseClient, r
     if (error) throw new DraftError("save_failed", error.message);
     for (const c of (data ?? []) as { id: string }[]) ownCards.add(c.id);
   }
+
 
   // a draft row of the same card (same sku round-trip) is the listing this offer turned into, not a second one
   const draftByCard = new Map<string, ListingRow>();
@@ -230,17 +253,32 @@ async function importPage(offers: Offer[], userId: string, db: SupabaseClient, r
     const format = o.format === "FIXED_PRICE" ? "fixed_price" : o.format === "AUCTION" ? "auction" : null;
     const external_id = status === "active" ? (listingIdOf(o) ?? o.offerId) : o.offerId;
 
-    const skuCard = cardIdFromSku(o.sku);
+    const skuCard = resolveCardId(o);
     const existing = keysOf(o).map((k) => existingListings.get(k)).find(Boolean) ?? (status === "active" && skuCard ? draftByCard.get(skuCard) : undefined);
     if (existing) {
       if (skuCard) draftByCard.delete(skuCard);
-      const { error } = await db.from("listings").update({ external_id, status, price_cents, format }).eq("id", existing.id);
+      // repair pass (live 18 Dec): a listing created for an unknown SKU sits on an empty shell card. When the
+      // sku now resolves to a real own card, move the listing and drop the shell - the import heals itself.
+      let moved = false;
+      const shellId = existing.card_id;
+      if (skuCard && shellId !== skuCard) {
+        const c = await db.from("cards").select("id, unverified, card_number, player_names, notes").eq("id", shellId).maybeSingle();
+        if (isShell((c.data ?? null) as ShellCheck | null)) {
+          const upd = await db.from("listings").update({ external_id, status, price_cents, format, card_id: skuCard }).eq("id", existing.id);
+          if (!upd.error) {
+            moved = true;
+            const del = await db.from("cards").delete().eq("id", shellId);
+            if (del.error) out.warnings.push(`Left an empty imported card in place (its listing moved, removing the shell failed: ${del.error.message}).`);
+          } else out.warnings.push(`The listing for ${o.sku} could not be moved to its card (${upd.error.message}).`);
+        }
+      }
+      const { error } = await db.from("listings").update(moved ? { status, price_cents, format } : { external_id, status, price_cents, format }).eq("id", existing.id);
       if (error) { skip(o, `could not update the listing: ${error.message}`); continue; }
       out.linked++;
       continue;
     }
 
-    let cardId = ownCards.has(cardIdFromSku(o.sku) ?? "") ? cardIdFromSku(o.sku) : null;
+    let cardId = skuCard && ownCards.has(skuCard) ? skuCard : null;
     const isNew = !cardId;
     if (!cardId) {
       const { data, error } = await db.from("cards").insert({
