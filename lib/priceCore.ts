@@ -4,7 +4,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { mcpGate } from "./compsGate.ts";
 import { convertCompsToEur, type FxRate } from "./fx.ts";
-import { ccPanel, median, parsePcReply, pickPcVariant, type Tier } from "./pricePanel.ts";
+import { ccPanel, median, parsePcReply, pickPcVariant, type PcRow, type Tier } from "./pricePanel.ts";
 import { COMPS_TTL_MS, compsQueryTiers, isFresh, normalizeComps, type Comp } from "./values.ts";
 
 export type CardForPrice = {
@@ -79,7 +79,7 @@ export async function loadAsks(
 /** The cc side (two estimates + PSA 10) for the card's variant, in EUR; `error` when the pc lookup itself failed. */
 export async function loadCc(userId: string, card: CardForPrice, rate: FxRate) {
   if (await mcpGate.check(userId, { refresh: false, cachedAt: null }, Date.now()) !== "go") {
-    return { ...ccPanel(null, rate.rate), error: "Price lookups are busy right now. Try again in a minute." };
+    return { ...ccPanel(null, rate.rate), row: null as PcRow | null, busy: true, error: "Price lookups are busy right now. Try again in a minute." };
   }
   try {
     // line-slug + year resolve the cc product (the room-stats ingest pattern); the variant is card number + parallel
@@ -90,8 +90,9 @@ export async function loadCc(userId: string, card: CardForPrice, rate: FxRate) {
       ...(card.serial_to ? { run: String(card.serial_to) } : {}),
       limit: 400,
     });
-    return { ...ccPanel(pickPcVariant(parsePcReply(reply), card), rate.rate), error: undefined as string | undefined };
+    const row = pickPcVariant(parsePcReply(reply), card);
+    return { ...ccPanel(row, rate.rate), row, busy: false, error: undefined as string | undefined };
   } catch (e) {
-    return { ...ccPanel(null, rate.rate), error: `The cc price lookup is not reachable right now: ${e instanceof Error ? e.message : String(e)}` };
+    return { ...ccPanel(null, rate.rate), row: null as PcRow | null, busy: false, error: `The cc price lookup is not reachable right now: ${e instanceof Error ? e.message : String(e)}` };
   }
 }

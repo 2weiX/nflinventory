@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { authHandler, loadRoute, pgError, post, rest, SB_ENV, stubFetch, useEnv, type Handler } from "./routeHarness.ts";
-import { resetCompsGate } from "./compsGate.ts";
+import { mcpGate, resetCompsGate } from "./compsGate.ts";
 
 type R = Record<string, (req: Request, ctx?: unknown) => Promise<Response> | Response>;
 let pricing: R, price: R;
@@ -143,4 +143,91 @@ test("price: bad apply is 400, and no sign-in is 401", async () => {
   assert.equal((await call(price, { apply: "list_price" })).status, 400);
   assert.equal((await call(price, { apply: "asks" }, {})).status, 401);
   assert.deepEqual(setPrice(), []);
+});
+
+const PC_EXACT = [{ card_no: "101", parallel: "Gold Wave Refractor", run: 50, raw: 50, est_strict: 125, est_relaxed: 300 }];
+const names = (calls: { name: string }[]) => calls.map((c) => c.name);
+
+test("price auto: an exact price-store variant writes comp + estimate and never asks eBay", async () => {
+  const calls: { name: string; args: Record<string, unknown> }[] = [];
+  withNet(rest({ cards: [CARD], ebay_comps_cache: [] }), cc({ [EXACT]: ASKS }, PC_EXACT, calls));
+  const j = await (await call(price, { apply: "auto" })).json();
+  assert.equal(j.comp_cents, 4000);
+  assert.equal(j.estimate_cents, 4000);
+  assert.equal(j.source, "pc-exact");
+  assert.equal(j.plan.source, "pc-exact");
+  assert.match(j.plan.note, /^comp set to 40\.00 EUR from the price store's exact variant/);
+  assert.deepEqual(names(calls), ["pc"]);
+  assert.deepEqual(setPrice(), [{ p_card_id: ID, p_comp_cents: 4000, p_estimate_cents: 4000, p_source: "pc-exact" }]);
+});
+
+test("price auto: no exact variant (or only a guesstimate raw) falls to eBay asks", async () => {
+  withNet(rest({ cards: [CARD], ebay_comps_cache: [] }), cc({ [EXACT]: ASKS }));
+  const j = await (await call(price, { apply: "auto" })).json();
+  assert.equal(j.source, "comps-exact");
+  assert.equal(j.comp_cents, null);
+  assert.equal(j.estimate_cents, 12000);
+  net!.restore();
+  withNet(rest({ cards: [CARD], ebay_comps_cache: [] }), cc({ [EXACT]: ASKS }, [{ ...PC_EXACT[0], raw: "50.00*" }]));
+  assert.equal((await (await call(price, { apply: "auto" })).json()).source, "comps-exact");
+});
+
+test("price auto: no exact variant and no asks -> the cc strict estimate", async () => {
+  withNet(rest({ cards: [CARD], ebay_comps_cache: [] }), cc({}));
+  const j = await (await call(price, { apply: "auto" })).json();
+  assert.equal(j.source, "cc-estimate");
+  assert.equal(j.estimate_cents, 10000);
+  assert.equal(j.comp_cents, null);
+});
+
+test("price auto: nothing anywhere is a 404 with nothing written", async () => {
+  withNet(rest({ cards: [CARD], ebay_comps_cache: [] }), cc({}, []));
+  assert.equal((await call(price, { apply: "auto" })).status, 404);
+  assert.deepEqual(setPrice(), []);
+});
+
+test("price auto: a busy price-store lookup is a retryable 429 - eBay is not asked, nothing is written", async () => {
+  const calls: { name: string; args: Record<string, unknown> }[] = [];
+  for (let i = 0; i < 5; i++) await mcpGate.check("U1", { refresh: false, cachedAt: null }, Date.now());
+  withNet(rest({ cards: [CARD], ebay_comps_cache: [] }), cc({ [EXACT]: ASKS }, PC_ROWS, calls));
+  const res = await call(price, { apply: "auto" });
+  assert.equal(res.status, 429);
+  assert.match((await res.json()).error, /busy/);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(setPrice(), []);
+});
+
+test("price auto: an unreachable price store is a retryable 502 - eBay is not asked, nothing is written", async () => {
+  const calls: { name: string; args: Record<string, unknown> }[] = [];
+  const down: Handler = (url) => (url.hostname === "mcp.test" ? new Response("x", { status: 500 }) : undefined);
+  withNet(rest({ cards: [CARD], ebay_comps_cache: [] }), down, cc({ [EXACT]: ASKS }, PC_ROWS, calls));
+  const res = await call(price, { apply: "auto" });
+  assert.equal(res.status, 502);
+  assert.match((await res.json()).error, /cc price lookup is not reachable/);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(setPrice(), []);
+});
+
+test("price pc: writes only the exact variant; no exact variant is a plain-words 404 and eBay is never asked", async () => {
+  const calls: { name: string; args: Record<string, unknown> }[] = [];
+  withNet(rest({ cards: [CARD], ebay_comps_cache: [] }), cc({ [EXACT]: ASKS }, PC_EXACT, calls));
+  const j = await (await call(price, { apply: "pc" })).json();
+  assert.equal(j.comp_cents, 4000);
+  assert.deepEqual(names(calls), ["pc"]);
+  net!.restore();
+  const calls2: { name: string; args: Record<string, unknown> }[] = [];
+  withNet(rest({ cards: [CARD], ebay_comps_cache: [] }), cc({ [EXACT]: ASKS }, PC_ROWS, calls2));
+  const res = await call(price, { apply: "pc" });
+  assert.equal(res.status, 404);
+  assert.equal((await res.json()).error, "no exact variant in the price store");
+  assert.deepEqual(names(calls2), ["pc"]);
+  assert.deepEqual(setPrice(), []);
+});
+
+test("pricing: the exact price-store variant is exposed as pc_exact, null without a real raw price", async () => {
+  withNet(rest({ cards: [CARD], ebay_comps_cache: [] }), cc({ [EXACT]: ASKS }, PC_EXACT));
+  assert.deepEqual((await (await call(pricing)).json()).pc_exact, { cents: 4000, parallel: "Gold Wave Refractor", card_no: "101" });
+  net!.restore();
+  withNet(rest({ cards: [CARD], ebay_comps_cache: [] }), cc({ [EXACT]: ASKS }));
+  assert.equal((await (await call(pricing)).json()).pc_exact, null);
 });
