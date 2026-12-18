@@ -169,7 +169,7 @@ export async function importListings(userId: string, deps: Deps): Promise<Import
         pricingSummary: it.price ? { price: { value: it.price, currency: it.currency ?? "USD" } } : undefined,
       });
     }
-    await importPage(offers, userId, db, rate.rate, out, skip, seen, (o) => titles.get(o.offerId ?? "") ?? null);
+    await importPage(offers, userId, db, rate.rate, out, skip, seen, (o) => titles.get(o.offerId ?? "") ?? null, true); // the Trading source carries the owner's account currency
     if (live.truncated) out.warnings.push(`Stopped after ${MAX_PAGES * TRADING_PAGE_SIZE} live listings; eBay holds more than one run reads.`);
   } catch (e) {
     if (!(e instanceof DraftError) || e.code === "save_failed") throw e;
@@ -182,7 +182,7 @@ export async function importListings(userId: string, deps: Deps): Promise<Import
 
 type ListingRow = { id: string; card_id: string; external_id: string | null; status: string };
 
-async function importPage(offers: Offer[], userId: string, db: SupabaseClient, rate: number, out: ImportResult, skip: (o: Offer, why: string) => void, seen: Set<string>, titleOf: (o: Offer) => string | null) {
+async function importPage(offers: Offer[], userId: string, db: SupabaseClient, rate: number, out: ImportResult, skip: (o: Offer, why: string) => void, seen: Set<string>, titleOf: (o: Offer) => string | null, allowEur = false) {
   const fresh = offers.filter((o) => {
     const key = o.offerId ?? "";
     if (key && seen.has(key)) return false;
@@ -220,8 +220,13 @@ async function importPage(offers: Offer[], userId: string, db: SupabaseClient, r
     const status = listingStatus(o);
     if (!status) { skip(o, `offer status ${o.status ?? "unknown"} is not imported`); continue; }
     const usd = usdStringToCents(o.pricingSummary?.price?.value);
-    if (o.pricingSummary?.price?.currency && o.pricingSummary.price.currency !== "USD") { skip(o, `price currency ${o.pricingSummary.price.currency} is not USD`); continue; }
-    const price_cents = usd === null ? null : usdToEurCents(usd, rate);
+    const cur = o.pricingSummary?.price?.currency;
+    // Trading prices are the owner's account currency (his listings are EUR - live 18 Dec); the inventory API
+    // (EBAY_US) stays USD-only. Other currencies are still refused, never guessed.
+    if (cur && cur !== "USD" && !(allowEur && cur === "EUR")) { skip(o, `price currency ${cur} is not supported for this source`); continue; }
+    const eur = cur === "EUR" ? usdStringToCents(o.pricingSummary?.price?.value) : null;
+    if (cur === "EUR" && eur === null) { skip(o, `the price "${o.pricingSummary?.price?.value}" is not a readable euro amount`); continue; }
+    const price_cents = eur ?? (usd === null ? null : usdToEurCents(usd, rate));
     const format = o.format === "FIXED_PRICE" ? "fixed_price" : o.format === "AUCTION" ? "auction" : null;
     const external_id = status === "active" ? (listingIdOf(o) ?? o.offerId) : o.offerId;
 
