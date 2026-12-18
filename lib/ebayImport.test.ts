@@ -128,6 +128,7 @@ test("sku round-trip links to the user's own card; USD converts to EUR cents hal
   const n = net([], { rate: 1.1, live: [[{ id: "111", sku: SKU, price: "11.00" }]] });
   const r = await importListings("u1", { db, env, fetch: n.f });
   assert.deepEqual([r.imported, r.linked, r.skipped], [0, 1, 0]);
+  assert.deepEqual(r.cardIds, [CARD]);
   assert.equal(tables.cards.length, 1, "no new card");
   assert.equal(tables.listings.length, 1);
   assert.deepEqual({ ...tables.listings[0] }, { ...tables.listings[0], card_id: CARD, channel: "ebay", status: "active", external_id: "111", price_cents: 1000, format: "fixed_price" });
@@ -156,8 +157,10 @@ test("idempotent: the second run links instead of duplicating", async () => {
   const live: Live[][] = [[{ id: "555", sku: "FOREIGN-1" }]];
   const first = await importListings("u1", { db, env, fetch: net(pages, { live }).f });
   assert.deepEqual([first.imported, first.linked], [2, 0]);
+  assert.deepEqual([...first.cardIds].sort(), tables.cards.map((c) => String(c.id)).sort(), "cardIds: every created card");
   const second = await importListings("u1", { db, env, fetch: net(pages, { live }).f });
   assert.deepEqual([second.imported, second.linked, second.skipped], [0, 2, 0]);
+  assert.deepEqual([...second.cardIds].sort(), [...first.cardIds].sort(), "cardIds: linked cards are reported too");
   assert.equal(tables.cards.length, 2);
   assert.equal(tables.listings.length, 2);
   // the draft went live: the inventory pass ignores it (Trading owns live listings), nothing changes or duplicates
@@ -206,6 +209,7 @@ test("Seller-Hub SKUs that are card numbers link by normalized card number, and 
   tables.listings.push({ id: "L1", user_id: "u1", card_id: "shell1", channel: "ebay", external_id: "301", status: "active", price_cents: null, format: "fixed_price", title: "Live title" });
   const r = await importListings("u1", { db, env, fetch: net([], { live: [[{ id: "301", sku: "RVA-FM", price: "12.50", cur: "EUR" }]] }).f });
   assert.equal(r.linked, 1);
+  assert.deepEqual(r.cardIds, [CARD], "a healed shell reports the real card, not the deleted shell");
   const l = tables.listings.find((x) => x.external_id === "301");
   assert.ok(l, "the listing row exists");
   assert.equal(l?.card_id, CARD, "the listing moved to the real card");

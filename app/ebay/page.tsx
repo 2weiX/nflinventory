@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { money } from "@/lib/format";
+import { runBulkPrice, unpricedIds } from "@/lib/bulkPrice";
 import type { DraftRow } from "./EbayDrafts";
 
 /** "12,50" or "12.50" euros -> integer cents (the edge conversion); null when it is not a positive amount. */
@@ -86,9 +87,38 @@ export default function EbayPage() {
       const res = await fetch("/api/ebay/import-listings", { method: "POST", headers: await authHeader() });
       const j = await res.json().catch(() => ({}));
       if (res.ok) {
-        setState("idle");
         const v = process.env.NEXT_PUBLIC_VERSION ?? (document.documentElement.dataset.version ?? "");
-      setMessage(`eBay import (v${v}): ${j.imported} imported, ${j.linked} linked, ${j.skipped} skipped.${j.healed ? ` ${j.healed} cards got their eBay identity.` : ""}${j.truncated ? " More offers exist than one run reads." : ""}${j.skipped ? ` ${(j.notes as string[]).slice(0, 6).join(" · ")}` : ""}`);
+      const base = `eBay import (v${v}): ${j.imported} imported, ${j.linked} linked, ${j.skipped} skipped.${j.healed ? ` ${j.healed} cards got their eBay identity.` : ""}${j.truncated ? " More offers exist than one run reads." : ""}${j.skipped ? ` ${(j.notes as string[]).slice(0, 6).join(" · ")}` : ""}`;
+        setMessage(base);
+        // the busy state stays on while the pricing pass runs, so the import cannot be started twice
+        // auto-price the cards this run created or linked that have no price yet; failures only append a note, the import stands
+        // only cards still missing both comp and estimate: an existing comp is overwritten solely by "Update all comps"
+        const touched = Array.isArray(j.cardIds) ? (j.cardIds as string[]) : [];
+        let ids: string[] = [];
+        if (touched.length) {
+          try {
+            const { data, error } = await supabase.from("cards").select("id, comp_cents, estimate_cents").in("id", touched);
+            if (error) throw new Error(error.message);
+            ids = unpricedIds(data ?? []);
+          } catch (e) {
+            setMessage(`${base} Pricing skipped: ${e instanceof Error ? e.message : "could not read the cards"}. Use "Price N cards" on the inventory page.`);
+          }
+        }
+        if (ids.length) {
+          try {
+            const token = (await supabase.auth.getSession()).data.session?.access_token ?? "";
+            const r = await runBulkPrice(ids, {
+              fetchFn: fetch, token,
+              sleep: (ms) => new Promise((res) => setTimeout(res, ms)),
+              onProgress: (done, total) => setMessage(`${base} Pricing ${Math.min(done + 1, total)}/${total}…`),
+            });
+            const notes = [...new Set(r.skipped.map((x) => x.note))].slice(0, 3).join("; ");
+            setMessage(`${base} Priced ${r.priced}/${ids.length} cards.${r.skipped.length ? ` ${r.skipped.length} skipped (${notes}).` : ""}${r.aborted ? ` Pricing stopped: ${r.aborted}.` : ""}`);
+          } catch (e) {
+            setMessage(`${base} Pricing failed: ${e instanceof Error ? e.message : "unknown error"}. Use "Price N cards" on the inventory page.`);
+          }
+        }
+        setState("idle");
       } else { setState("error"); setMessage(j.message ?? "The eBay import failed."); }
     } catch {
       setState("error");

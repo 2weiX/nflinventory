@@ -26,6 +26,8 @@ export type ImportResult = {
   /** true when the 10-page cap stopped the run with more inventory items left on eBay */
   truncated: boolean;
   warnings: string[];
+  /** every card this run created or linked (deduplicated), for the pricing pass that follows */
+  cardIds: string[];
 };
 type Deps = { db: SupabaseClient; env: EbayEnv; fetch?: FetchLike; sleep?: Sleep };
 
@@ -174,7 +176,7 @@ export async function importListings(userId: string, deps: Deps): Promise<Import
   if (!rate) throw new DraftError("ebay_error", "The euro/dollar reference rate is unavailable right now - try the import again in a moment.");
 
   const headers = { authorization: `Bearer ${await conn.access()}`, "content-language": "en-US", "accept-language": "en-US" };
-  const out: ImportResult = { imported: 0, linked: 0, skipped: 0, healed: 0, notes: [], truncated: false, warnings: [...conn.warnings] };
+  const out: ImportResult = { imported: 0, linked: 0, skipped: 0, healed: 0, cardIds: [], notes: [], truncated: false, warnings: [...conn.warnings] };
   const skip = (o: Offer, why: string) => { out.skipped++; out.notes.push(`${o.sku ?? o.offerId ?? "offer without id"}: ${why}`); };
   const seen = new Set<string>(); // an offer repeated across pages is handled once
 
@@ -267,6 +269,10 @@ const isShell = (c: ShellCheck | null | undefined) =>
 
 /** Card numbers and Seller-Hub SKUs differ in dashes, case and hashtags (#RVA-FM vs rvafm): compare alphanumerics only. */
 const normKey = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+function touch(out: ImportResult, id: string) {
+  if (!out.cardIds.includes(id)) out.cardIds.push(id);
+}
 
 async function importPage(offers: Offer[], userId: string, db: SupabaseClient, rate: number, out: ImportResult, skip: (o: Offer, why: string) => void, seen: Set<string>, titleOf: (o: Offer) => string | null, allowEur = false) {
   const fresh = offers.filter((o) => {
@@ -372,6 +378,7 @@ async function importPage(offers: Offer[], userId: string, db: SupabaseClient, r
       const { error } = await db.from("listings").update(moved ? { status, price_cents, format } : { external_id, status, price_cents, format }).eq("id", existing.id);
       if (error) { skip(o, `could not update the listing: ${error.message}`); continue; }
       out.linked++;
+      touch(out, moved && skuCard ? skuCard : shellId);
       continue;
     }
 
@@ -397,6 +404,7 @@ async function importPage(offers: Offer[], userId: string, db: SupabaseClient, r
     if (error) { skip(o, `could not save the listing: ${error.message}`); continue; }
     // a listing that was just created for a card we just created is an import; a link otherwise
     if (isNew) out.imported++; else out.linked++;
+    touch(out, cardId);
     existingListings.set(external_id, { id: "", card_id: cardId, external_id, status });
   }
 }
