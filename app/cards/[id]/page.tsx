@@ -153,6 +153,9 @@ export default function CardPage() {
           )}
         </div>
 
+        {/* phones: the sale form sits right under the title (the desktop copy stays in the side column) */}
+        {!isNew && <div className="lg:hidden"><SalesBox mobile cardId={id} lotId={(card as Card).lot_id ?? null} cost={card.cost_cents} sales={sales} onChange={(s) => { setSales(s); if (s.length) set("status", "sold"); }} /></div>}
+
         {!isNew && (
           <CardPhotos userId={(card as Card & { user_id?: string }).user_id} cardId={id} label={`${card.player_names} ${card.set_name ?? ""}`.replace(/\s+/g, " ").trim()} />
         )}
@@ -267,7 +270,7 @@ export default function CardPage() {
           </>
         )}
 
-        {!isNew && <SalesBox cardId={id} lotId={(card as Card).lot_id ?? null} cost={card.cost_cents} sales={sales} onChange={(s) => { setSales(s); if (s.length) set("status", "sold"); }} />}
+        {!isNew && <div className="hidden lg:block"><SalesBox cardId={id} lotId={(card as Card).lot_id ?? null} cost={card.cost_cents} sales={sales} onChange={(s) => { setSales(s); if (s.length) set("status", "sold"); }} /></div>}
       </aside>
     </div>
   );
@@ -426,8 +429,11 @@ function EbayDraftButton({ cardId }: { cardId: string }) {
   );
 }
 
-function SalesBox({ cardId, lotId, cost, sales, onChange }: { cardId: string; lotId: string | null; cost: number | null; sales: Sale[]; onChange: (s: Sale[]) => void }) {
-  const [form, setForm] = useState({ channel: "ebay" as Channel, price: "", fees: "", shipping: "", date: new Date().toISOString().slice(0, 10) });
+/** Today as YYYY-MM-DD in the phone's own time zone (toISOString would give the UTC day). */
+const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
+function SalesBox({ mobile, cardId, lotId, cost, sales, onChange }: { mobile?: boolean; cardId: string; lotId: string | null; cost: number | null; sales: Sale[]; onChange: (s: Sale[]) => void }) {
+  const [form, setForm] = useState({ channel: (mobile ? "show" : "ebay") as Channel, price: "", fees: "", shipping: "", date: localToday() });
   const [err, setErr] = useState<string | null>(null);
 
   async function add() {
@@ -479,7 +485,7 @@ function SalesBox({ cardId, lotId, cost, sales, onChange }: { cardId: string; lo
         <input className="input sm:col-span-2" placeholder="Shipping cost $" inputMode="decimal" value={form.shipping} onChange={(e) => setForm({ ...form, shipping: e.target.value })} />
       </div>
       {err && <p className="text-xs text-red-600">{err}</p>}
-      <button className="btn w-full justify-center" onClick={add}>Record sale</button>
+      <button className={`${mobile ? "btn-primary" : "btn"} w-full justify-center`} onClick={add}>Record sale</button>
     </div>
   );
 }
