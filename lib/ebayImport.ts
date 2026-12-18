@@ -65,6 +65,14 @@ export async function importListings(userId: string, deps: Deps): Promise<Import
   for (let page = 0; page < MAX_PAGES; page++) {
     const url = `${base}/offer?marketplace_id=${MARKETPLACE}&limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}`;
     const r = await ebayFetch(url, { method: "GET", headers }, f, deps.sleep, { allow404: true });
+    // eBay 400s the WHOLE offer list (errorId 25707 "invalid value for a SKU") when ANY inventory item on the
+    // account carries a SKU eBay dislikes - e.g. card numbers with dashes created outside skuFor (board #95,
+    // live 18 Dec: TD-5, 91TRC-37, S-15, S-16, TD-21). Name the cause; the import cannot run until they are fixed.
+    const errBody = (r.body ?? {}) as { errors?: { errorId?: number; message?: string }[] };
+    if (r.status === 400 && errBody.errors?.some((e) => e.errorId === 25707)) {
+      throw new DraftError("ebay_error",
+        "eBay refuses to list your offers because some inventory items carry invalid SKUs (SKUs may only use letters and numbers, up to 50 characters - dashes and spaces are not allowed). Fix those SKUs on eBay (Seller Hub or the eBay inventory), then run the import again. Nothing here can change them.");
+    }
     const body = (r.body ?? {}) as { offers?: Offer[]; next?: string; total?: number };
     const offers = (body.offers ?? []).filter((o) => o && typeof o === "object");
     const titleOf = async (sku: string): Promise<string | null> => {

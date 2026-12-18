@@ -36,7 +36,7 @@ test("drafts route: asks only for this user's ebay drafts, joined to the card, a
   assert.equal(query?.searchParams.get("user_id"), "eq.U1");
   assert.equal(query?.searchParams.get("channel"), "eq.ebay");
   assert.equal(query?.searchParams.get("status"), "eq.draft");
-  assert.match(query?.searchParams.get("select") ?? "", /cards\(player_names,card_number,parallel,set_name,year\)/);
+  assert.match(query?.searchParams.get("select") ?? "", /cards!listings_card_id_fkey\(player_names,card_number,parallel,set_name,year\)/);
   assert.ok(net.calls.every((c) => c.url.startsWith("https://sb.test/")), "DB only");
   const { drafts } = await res.json();
   assert.equal(drafts.length, 1);

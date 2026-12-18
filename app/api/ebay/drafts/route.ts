@@ -6,6 +6,8 @@ import { json, userFromRequest } from "@/lib/ebayServer";
 export const dynamic = "force-dynamic";
 
 const CARD = "player_names, card_number, parallel, set_name, year";
+// the embed MUST be disambiguated: 0014 added listings_card_owner_fkey next to listings_card_id_fkey, so a bare
+// `cards(...)` answers PostgREST 300 Multiple Choices (PGRST201) - the owner saw "Could not read your drafts" (board #95).
 
 type Row = { id: string; external_id: string | null; title: string | null; price_cents: number | null; created_at: string; card_id: string; cards: unknown };
 
@@ -18,7 +20,7 @@ export async function GET(req: Request) {
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await user.db
       .from("listings")
-      .select(`id, external_id, title, price_cents, created_at, card_id, cards(${CARD})`)
+      .select(`id, external_id, title, price_cents, created_at, card_id, cards!listings_card_id_fkey(${CARD})`)
       .eq("user_id", user.userId).eq("channel", "ebay").eq("status", "draft")
       .order("created_at", { ascending: false }).order("id")
       .range(from, from + PAGE - 1);
