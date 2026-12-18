@@ -84,12 +84,14 @@ export function parseActiveList(xml: string): { items: TradingItem[]; read: numb
 }
 
 /** The owner's real live listings (Trading API, GetMyeBaySelling ActiveList; a read). The token goes in the IAF header only. */
-async function tradingActiveList(token: string, f: FetchLike, base: string): Promise<{ items: TradingItem[]; truncated: boolean }> {
+async function tradingActiveList(token: string, f: FetchLike, apiBase: string): Promise<{ items: TradingItem[]; truncated: boolean }> {
   const items: TradingItem[] = [];
   let read = 0;
   for (let page = 1; page <= MAX_PAGES; page++) {
     const body = `<?xml version="1.0" encoding="utf-8"?><GetMyeBaySellingRequest xmlns="urn:ebay:apis:eBLBaseComponents"><ActiveList><Include>true</Include><Pagination><EntriesPerPage>${TRADING_PAGE_SIZE}</EntriesPerPage><PageNumber>${page}</PageNumber></Pagination></ActiveList><DetailLevel>ReturnAll</DetailLevel></GetMyeBaySellingRequest>`;
-    const res = await f(`${base}/ws/api.dll`, {
+    // the Trading endpoint is host-root: /ws/api.dll sits at https://api.ebay.com/ws/api.dll, NOT under the
+    // inventory base (calling it through the inventory base 404s silently, which emptied the Trading pass live)
+    const res = await f(`${new URL(apiBase).origin}/ws/api.dll`, {
       method: "POST",
       headers: {
         "X-EBAY-API-SITEID": "0", "X-EBAY-API-CALL-NAME": "GetMyeBaySelling",
