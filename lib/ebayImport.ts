@@ -106,13 +106,27 @@ async function tradingItemSpecs(token: string, f: FetchLike, origin: string, ite
 }
 
 /** The owner's real live listings (Trading API, GetMyeBaySelling ActiveList; a read). The token goes in the IAF header only. */
-async function tradingActiveList(token: string, f: FetchLike, apiBase: string): Promise<{ items: TradingItem[]; truncated: boolean }> {
+async function tradingActiveList(token: string, f: FetchLike, apiBase: string, rawFetch: FetchLike): Promise<{ items: TradingItem[]; truncated: boolean; specsFailed: number; specsError: string | null }> {
   const page = await tradingActiveListPages(token, f, apiBase);
   const origin = new URL(apiBase).origin;
-  for (const it of page.items) {
-    it.specs = await tradingItemSpecs(token, f, origin, it.itemId).catch(() => undefined);
-  }
-  return page;
+  // the shared deadline wrapper carries a 50s TOTAL budget - 30 GetItem reads do not fit behind the ActiveList
+  // call. Read the specs with a plain per-call timeout instead, 4 at a time, and report what failed.
+  const plain: FetchLike = (url, init) => rawFetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
+  let failed = 0, firstError: string | null = null;
+  const queue = [...page.items];
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (;;) {
+      const it = queue.shift();
+      if (!it) return;
+      try {
+        it.specs = await tradingItemSpecs(token, plain, origin, it.itemId);
+      } catch (e) {
+        failed++;
+        firstError ??= e instanceof Error ? e.message : String(e);
+      }
+    }
+  }));
+  return { ...page, specsFailed: failed, specsError: firstError };
 }
 
 async function tradingActiveListPages(token: string, f: FetchLike, apiBase: string): Promise<{ items: TradingItem[]; truncated: boolean }> {
@@ -190,7 +204,8 @@ export async function importListings(userId: string, deps: Deps): Promise<Import
   // Source 1 (runs second, so a draft row that went live is reconciled in place by its card SKU): the owner's real live listings,
   // read through the Trading API because the Inventory API cannot see classic listings (live diagnosis 18 Dec, S27c).
   try {
-    const live = await tradingActiveList(await conn.access(), f, apiBase(conn.cfg));
+    const live = await tradingActiveList(await conn.access(), f, apiBase(conn.cfg), deps.fetch ?? fetch);
+    if (live.specsFailed) out.warnings.push(`eBay attributes were unavailable for ${live.specsFailed} of ${live.items.length} listings${live.specsError ? ` (${live.specsError})` : ""} - those cards keep the title-parsed identity.`);
     const titles = new Map<string, string>();
     const offers: Offer[] = [];
     for (const it of live.items) {
