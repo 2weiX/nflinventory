@@ -1,3 +1,12 @@
+## 2026-12-18 16:4x · Ultron (builder wave) · S27c: the import reads the real eBay listings via the Trading API
+Status: Done, merged to main (PR #110), gates re-run by the parent (579 tests, 0 fail, build OK).
+The full picture (live diagnosis 18 Dec): the owner's 31 active listings + 7 Seller-Hub drafts live in eBay's classic listing system; the Inventory API sees none of them (only 3 API-created items), and its unfiltered offers list 400s (errorId 25707) forever, because eBay validates the SKUs of every listing on the account and the classic listings carry card-number SKUs with dashes (RVA-FM, TD-5, ...).
+What changed (0.5.39 namespace bump next): the import now has TWO sources in one run:
+- Trading API GetMyeBaySelling ActiveList (IAF token header, compatibility level 1489 - REQUIRED, omission answers 14004; paginated 200/page) -> the owner's real live listings: ItemID, SKU, Title, price; linked by SKU round-trip, unknown SKUs become unverified cards.
+- The inventory-API per-SKU pass now covers DRAFTS only (UNPUBLISHED/PUBLISHED-without-listing) - it is the only source for API-created drafts.
+- Sources dedupe on external id / sku+card so nothing imports twice.
+Caveat recorded: Seller-Hub classic drafts are in yet another eBay subsystem; if the Trading API cannot enumerate them, the import reports what it found rather than pretending.
+
 ## 2026-12-18 15:1x · Ultron (builder wave) · S6b: backup restore
 Status: Done, merged to main (PR #105), gates re-run by the parent (572 tests, 0 fail).
 What changed (0.5.36):
