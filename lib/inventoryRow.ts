@@ -1,5 +1,5 @@
 import { money, variantLabel } from "./format.ts";
-import { priceColumnBadge, scpSearchUrl, sourceBadge, type PriceBadge } from "./priceBadge.ts";
+import { scpSearchUrl, sourceBadge, type PriceBadge } from "./priceBadge.ts";
 import { STATUS_LABEL, STATUS_STYLE, type Card } from "./types.ts";
 
 /** One inventory row, shaped once. The table (sm and up) and the card list (phones) both render this,
@@ -24,8 +24,6 @@ export type RowView = {
   estimate: string;
   /** c / e / l source of the EST. PRICE (null when unknown or the column is not applied yet) */
   estimateBadge: PriceBadge | null;
-  /** c (real comp) or l (list-price fallback) for the PRICE column */
-  priceBadge: PriceBadge | null;
   scpUrl: string;
   ebayCatalog: boolean;
   ebayTitle: string;
@@ -55,7 +53,6 @@ export function rowView(g: Card[], listing?: { external_id: string | null; price
     priceIsList,
     estimate: money(c.estimate_cents),
     estimateBadge: c.estimate_cents != null ? sourceBadge(c.estimate_source) : null,
-    priceBadge: priceColumnBadge(c),
     scpUrl: scpSearchUrl(c),
     ebayCatalog: !!c.ebay_epid,
     ebayTitle: c.ebay_catalog_title ?? "",

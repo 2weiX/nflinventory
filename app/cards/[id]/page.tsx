@@ -13,7 +13,7 @@ import { lotMemberBlock } from "@/lib/lotGuard";
 import { duplicateCardRow, saleRollbackMessage } from "@/lib/cardCopy";
 import { STALE_MESSAGE, interpretUpdate, saveNext } from "@/lib/cardSave";
 import { cardPhotoUrls } from "@/lib/cardPhotos";
-import { BADGE_TITLE, priceColumnBadge, scpSearchUrl, sourceBadge } from "@/lib/priceBadge";
+import { BADGE_TITLE, scpSearchUrl, sourceBadge } from "@/lib/priceBadge";
 import { recordValueHistory, valueHistoryRows, type ValueFields } from "@/lib/valueHistory";
 
 const EMPTY: CardDraft = {
@@ -335,7 +335,6 @@ function PricingPanel({ cardId, card, onApplied }: { cardId: string; card: Card;
 
   const p = state.kind === "ready" ? state.panel : null;
   const estBadge = card.estimate_cents != null ? sourceBadge(card.estimate_source) : null;
-  const priceBadge = priceColumnBadge(card);
   const shown = card.comp_cents ?? card.list_price_cents;
   return (
     <div className="space-y-2">
@@ -344,7 +343,7 @@ function PricingPanel({ cardId, card, onApplied }: { cardId: string; card: Card;
         <a href={p?.scp_url ?? scpSearchUrl(card)} target="_blank" rel="noreferrer" className="tap text-xs font-medium text-brand-700 underline" title={p?.scp_url ? "This card on SportsCardsPro" : "Search this card on SportsCardsPro"}>SCP ↗</a>
       </div>
       <p className="flex flex-wrap gap-x-4 text-sm tabular-nums">
-        <span title={priceBadge ? BADGE_TITLE[priceBadge] : undefined}>Price {money(shown)}{priceBadge ? ` - ${priceBadge}` : ""}</span>
+        <span>Price {money(shown)}</span>
         <span className="text-zinc-600" title={estBadge ? BADGE_TITLE[estBadge] : undefined}>est. {money(card.estimate_cents)}{estBadge ? ` - ${estBadge}` : ""}</span>
       </p>
       <button className="btn w-full justify-center" disabled={state.kind === "loading" || busy} onClick={open}>
@@ -526,25 +525,31 @@ function SalesBox({ mobile, cardId, lotId, cost, sales, onChange }: { mobile?: b
 /** Front and back photos side by side (stacked on a phone). A missing photo, or no photo URL at all, is a plain
  * labelled box, never a broken image icon. */
 function CardPhotos({ userId, cardId, label, photoUrl }: { userId: string | null | undefined; cardId: string; label: string; photoUrl?: string | null }) {
-  const urls = cardPhotoUrls(process.env.NEXT_PUBLIC_PHOTO_BASE_URL, userId, cardId);
+  // the src chain per side: the stored scan photo (auth-gated route) first, then the
+  // imported eBay gallery photo, then the placeholder. The back has no eBay gallery.
+  const scanFront = `/api/cards/${cardId}/photo?side=front`;
+  const scanBack = `/api/cards/${cardId}/photo?side=back`;
+  void userId; void process.env.NEXT_PUBLIC_PHOTO_BASE_URL; // the scan route replaces the static base
   return (
     <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
-      <CardPhoto src={urls?.front ?? photoUrl ?? null} side="front" label={label} />
-      <CardPhoto src={urls?.back ?? null} side="back" label={label} />
+      <CardPhoto src={[scanFront, photoUrl ?? null]} side="front" label={label} />
+      <CardPhoto src={[scanBack]} side="back" label={label} />
     </div>
   );
 }
 
-function CardPhoto({ src, side, label }: { src: string | null; side: "front" | "back"; label: string }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
-  if (!src || failed) {
+function CardPhoto({ src, side, label }: { src: (string | null)[] | string | null; side: "front" | "back"; label: string }) {
+  const chain = (Array.isArray(src) ? src : [src]).filter((x): x is string => !!x);
+  const [idx, setIdx] = useState(0);
+  useEffect(() => setIdx(0), [chain.join("|")]);
+  const current = chain[idx] ?? null;
+  if (!current) {
     return <div className="flex h-24 items-center justify-center rounded-md border border-zinc-300 text-sm text-zinc-400">{side}</div>;
   }
   return (
     <div className="flex max-h-60 items-center justify-center rounded-md border border-zinc-200 bg-zinc-50">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt={`${label} ${side}`} className="max-h-60 w-full object-contain" onError={() => setFailed(true)} />
+      <img src={current} alt={`${label} ${side}`} className="max-h-60 w-full object-contain" onError={() => setIdx((i) => i + 1)} />
     </div>
   );
 }

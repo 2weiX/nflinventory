@@ -217,6 +217,23 @@ test("a card that already has a live draft does not create a second one", async 
   assert.equal(inserts.length, 0);
 });
 
+test("re-pressing Create eBay draft on an existing UNPUBLISHED draft attaches the stored photos", async () => {
+  const { db, inserts } = fakeDb({ card, token: true, existing: { id: "L0", external_id: "OLD" } });
+  const calls: { url: string; method: string }[] = [];
+  const f = async (url: string, init?: RequestInit) => {
+    calls.push({ url, method: init?.method ?? "GET" });
+    if (url.includes("/oauth2/token")) return new Response('{"access_token":"at"}', { status: 200 });
+    if (url.includes("/photos/")) return new Response(null, { status: 200 }); // the photo store answers
+    if (url.endsWith("/offer/OLD")) return new Response('{"offerId":"OLD","status":"UNPUBLISHED"}', { status: 200 });
+    return new Response("{}", { status: 200 });
+  };
+  const r = await createDraft(card.id, "u1", { db, env, fetch: f });
+  assert.equal(r.already, true);
+  assert.ok(r.warnings.some((w) => w.includes("Photos attached")), "the warning says so");
+  assert.ok(calls.some((c) => c.method === "PUT" && c.url.includes("/inventory_item/")), "the inventory item was re-put with the photos");
+  assert.equal(inserts.length, 0, "no second listing row");
+});
+
 // --- releaseDraft -----------------------------------------------------------------------------------
 
 test("release: an offer still live (unpublished) is deleted on eBay, then the local row", async () => {

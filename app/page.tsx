@@ -600,22 +600,24 @@ const userIdOf = (c: Card) => (c as Card & { user_id?: string }).user_id ?? null
 
 /** Card photo tile (front). No photo base, no user, or a missing file: a plain placeholder, never a broken image. */
 function Thumb({ cardId, userId, label, className, photoUrl }: { cardId: string; userId: string | null; label: string; className: string; photoUrl?: string | null }) {
-  const src = cardPhotoUrls(process.env.NEXT_PUBLIC_PHOTO_BASE_URL, userId, cardId)?.front ?? photoUrl ?? null;
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
-  if (!src || failed) return <span aria-hidden className={`${className} grid place-items-center rounded-md border border-dashed border-brand-200 bg-brand-50 text-lg text-brand-300`}>🏈</span>;
+  const chain = [`/api/cards/${cardId}/photo?side=front`, photoUrl ?? null].filter((x): x is string => !!x);
+  void userId; void process.env.NEXT_PUBLIC_PHOTO_BASE_URL;
+  const [idx, setIdx] = useState(0);
+  useEffect(() => setIdx(0), [chain.join("|")]);
+  const src = chain[idx] ?? null;
+  if (!src) return <span aria-hidden className={`${className} grid place-items-center rounded-md border border-dashed border-brand-200 bg-brand-50 text-lg text-brand-300`}>🏈</span>;
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt={`${label} front`} loading="lazy" className={`${className} rounded-md border border-zinc-200 bg-zinc-50 object-cover`} onError={() => setFailed(true)} />;
+  return <img src={src} alt={`${label} front`} loading="lazy" className={`${className} rounded-md border border-zinc-200 bg-zinc-50 object-cover`} onError={() => setIdx((i) => i + 1)} />;
 }
 
 const LOT_HINT = "In a lot (a mass action will skip it)";
 
 /** The PRICE column: the comp in bold brand colour, or (no comp yet) the owner's list price, muted. */
 function PriceText({ v, className = "" }: { v: RowView; className?: string }) {
-  const tag = v.priceBadge ? <span className="ml-1 text-xs font-normal text-zinc-500" title={BADGE_TITLE[v.priceBadge]}>- {v.priceBadge}</span> : null;
+  // no badge here: the fallback IS the owner's own listing price, shown right next to the Listing link
   return v.priceIsList
-    ? <span className={`${className} text-zinc-500`} title="your listing price">{v.price}{tag}</span>
-    : <b className={`${className} font-semibold text-brand-900`}>{v.price}{tag}</b>;
+    ? <span className={`${className} text-zinc-500`} title="your listing price">{v.price}</span>
+    : <b className={`${className} font-semibold text-brand-900`}>{v.price}</b>;
 }
 
 /** "est. 27,24 € - e": the estimate with its source badge, same muted style. */
