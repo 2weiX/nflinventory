@@ -1,3 +1,11 @@
+## 2026-12-18 13:2x · Ultron (builder wave) · S27: manage eBay drafts - edit and delete in the app
+Status: Done, merged to main (PR #103), gates re-run by the parent (562 tests, 0 fail, build OK).
+What changed (0.5.34):
+- The drafts rows on the eBay page get Edit (inline price/title) and Delete instead of the dead "Open on eBay" link.
+- updateDraft (lib/ebayDraft.ts): GET the offer, refuse anything not a draft on eBay (a published offer is ended in Seller Hub, never touched here), modify, PUT the full body; the local row's EUR price updates; the rate is never guessed.
+- deleteOwnDraft reuses the release/delete path; ownership is checked on every action.
+Evidence: binding spec issue #102 (owner report #101).
+
 ## 2026-12-18 12:0x · Ultron (builder wave) · S26/C024: confirm a catalog candidate from the listing itself
 Status: Done, merged to main (PR #100), gates re-run by the parent (551 tests, 0 fail).
 What changed (0.5.33):
