@@ -2,7 +2,16 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { EbayDrafts, type DraftRow } from "./EbayDrafts";
+import { money } from "@/lib/format";
+import type { DraftRow } from "./EbayDrafts";
+
+/** "12,50" or "12.50" euros -> integer cents (the edge conversion); null when it is not a positive amount. */
+function eurosToCents(text: string): number | null {
+  const m = text.trim().replace(/\s|€/g, "").replace(",", ".").match(/^(\d+)(?:\.(\d{1,2}))?$/);
+  if (!m) return null;
+  const cents = Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0") || 0);
+  return cents > 0 && Number.isSafeInteger(cents) ? cents : null;
+}
 
 const authHeader = async () => ({ authorization: `Bearer ${(await supabase.auth.getSession()).data.session?.access_token ?? ""}` });
 
@@ -86,6 +95,98 @@ export default function EbayPage() {
     }
   }, []);
 
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  // S27: edit / delete a draft; the answer goes through the page's message line, then the list reloads
+  const manageDraft = useCallback(async (id: string, req: () => Promise<Response>, done: (j: Record<string, unknown>) => string) => {
+    setBusyId(id);
+    setMessage(null);
+    try {
+      const res = await req();
+      const j = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (res.ok) { setEditingId(null); setConfirmingId(null); setMessage(done(j)); setState("idle"); }
+      else { setState("error"); setMessage((j.message as string) ?? "That did not work."); }
+    } catch {
+      setState("error");
+      setMessage("That did not work. Check your connection and try again.");
+    } finally {
+      setBusyId(null);
+      void loadDrafts();
+    }
+  }, [loadDrafts]);
+
+  const saveDraft = (id: string, changes: { price_cents?: number; title?: string }) => void manageDraft(id,
+    async () => fetch("/api/ebay/drafts", { method: "PATCH", headers: { ...(await authHeader()), "content-type": "application/json" }, body: JSON.stringify({ id, ...changes }) }),
+    () => "eBay draft updated.");
+  const deleteDraft = (id: string) => void manageDraft(id,
+    async () => fetch(`/api/ebay/drafts?id=${encodeURIComponent(id)}`, { method: "DELETE", headers: await authHeader() }),
+    (j) => (j.ebayOfferDeleted ? "Draft deleted on eBay and removed here." : "Draft removed here."));
+
+  const draftItem = (d: DraftRow) => {
+    const c = d.card;
+    const what = c
+      ? [c.player_names, [c.year, c.set_name].filter(Boolean).join(" "), c.card_number ? `#${c.card_number}` : null, c.parallel].filter(Boolean).join(" · ")
+      : d.title ?? "Unknown card";
+    const busy = busyId === d.id;
+    const head = (
+      <div className="min-w-0 flex-1 break-words">
+        <p className="font-medium">{what}</p>
+        <p className="text-xs text-zinc-500">{new Date(d.created_at).toLocaleDateString()} · offer {d.external_id ?? "—"}</p>
+      </div>
+    );
+    const li = "flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-sm";
+    if (editingId === d.id) {
+      return (
+        <li key={d.id} className={li} data-draft={d.id}>
+          {head}
+          <form className="flex w-full flex-wrap items-center gap-2" onSubmit={(e) => {
+            e.preventDefault();
+            const f = new FormData(e.currentTarget);
+            const priceText = String(f.get("price") ?? "");
+            const cents = eurosToCents(priceText);
+            const title = String(f.get("title") ?? "").trim();
+            const changes: { price_cents?: number; title?: string } = {};
+            if (cents !== null && cents !== d.price_cents) changes.price_cents = cents;
+            if (title && title !== (d.title ?? "")) changes.title = title;
+            if (cents === null && priceText.trim()) return saveDraft(d.id, { price_cents: 0 }); // let the server say why
+            if (!Object.keys(changes).length) return setEditingId(null);
+            saveDraft(d.id, changes);
+          }}>
+            <input name="title" defaultValue={d.title ?? ""} maxLength={80} aria-label="Title" placeholder="Title" className="min-w-0 flex-1 rounded border border-zinc-300 px-2 py-1" />
+            <input name="price" defaultValue={d.price_cents === null ? "" : (d.price_cents / 100).toFixed(2)} inputMode="decimal" aria-label="Price in euros" className="w-24 rounded border border-zinc-300 px-2 py-1 tabular-nums" />
+            <span className="text-xs text-zinc-500">€</span>
+            <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
+            <button type="button" className="btn" disabled={busy} onClick={() => setEditingId(null)}>Cancel</button>
+          </form>
+        </li>
+      );
+    }
+    if (confirmingId === d.id) {
+      return (
+        <li key={d.id} className={li} data-draft={d.id}>
+          {head}
+          <div className="flex items-center gap-2">
+            <span className="text-red-700">Delete this draft on eBay?</span>
+            <button type="button" className="btn" disabled={busy} onClick={() => deleteDraft(d.id)}>{busy ? "Deleting…" : "Yes, delete"}</button>
+            <button type="button" className="btn" disabled={busy} onClick={() => setConfirmingId(null)}>Keep</button>
+          </div>
+        </li>
+      );
+    }
+    return (
+      <li key={d.id} className={li} data-draft={d.id}>
+        {head}
+        <span className="tabular-nums">{money(d.price_cents)}</span>
+        <div className="flex items-center gap-2">
+          <button type="button" className="tap underline" disabled={busy} onClick={() => { setEditingId(d.id); setConfirmingId(null); }}>Edit</button>
+          <button type="button" className="tap underline text-red-700" disabled={busy} onClick={() => { setConfirmingId(d.id); setEditingId(null); }}>Delete</button>
+        </div>
+      </li>
+    );
+  };
+
   const dismiss = useCallback(async (id: string) => {
     await supabase.from("ebay_alerts").update({ resolved_at: new Date().toISOString() }).eq("id", id);
     setConn((c) => (c ? { ...c, alerts: (c.alerts ?? []).filter((a) => a.id !== id) } : c));
@@ -153,10 +254,21 @@ export default function EbayPage() {
             </button>
           </>
         )}
-        {message && <p className={`text-sm ${state === "error" || !message.startsWith("eBay import:") ? "text-red-700" : "text-emerald-700"}`}>{message}</p>}
+        {message && <p className={`text-sm ${state === "error" || !/^(eBay import:|eBay draft updated|Draft )/.test(message) ? "text-red-700" : "text-emerald-700"}`}>{message}</p>}
         {state === "error" && !message && <p className="text-sm text-red-700">eBay is not configured on the server (missing EBAY_* settings).</p>}
       </div>
-      <EbayDrafts drafts={draftRows} error={draftsError} />
+      <section className="card p-4 space-y-2">
+        <h2 className="text-base font-semibold">Your drafts</h2>
+        {draftsError ? <p className="text-sm text-red-700">{draftsError}</p>
+          : draftRows === null ? <p className="text-sm text-zinc-500">Loading drafts…</p>
+          : draftRows.length === 0 ? (
+            <div className="empty border-0 bg-transparent py-6">
+              <span aria-hidden className="empty-icon">🏷️</span>
+              <p className="empty-text">No eBay drafts.</p>
+              <a className="btn-primary mt-1" href="/">Pick a card to draft</a>
+            </div>
+          ) : <ul className="divide-y divide-zinc-100">{draftRows.map(draftItem)}</ul>}
+      </section>
       <p className="text-xs text-zinc-500">
         The consent happens on ebay.com; this app only receives and stores the token, encrypted.
         Nothing here places orders or moves money.
