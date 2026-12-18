@@ -1,10 +1,12 @@
 "use client";
 
 // S12: look up eBay catalog candidates for one card, show each with its title and aspects, and save the
-// one the owner picks. Nothing is ever assigned without the click on "Use this ePID".
+// one the owner picks (any candidate, judged from its listing). Nothing is ever assigned without the click on "Use this ePID".
 
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { confirmCandidate } from "@/lib/ebayConfirm";
+import { CandidateRow } from "@/lib/ebayCandidateRow";
 import type { Candidate, LookupResult } from "@/lib/ebayCatalog";
 
 type State =
@@ -43,11 +45,9 @@ export default function EbayCatalogMatch({ cardId, alsoIds = [], onConfirmed }: 
   async function confirm(c: Candidate) {
     setSaving(c.epid);
     setSaveError(null);
-    // Only cards still without an ePID are written, so a stale grouped row can't overwrite an existing match.
-    const { data, error } = await supabase.from("cards").update({ ebay_epid: c.epid, ebay_catalog_title: c.title }).in("id", [...new Set([cardId, ...alsoIds])]).is("ebay_epid", null).select("id");
+    const r = await confirmCandidate(supabase, cardId, alsoIds, c);
     setSaving(null);
-    if (error) return setSaveError(`Could not save the ePID: ${error.message}`);
-    if (!data?.some((r) => r.id === cardId)) return setSaveError("Could not save the ePID: this card was not updated (it may already have a match, or was removed). Reload and try again.");
+    if (!r.ok) return setSaveError(r.message);
     onConfirmed(c.epid, c.title);
   }
 
@@ -65,20 +65,7 @@ export default function EbayCatalogMatch({ cardId, alsoIds = [], onConfirmed }: 
           {state.result.notes.map((n) => <p key={n} className="text-xs text-zinc-500">{n}</p>)}
           {state.result.candidates.length > 0 && <p className="text-xs text-zinc-500">Check each match against the card, then confirm one. Nothing is saved until you do.</p>}
           <ul className="space-y-2">
-            {state.result.candidates.map((c) => (
-              <li key={c.epid} className="rounded-md border border-zinc-200 p-2 text-xs">
-                <p className="break-words font-medium">{c.title}</p>
-                <p className="text-zinc-500">ePID {c.epid} · {c.source === "catalog" ? "catalog product" : "from a listing"} · matches: {c.hits.join(", ") || "none"}</p>
-                {c.aspects.length > 0 && (
-                  <p className="mt-1 break-words text-zinc-600">{c.aspects.map((a) => `${a.name}: ${a.values.join(", ")}`).join(" · ")}</p>
-                )}
-                {c.unresolved && <p className="mt-1 text-amber-700">{c.unresolved}</p>}
-                <div className="mt-1 flex flex-wrap items-center gap-3">
-                  {!c.unresolved && <button className="btn-primary" disabled={saving !== null} onClick={() => confirm(c)}>{saving === c.epid ? "Saving…" : "Use this ePID"}</button>}
-                  {c.url && <a className="tap text-brand-700 underline" href={c.url} target="_blank" rel="noreferrer">View ↗</a>}
-                </div>
-              </li>
-            ))}
+            {state.result.candidates.map((c) => <CandidateRow key={c.epid} c={c} saving={saving === c.epid} busy={saving !== null} onConfirm={confirm} />)}
           </ul>
         </div>
       )}
