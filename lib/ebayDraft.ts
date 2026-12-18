@@ -330,6 +330,17 @@ async function createDraftOnce(cardId: string, userId: string, deps: Deps): Prom
       if ((live.body as { status?: string } | null)?.status === "PUBLISHED") {
         throw new DraftError("ebay_error", "This card's offer is already live on eBay. Manage it in Seller Hub.");
       }
+      // refresh the stored photos on an existing draft too (live 18 Dec: drafts created while the
+      // photo store answered 501 shipped without images; re-pressing Create eBay draft now heals them)
+      const photos0 = photoUrls(c.id, userId);
+      let hasPhotos0 = false;
+      try {
+        hasPhotos0 = (await f(photos0[0], { method: "HEAD" })).ok;
+      } catch { /* keep the draft as it is */ }
+      if (hasPhotos0) {
+        await ebayFetch(`${base}/inventory_item/${sku}`, { method: "PUT", headers, body: JSON.stringify(buildInventoryItem(c, photos0)) }, f, deps.sleep);
+        warnings.push("Photos attached to the existing draft.");
+      }
       return { offerId: existing.external_id as string, listingId: existing.id as string, sku, draftsUrl: DRAFTS_URL, already: true, warnings };
     }
     const { error: dropErr } = await deps.db.from("listings").delete().eq("id", existing.id as string);

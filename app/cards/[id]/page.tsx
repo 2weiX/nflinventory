@@ -506,25 +506,31 @@ function SalesBox({ mobile, cardId, lotId, cost, sales, onChange }: { mobile?: b
 /** Front and back photos side by side (stacked on a phone). A missing photo, or no photo URL at all, is a plain
  * labelled box, never a broken image icon. */
 function CardPhotos({ userId, cardId, label, photoUrl }: { userId: string | null | undefined; cardId: string; label: string; photoUrl?: string | null }) {
-  const urls = cardPhotoUrls(process.env.NEXT_PUBLIC_PHOTO_BASE_URL, userId, cardId);
+  // the src chain per side: the stored scan photo (auth-gated route) first, then the
+  // imported eBay gallery photo, then the placeholder. The back has no eBay gallery.
+  const scanFront = `/api/cards/${cardId}/photo?side=front`;
+  const scanBack = `/api/cards/${cardId}/photo?side=back`;
+  void userId; void process.env.NEXT_PUBLIC_PHOTO_BASE_URL; // the scan route replaces the static base
   return (
     <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
-      <CardPhoto src={urls?.front ?? photoUrl ?? null} side="front" label={label} />
-      <CardPhoto src={urls?.back ?? null} side="back" label={label} />
+      <CardPhoto src={[scanFront, photoUrl ?? null]} side="front" label={label} />
+      <CardPhoto src={[scanBack]} side="back" label={label} />
     </div>
   );
 }
 
-function CardPhoto({ src, side, label }: { src: string | null; side: "front" | "back"; label: string }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
-  if (!src || failed) {
+function CardPhoto({ src, side, label }: { src: (string | null)[] | string | null; side: "front" | "back"; label: string }) {
+  const chain = (Array.isArray(src) ? src : [src]).filter((x): x is string => !!x);
+  const [idx, setIdx] = useState(0);
+  useEffect(() => setIdx(0), [chain.join("|")]);
+  const current = chain[idx] ?? null;
+  if (!current) {
     return <div className="flex h-24 items-center justify-center rounded-md border border-zinc-300 text-sm text-zinc-400">{side}</div>;
   }
   return (
     <div className="flex max-h-60 items-center justify-center rounded-md border border-zinc-200 bg-zinc-50">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt={`${label} ${side}`} className="max-h-60 w-full object-contain" onError={() => setFailed(true)} />
+      <img src={current} alt={`${label} ${side}`} className="max-h-60 w-full object-contain" onError={() => setIdx((i) => i + 1)} />
     </div>
   );
 }
