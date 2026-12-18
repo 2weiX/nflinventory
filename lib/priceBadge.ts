@@ -21,8 +21,10 @@ export const BADGE_TITLE: Record<PriceBadge, string> = {
 export const priceColumnBadge = (c: { comp_cents: number | null; list_price_cents: number | null }): PriceBadge | null =>
   c.comp_cents != null ? "c" : c.list_price_cents != null ? "l" : null;
 
-/** A sportscardspro (SCP) search for the card; always buildable, even with no price yet. */
-export function scpSearchUrl(c: { year?: number | null; brand?: string | null; set_name?: string | null; subset?: string | null; player_names?: string | null; card_number?: string | null }): string {
-  const q = [c.year, c.brand, c.set_name, c.subset, c.player_names, c.card_number].filter(Boolean).join(" ");
-  return `https://www.sportscardspro.com/search?q=${encodeURIComponent(q)}`;
+/** A sportscardspro (SCP) product search for the card (owner format, #119): q = the identity words joined with "+".
+ * Parts: player, card number, set words, /N print run, parallel, color - the non-empty ones. Always buildable. */
+export function scpSearchUrl(c: { year?: number | null; brand?: string | null; set_name?: string | null; subset?: string | null; player_names?: string | null; card_number?: string | null; serial_to?: number | null; parallel?: string | null; color?: string | null }): string {
+  const parts = [c.player_names, c.card_number, c.year, c.brand, c.set_name, c.subset, c.serial_to ? `/${c.serial_to}` : null, c.parallel, c.color];
+  const words = parts.flatMap((p) => String(p ?? "").trim().split(/\s+/)).filter(Boolean);
+  return `https://www.sportscardspro.com/search-products?q=${words.map(encodeURIComponent).join("+")}`;
 }

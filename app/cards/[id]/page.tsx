@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { usePhotoToken } from "@/lib/usePhotoToken";
 import { centsToInput, ebayTitle, MONEY_HINT, money, moneyField } from "@/lib/format";
 import { STATUS_LABEL, type Card, type Channel, type Sale, type Status } from "@/lib/types";
 import type { CardDraft } from "@/lib/importer";
@@ -527,12 +528,14 @@ function SalesBox({ mobile, cardId, lotId, cost, sales, onChange }: { mobile?: b
 function CardPhotos({ userId, cardId, label, photoUrl }: { userId: string | null | undefined; cardId: string; label: string; photoUrl?: string | null }) {
   // the src chain per side: the stored scan photo (auth-gated route) first, then the
   // imported eBay gallery photo, then the placeholder. The back has no eBay gallery.
-  const scanFront = `/api/cards/${cardId}/photo?side=front`;
-  const scanBack = `/api/cards/${cardId}/photo?side=back`;
+  const pt = usePhotoToken();
+  const scan = (side: "front" | "back") => (pt ? `/api/cards/${cardId}/photo?side=${side}&pt=${encodeURIComponent(pt)}` : null);
+  const scanFront = scan("front");
+  const scanBack = scan("back");
   void userId; void process.env.NEXT_PUBLIC_PHOTO_BASE_URL; // the scan route replaces the static base
   return (
     <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
-      <CardPhoto src={[scanFront, photoUrl ?? null]} side="front" label={label} />
+      <CardPhoto src={scanFront ? [scanFront, photoUrl ?? null] : null} side="front" label={label} />
       <CardPhoto src={[scanBack]} side="back" label={label} />
     </div>
   );

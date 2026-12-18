@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cardPhotoUrls } from "@/lib/cardPhotos";
 import { supabase } from "@/lib/supabase";
+import { usePhotoToken } from "@/lib/usePhotoToken";
 import { centsToInput, download, MONEY_HINT, money, toCents, toCsv } from "@/lib/format";
 import { STATUS_LABEL, type Card, type Channel, type Status } from "@/lib/types";
 import {
@@ -600,7 +601,8 @@ const userIdOf = (c: Card) => (c as Card & { user_id?: string }).user_id ?? null
 
 /** Card photo tile (front). No photo base, no user, or a missing file: a plain placeholder, never a broken image. */
 function Thumb({ cardId, userId, label, className, photoUrl }: { cardId: string; userId: string | null; label: string; className: string; photoUrl?: string | null }) {
-  const chain = [`/api/cards/${cardId}/photo?side=front`, photoUrl ?? null].filter((x): x is string => !!x);
+  const pt = usePhotoToken();
+  const chain = pt ? [`/api/cards/${cardId}/photo?side=front&pt=${encodeURIComponent(pt)}`, photoUrl ?? null].filter((x): x is string => !!x) : []; // placeholder until the token arrives
   void userId; void process.env.NEXT_PUBLIC_PHOTO_BASE_URL;
   const [idx, setIdx] = useState(0);
   useEffect(() => setIdx(0), [chain.join("|")]);
