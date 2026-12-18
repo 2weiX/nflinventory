@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ccPanel, median, parsePcReply, pickPcVariant, planAsksWrite, planCcEstimateWrite } from "./pricePanel.ts";
+import { ccPanel, median, parsePcReply, pickPcVariant, pcExactCents, planAsksWrite, planCcEstimateWrite, planPcExactWrite } from "./pricePanel.ts";
 import { compsQueryTiers } from "./values.ts";
 import { findParallel, parallelsMatch, PARALLELS } from "./parallels.ts";
 
@@ -91,4 +91,20 @@ test("write rules: a cc estimate writes estimate_cents only, with its method in 
 test("median", () => {
   assert.equal(median([300, 100, 200]), 200);
   assert.equal(median([100, 201]), 151);
+});
+
+test("planPcExactWrite: the sold-based exact price is the comp and the estimate follows it", () => {
+  const row = parsePcReply([{ card_no: "7", parallel: "Gold", raw: 50 }])[0];
+  assert.deepEqual(planPcExactWrite(row, 4000), {
+    comp_cents: 4000, estimate_cents: 4000, source: "pc-exact",
+    note: "comp set to 40.00 EUR from the price store's exact variant (sold-based); the estimate follows it",
+  });
+});
+
+test("pcExactCents: a real raw price counts; a guesstimate or missing raw never does", () => {
+  const [real, guess, none] = parsePcReply([{ card_no: "1", raw: 50 }, { card_no: "2", raw: "50.00*" }, { card_no: "3", psa10: 90 }]);
+  assert.equal(pcExactCents(real, 1.25), 4000);
+  assert.equal(pcExactCents(guess, 1.25), null);
+  assert.equal(pcExactCents(none, 1.25), null);
+  assert.equal(pcExactCents(null, 1.25), null);
 });

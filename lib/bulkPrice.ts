@@ -31,7 +31,7 @@ export type BulkPriceDeps = {
   onProgress?: (done: number, total: number) => void;
 };
 
-/** Walks the cards one by one through POST /api/cards/{id}/price. The route answers 429 when the cc-mcp gate is busy:
+/** Walks the cards one by one through POST /api/cards/{id}/price (apply=auto: price store, then eBay asks, then cc estimates). The route answers 429 when the cc-mcp gate is busy:
  * wait and retry the same card, up to BUSY_MAX_RETRIES times, then skip it with a note. Any other failure skips that
  * card (401 aborts the pass: every later card would fail the same way). */
 export async function runBulkPrice(ids: readonly string[], deps: BulkPriceDeps): Promise<BulkPriceResult> {
@@ -49,7 +49,7 @@ export async function runBulkPrice(ids: readonly string[], deps: BulkPriceDeps):
         res = await fetchFn(`/api/cards/${id}/price`, {
           method: "POST",
           headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-          body: JSON.stringify({ apply: "asks" }),
+          body: JSON.stringify({ apply: "auto" }),
         });
       } catch (e) {
         note = e instanceof Error ? e.message : "network error";

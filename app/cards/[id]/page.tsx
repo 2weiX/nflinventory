@@ -292,6 +292,7 @@ export default function CardPage() {
 type Asks = { tier: "exact" | "set" | "player"; query: string; comps: { title: string; price_cents: number; url: string | null }[]; median_cents: number };
 type Panel = {
   sold: { note: string };
+  pc_exact: { cents: number; parallel: string | null; card_no: string } | null;
   estimates: { key: "strict" | "relaxed"; method: string; cents: number }[];
   cc_error: string | null;
   asks: Asks | null;
@@ -319,7 +320,7 @@ function PricingPanel({ cardId, onApplied }: { cardId: string; onApplied: (comp:
     setState({ kind: "ready", panel: j as Panel });
   }
 
-  async function apply(what: "asks" | "estimate_strict" | "estimate_relaxed") {
+  async function apply(what: "pc" | "asks" | "estimate_strict" | "estimate_relaxed") {
     if (state.kind !== "ready") return;
     setBusy(true);
     const res = await fetch(`/api/cards/${cardId}/price`, { method: "POST", headers: { ...(await authHeader()), "content-type": "application/json" }, body: JSON.stringify({ apply: what }) });
@@ -338,6 +339,12 @@ function PricingPanel({ cardId, onApplied }: { cardId: string; onApplied: (comp:
       </button>
       {p && (
         <div className="card divide-y divide-zinc-100 p-3 text-sm [&>*]:py-2.5 [&>:first-child]:pt-0 [&>:last-child]:pb-0">
+          {p.pc_exact && (
+            <div>
+              <div className="mb-0.5 text-xs font-semibold text-zinc-500">Price store (sold-based, not live eBay){p.pc_exact.parallel ? ` · ${p.pc_exact.parallel}` : ""}</div>
+              <button disabled={busy} className="btn w-full justify-between tabular-nums text-brand-700" onClick={() => apply("pc")}><span>{money(p.pc_exact.cents)}</span><span>→ comp + est.</span></button>
+            </div>
+          )}
           <div><div className="mb-0.5 text-xs font-semibold text-zinc-500">Sold</div><div>{p.sold.note}</div></div>
           <div>
             <div className="mb-0.5 text-xs font-semibold text-zinc-500">Platform estimate</div>

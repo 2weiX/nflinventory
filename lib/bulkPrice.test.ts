@@ -9,6 +9,7 @@ const harness = (script: Record<string, Response[]>) => {
   const fetchFn = (async (url: string, init: RequestInit) => {
     assert.equal(init.method, "POST");
     assert.equal((init.headers as Record<string, string>).authorization, "Bearer tok");
+    assert.deepEqual(JSON.parse(init.body as string), { apply: "auto" });
     const id = url.split("/")[3];
     calls.push(id);
     return script[id].shift() ?? reply(200, { ok: true });

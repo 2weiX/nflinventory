@@ -1,10 +1,10 @@
 // POST /api/cards/[id]/pricing: the card page's pricing panel (S19). READ-ONLY: it never writes the card.
-// Rows: sold (none on file today - no SCP/ReefAPI wiring), the two cc estimates (display-only, regenerated on every
+// Rows: pc_exact (the price store's sold-based exact variant), sold (none on file today - no SCP/ReefAPI wiring), the two cc estimates (display-only, regenerated on every
 // load), the cheapest three live eBay asks (24 h cache), the cc PSA 10. All money in EUR at the daily rate.
 import { eurUsdRate, type FxRate } from "@/lib/fx";
 import { json, userFromRequest } from "@/lib/ebayServer";
 import { loadAsks, loadCc, type CardForPrice } from "@/lib/priceCore";
-import { PSA10_NONE, SOLD_NONE } from "@/lib/pricePanel";
+import { PSA10_NONE, pcExactCents, SOLD_NONE } from "@/lib/pricePanel";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -28,6 +28,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   return json({
     ok: true,
     sold: { comps: [], note: SOLD_NONE },
+    // the exact variant's sold-based price-store price (S27l), first in the panel; null when there is none
+    pc_exact: pcExactCents(cc.row, rate.rate) !== null ? { cents: pcExactCents(cc.row, rate.rate), parallel: cc.row!.parallel, card_no: cc.row!.card_no } : null,
     estimates: cc.estimates,
     cc_variant: cc.variant,
     cc_error: cc.error ?? null,

@@ -97,11 +97,24 @@ export function ccPanel(row: PcRow | null, rate: number) {
   };
 }
 
+/** The exact variant's sold-based price in EUR cents: only a real (non-guesstimate) raw price counts; else null. */
+export const pcExactCents = (row: PcRow | null, rate: number): number | null => (row?.raw && !row.raw.guess ? toEur(row.raw, rate) : null);
+
 export type Tier = "exact" | "set" | "player";
 export type WritePlan = { comp_cents?: number; estimate_cents?: number; source: string; note: string };
 
 const eur = (cents: number) => (cents / 100).toFixed(2);
 const asks = (n: number) => `${n} asking price${n === 1 ? "" : "s"}`;
+
+/** What the price store's exact variant writes (S27l): the sold-based price is a real comp, and the estimate follows it. */
+export function planPcExactWrite(_row: PcRow, cents: number): WritePlan {
+  return {
+    comp_cents: cents,
+    estimate_cents: cents,
+    source: "pc-exact",
+    note: `comp set to ${eur(cents)} EUR from the price store's exact variant (sold-based); the estimate follows it`,
+  };
+}
 
 /** What a tap on the eBay asks writes: estimate_cents only. Live asks are not sold prices, so comp_cents is never written. */
 export function planAsksWrite(tier: Tier, cents: number, n: number): WritePlan {

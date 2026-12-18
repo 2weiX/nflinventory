@@ -1,5 +1,8 @@
 // POST /api/cards/[id]/price: what a tap in the card page's pricing panel writes (S19).
-// Body { apply: "asks" | "estimate_strict" | "estimate_relaxed" } (no body = "asks").
+// Body { apply: "auto" | "pc" | "asks" | "estimate_strict" | "estimate_relaxed" } (no body = "asks").
+//   auto              the owner's precedence (S27l): the price store's exact sold-based variant (comp + estimate), else live eBay
+//                     asks (estimate), else the cc strict then relaxed estimate. The bulk pass uses it.
+//   pc                ONLY the exact price-store variant; "no exact variant in the price store" (404) when there is none
 //   asks              live eBay asks (any tier) -> estimate_cents only, never comp_cents (comp = sold); no asks at all ->
 //                     the cc estimate fills estimate_cents (source "cc-estimate")
 //   estimate_strict / estimate_relaxed   the cc estimate (tier-median / ladder-derivation) -> estimate_cents
@@ -9,12 +12,12 @@
 import { eurUsdRate, type FxRate } from "@/lib/fx";
 import { json, userFromRequest } from "@/lib/ebayServer";
 import { loadAsks, loadCc, type CardForPrice } from "@/lib/priceCore";
-import { planAsksWrite, planCcEstimateWrite, type WritePlan } from "@/lib/pricePanel";
+import { pcExactCents, planAsksWrite, planCcEstimateWrite, planPcExactWrite, type WritePlan } from "@/lib/pricePanel";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120; // up to three search tiers, one search page each
 
-const APPLY = ["asks", "estimate_strict", "estimate_relaxed"] as const;
+const APPLY = ["auto", "pc", "asks", "estimate_strict", "estimate_relaxed"] as const;
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const user = await userFromRequest(req);
@@ -39,7 +42,34 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   let n = 0;
   let tier: string | null = null;
   let query = "";
-  if (apply === "asks") {
+  if (apply === "pc" || apply === "auto") {
+    const cc = await loadCc(user.userId, card, rate);
+    const cents = pcExactCents(cc.row, rate.rate);
+    if (cc.row && cents !== null) {
+      tier = "pc-exact";
+      plan = planPcExactWrite(cc.row, cents);
+    } else if (apply === "pc") {
+      return json({ error: cc.error ?? "no exact variant in the price store" }, 404);
+    } else if (cc.error) {
+      // the price-store lookup failed or was rate-limited: "no exact variant" is not established, so write nothing weaker
+      return json({ error: cc.error }, cc.busy ? 429 : 502);
+    } else {
+      const r = await loadAsks(user.db, user.userId, id, card, rate, { fresh: true });
+      const e = cc.estimates.find((x) => x.key === "strict") ?? cc.estimates.find((x) => x.key === "relaxed");
+      if (r.asks) {
+        ({ tier, query } = r.asks);
+        n = r.asks.comps.length;
+        plan = planAsksWrite(r.asks.tier, r.asks.median_cents, n);
+      } else if (r.busy || (r.error && !e)) {
+        return json({ error: r.error }, r.busy ? 429 : 502);
+      } else if (e) {
+        tier = "cc-estimate";
+        plan = planCcEstimateWrite(e, true);
+      } else {
+        return json({ error: "Neither the price store, eBay nor the cc estimates have a price for this card." }, 404);
+      }
+    }
+  } else if (apply === "asks") {
     const r = await loadAsks(user.db, user.userId, id, card, rate, { fresh: true });
     if (r.error) return json({ error: r.error }, r.busy ? 429 : 502);
     if (r.asks) {
@@ -81,6 +111,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     tier,
     query,
     source: plan.source,
+    plan: { source: plan.source, note: plan.note },
     rate: rate.rate,
     rate_date: rate.date,
     note: `${plan.note}. Rate ${rate.rate} (${rate.date}, ${rate.source}).`,
