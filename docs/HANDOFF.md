@@ -2,6 +2,15 @@
 Status: S10 (mobile-at-a-show + home-screen install) and S6 (CSV exports + full JSON backup) merged from the overnight sweep - both reviewer-approved, gates re-run by the parent (540 tests, 0 fail). Design round 2 (story/s24-design-round-2) built its changes but the reviewer loop stalled on criteria outside the builder's reach (signed-in visual verification + deploy checks are the parent's job); the parent verifies and merges it next.
 Sweep log: /home/dennis/harness/overnight-sweep-2026-12-18.log. e2e probe: comps_refresh answered 42 priced asks for a test card (the C023 cc-mcp fix works live).
 
+## 2026-12-18 · Claude (design) · S24 design round 2, reviewer fixes
+Status: In progress (branch pushed, NOT merged)
+Branch / PR: story/s24-design-round-2 (pushed, no PR opened; no gh or API token on this machine)
+What changed: no code. Added design-screenshots/round2/login-{desktop,mobile}.png (1280 px and 375 px). Replaced the "no Chrome" README note.
+Evidence: gate ran with IMPECCABLE_BROWSER set to a headless Chrome shell: `impeccable detect http://localhost:3124/` and `/login` exit 0; `--json` at 1280x800 and 375x812 on /login returns `[]` (0 findings). `/` redirects to /login when signed out, so only the sign-in screen is reachable without credentials. Login tap targets use `.tap` (min-h-10). npm test 532 pass / 0 fail, typecheck clean, build OK.
+Open issues / next step: authenticated screens (inventory, lots, sales, boards, scan) have NOT been screenshotted or tap-checked visually. Merge, Vercel status check and live smoke check of /login not done.
+Anything Dennis must do: open a PR and merge (or give the agent a token), then smoke-check the live /login; screenshot the signed-in screens. Stale lock /home/dennis/nflinventory/.git/config.lock blocks upstream tracking config (push itself worked).
+
+
 ## 2026-12-18 · Claude (design) · S24 design round 2
 Status: In progress (branch ready, not merged)
 Branch / PR: story/s24-design-round-2, no PR opened

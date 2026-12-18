@@ -1,3 +1,1 @@
-No screenshots: this machine has no Chrome/Chromium/Edge/Brave (the impeccable gate and any screenshot tool need one).
-Exact gate output for `impeccable detect http://localhost:3124/` and `/login`:
-`Error: No Chrome, Chromium, Edge, or Brave installation found for URL scanning. Install Google Chrome, or point IMPECCABLE_BROWSER at a Chromium-based browser executable.`
+Gate and screenshots captured 2026-12-18 with a headless Chrome shell (IMPECCABLE_BROWSER). `impeccable detect` on / and /login: exit 0, `[]` at 1280x800 and 375x812 (0 findings). Signed-out `/` redirects to /login, so only login screenshots exist; signed-in screens still need capturing.
