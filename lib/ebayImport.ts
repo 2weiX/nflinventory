@@ -1,0 +1,154 @@
+// S25: import the owner's eBay offers into the inventory. READ-ONLY on eBay: one GET /offer per page, nothing
+// is ever published, revised or ended. Offers whose SKU round-trips to one of the user's cards link to it;
+// any other offer becomes a new, unverified, otherwise empty card for the owner to fill in (never guessed).
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { connection, DraftError, ebayFetch, MARKETPLACE, skuFor, type Sleep } from "./ebayDraft.ts";
+import type { EbayEnv, FetchLike } from "./ebayAuth.ts";
+import { eurUsdRate, usdToEurCents } from "./fx.ts";
+
+export const PAGE_SIZE = 50;
+export const MAX_PAGES = 10;
+
+export type Offer = {
+  sku?: string; offerId?: string; listingId?: string; status?: string; format?: string;
+  pricingSummary?: { price?: { value?: string; currency?: string } };
+  listing?: { listingId?: string };
+};
+export type ImportResult = {
+  imported: number; linked: number; skipped: number;
+  /** one plain-words note per skipped (or partly handled) offer */
+  notes: string[];
+  /** true when the 10-page cap stopped the run with more offers left on eBay */
+  truncated: boolean;
+  warnings: string[];
+};
+type Deps = { db: SupabaseClient; env: EbayEnv; fetch?: FetchLike; sleep?: Sleep };
+
+/** Offer status -> listings.status; null = not importable (UNPUBLISHED, DRAFT, ENDED, ... are skipped with a note). PUBLISHED with no listing id is not live yet. */
+export function listingStatus(o: Offer): "active" | "draft" | null {
+  if (o.status === "ACTIVE") return "active";
+  if (o.status === "PUBLISHED") return listingIdOf(o) ? "active" : "draft";
+  return null;
+}
+
+const listingIdOf = (o: Offer) => o.listingId ?? o.listing?.listingId ?? null;
+
+/** USD price string ("12.34") -> integer cents, without float drift. Null when unreadable. */
+export function usdStringToCents(v: string | undefined): number | null {
+  const m = /^\s*(\d+)(?:\.(\d{1,2})\d*)?\s*$/.exec(v ?? "");
+  return m ? Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0")) : null;
+}
+
+/** The card uuid a SKU round-trips to (skuFor strips the dashes), or null for a foreign SKU. */
+export function cardIdFromSku(sku: string): string | null {
+  if (!/^[0-9a-f]{32}$/i.test(sku)) return null;
+  const s = sku.toLowerCase();
+  const id = `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20)}`;
+  return skuFor(id) === sku.toLowerCase() ? id : null;
+}
+
+export async function importListings(userId: string, deps: Deps): Promise<ImportResult> {
+  const { db } = deps;
+  const conn = await connection(userId, deps);
+  const { f, base } = conn;
+
+  // the stored cents are euro, eBay speaks USD: the rate is never guessed, no rate = no run
+  const rate = await eurUsdRate(f).catch(() => null);
+  if (!rate) throw new DraftError("ebay_error", "The euro/dollar reference rate is unavailable right now - try the import again in a moment.");
+
+  const headers = { authorization: `Bearer ${await conn.access()}`, "content-language": "en-US", "accept-language": "en-US" };
+  const out: ImportResult = { imported: 0, linked: 0, skipped: 0, notes: [], truncated: false, warnings: [...conn.warnings] };
+  const skip = (o: Offer, why: string) => { out.skipped++; out.notes.push(`${o.sku ?? o.offerId ?? "offer without id"}: ${why}`); };
+  const seen = new Set<string>(); // an offer repeated across pages is handled once
+
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const url = `${base}/offer?marketplace_id=${MARKETPLACE}&limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}`;
+    const r = await ebayFetch(url, { method: "GET", headers }, f, deps.sleep, { allow404: true });
+    const body = (r.body ?? {}) as { offers?: Offer[]; next?: string; total?: number };
+    const offers = (body.offers ?? []).filter((o) => o && typeof o === "object");
+    const titleOf = async (sku: string): Promise<string | null> => {
+      try {
+        const r = await ebayFetch(`${base}/inventory_item/${encodeURIComponent(sku)}`, { method: "GET", headers }, f, deps.sleep, { allow404: true });
+        const t = (r.body as { product?: { title?: unknown } } | null)?.product?.title;
+        return r.status === 200 && typeof t === "string" && t.trim() ? t.trim() : null;
+      } catch { return null; }
+    };
+    await importPage(offers, userId, db, rate.rate, out, skip, seen, titleOf);
+    const more = !!body.next || (typeof body.total === "number" && (page + 1) * PAGE_SIZE < body.total);
+    if (offers.length === 0 || !more) break;
+    if (page === MAX_PAGES - 1) out.truncated = true;
+  }
+  if (out.truncated) out.warnings.push(`Stopped after ${MAX_PAGES * PAGE_SIZE} offers; eBay holds more offers than one run reads (the cap is 10 pages).`);
+  return out;
+}
+
+type ListingRow = { id: string; card_id: string; external_id: string | null; status: string };
+
+async function importPage(offers: Offer[], userId: string, db: SupabaseClient, rate: number, out: ImportResult, skip: (o: Offer, why: string) => void, seen: Set<string>, titleOf: (sku: string) => Promise<string | null>) {
+  const fresh = offers.filter((o) => {
+    const key = o.offerId ?? "";
+    if (key && seen.has(key)) return false;
+    if (key) seen.add(key);
+    return true;
+  });
+  const keysOf = (o: Offer) => [o.offerId, listingIdOf(o)].filter((x): x is string => !!x);
+  const extIds = [...new Set(fresh.flatMap(keysOf))];
+  const skuCardIds = [...new Set(fresh.map((o) => (o.sku ? cardIdFromSku(o.sku) : null)).filter((x): x is string => !!x))];
+
+  const existingListings = new Map<string, ListingRow>();
+  if (extIds.length) {
+    const { data, error } = await db.from("listings").select("id, card_id, external_id, status").eq("user_id", userId).eq("channel", "ebay").in("external_id", extIds);
+    if (error) throw new DraftError("save_failed", error.message);
+    for (const l of (data ?? []) as ListingRow[]) if (l.external_id) existingListings.set(l.external_id, l);
+  }
+  const ownCards = new Set<string>();
+  if (skuCardIds.length) {
+    const { data, error } = await db.from("cards").select("id").eq("user_id", userId).in("id", skuCardIds);
+    if (error) throw new DraftError("save_failed", error.message);
+    for (const c of (data ?? []) as { id: string }[]) ownCards.add(c.id);
+  }
+
+  for (const o of fresh) {
+    if (!o.offerId) { skip(o, "the offer carries no offer id"); continue; }
+    if (!o.sku) { skip(o, "the offer carries no SKU"); continue; }
+    const status = listingStatus(o);
+    if (!status) { skip(o, `offer status ${o.status ?? "unknown"} is not imported`); continue; }
+    const usd = usdStringToCents(o.pricingSummary?.price?.value);
+    if (o.pricingSummary?.price?.currency && o.pricingSummary.price.currency !== "USD") { skip(o, `price currency ${o.pricingSummary.price.currency} is not USD`); continue; }
+    const price_cents = usd === null ? null : usdToEurCents(usd, rate);
+    const format = o.format === "FIXED_PRICE" ? "fixed_price" : o.format === "AUCTION" ? "auction" : null;
+    const external_id = status === "active" ? (listingIdOf(o) ?? o.offerId) : o.offerId;
+
+    const existing = keysOf(o).map((k) => existingListings.get(k)).find(Boolean);
+    if (existing) {
+      const { error } = await db.from("listings").update({ external_id, status, price_cents, format }).eq("id", existing.id);
+      if (error) { skip(o, `could not update the listing: ${error.message}`); continue; }
+      out.linked++;
+      continue;
+    }
+
+    let cardId = ownCards.has(cardIdFromSku(o.sku) ?? "") ? cardIdFromSku(o.sku) : null;
+    const isNew = !cardId;
+    if (!cardId) {
+      const { data, error } = await db.from("cards").insert({
+        user_id: userId, card_number: "", player_names: "", unverified: true,
+        status: status === "active" ? "listed" : "in_stock", list_price_cents: price_cents,
+        notes: `Imported from eBay (SKU ${o.sku}, offer ${o.offerId}). Player, set and number left empty on purpose: fill them in.`,
+      }).select("id").single();
+      if (error || !data) { skip(o, `could not create the card: ${error?.message ?? "no row returned"}`); continue; }
+      cardId = (data as { id: string }).id;
+    }
+    // the offer carries no title: the inventory item behind its SKU does (read-only GET)
+    const title = await titleOf(o.sku);
+    if (!title) out.warnings.push(`${o.sku}: eBay returned no title for this item; the listing row keeps its SKU and offer id instead.`);
+    const { error } = await db.from("listings").insert({
+      user_id: userId, card_id: cardId, channel: "ebay", external_id, status, price_cents, format,
+      title: title ?? `eBay import · SKU ${o.sku} · offer ${o.offerId}`,
+    });
+    if (error) { skip(o, `could not save the listing: ${error.message}`); continue; }
+    // a listing that was just created for a card we just created is an import; a link otherwise
+    if (isNew) out.imported++; else out.linked++;
+    existingListings.set(external_id, { id: "", card_id: cardId, external_id, status });
+  }
+}
