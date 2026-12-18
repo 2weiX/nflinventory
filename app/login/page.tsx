@@ -88,7 +88,7 @@ export default function LoginPage() {
           <label className="label">Password</label>
           <input className="input" type="password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} />
         </div>
-        {msg && <p className="text-sm text-red-600">{msg}</p>}
+        {msg && <p role="alert" className="text-sm text-red-700">{msg}</p>}
         <button className="btn-primary w-full justify-center" disabled={busy}>
           {mode === "signin" ? "Sign in" : "Create account"}
         </button>
@@ -104,7 +104,7 @@ export default function LoginPage() {
           <span className="h-px flex-1 bg-zinc-200" /> or <span className="h-px flex-1 bg-zinc-200" />
         </div>
         <button type="button" onClick={signInWithGoogle} disabled={busy}
-          className="btn-primary w-full justify-center bg-white border border-zinc-300 text-zinc-800 hover:bg-zinc-50">
+          className="btn w-full justify-center">
           Continue with Google
         </button>
         <button type="button" className="tap w-full justify-center text-xs text-zinc-500 hover:text-zinc-900"

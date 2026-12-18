@@ -202,8 +202,8 @@ export default function InventoryPage() {
   const toggle = (ids: string[]) => setSelected(toggleIds(selected, ids));
   const allIds = filtered.map((c) => c.id);
 
-  if (error) return <p className="text-red-600">{error}</p>;
-  if (!cards) return <p className="text-sm text-zinc-500">Loading cards…</p>;
+  if (error) return <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>;
+  if (!cards) return <p role="status" className="animate-pulse text-sm text-zinc-500">Loading cards…</p>;
 
   if (!cards.length)
     return (

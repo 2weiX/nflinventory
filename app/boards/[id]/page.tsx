@@ -69,8 +69,8 @@ export default function BoardPage() {
     await load();
   }
 
-  if (error) return <p className="text-red-600">{error}</p>;
-  if (!board) return <p className="text-sm text-zinc-500">Loading board…</p>;
+  if (error) return <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>;
+  if (!board) return <p role="status" className="animate-pulse text-sm text-zinc-500">Loading board…</p>;
 
   const cur = board.currency;
   const age = staleness(board.last_ingested_at, board.volatile, now);

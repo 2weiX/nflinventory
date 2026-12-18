@@ -50,7 +50,7 @@ export default function ResearchPage() {
     setMsg(`Applied ${money(comp.price_cents)} as estimate.`);
   };
 
-  if (!card) return <p className="text-sm text-zinc-500">{msg ?? "Loading…"}</p>;
+  if (!card) return <p role="status" className="animate-pulse text-sm text-zinc-500">{msg ?? "Loading…"}</p>;
 
   return (
     <div className="space-y-5">

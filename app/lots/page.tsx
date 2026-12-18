@@ -66,8 +66,8 @@ export default function LotsPage() {
     }
   }
 
-  if (error) return <p className="text-red-600">{error}</p>;
-  if (!lots) return <p className="text-sm text-zinc-500">Loading lots…</p>;
+  if (error) return <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>;
+  if (!lots) return <p role="status" className="animate-pulse text-sm text-zinc-500">Loading lots…</p>;
 
   return (
     <div className="space-y-4">
