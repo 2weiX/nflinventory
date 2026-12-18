@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { EbayDrafts, type DraftRow } from "./EbayDrafts";
 
 const authHeader = async () => ({ authorization: `Bearer ${(await supabase.auth.getSession()).data.session?.access_token ?? ""}` });
 
@@ -17,6 +18,20 @@ export default function EbayPage() {
   const [state, setState] = useState<"loading" | "idle" | "working" | "error">("loading");
   const [message, setMessage] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Drafts | null>(null);
+  const [draftRows, setDraftRows] = useState<DraftRow[] | null>(null);
+  const [draftsError, setDraftsError] = useState<string | null>(null);
+
+  const loadDrafts = useCallback(async () => {
+    try {
+      const res = await fetch("/api/ebay/drafts", { headers: await authHeader() });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error();
+      setDraftRows((j as { drafts: DraftRow[] }).drafts ?? []);
+      setDraftsError(null);
+    } catch {
+      setDraftsError("Could not read your drafts.");
+    }
+  }, []);
 
   useEffect(() => {
     // the callback redirects back with ?ebay=<result>: show it instead of failing silently
@@ -27,6 +42,7 @@ export default function EbayPage() {
 
   const load = useCallback(async () => {
     setState("loading");
+    void loadDrafts();
     try {
       const res = await fetch("/api/ebay/status", { headers: await authHeader() });
       const j = await res.json().catch(() => ({}));
@@ -35,13 +51,13 @@ export default function EbayPage() {
       if ((j as Conn).connected) {
         // a draft deleted in Seller Hub must not linger here: re-check the local drafts against eBay
         const r = await fetch("/api/ebay/draft/refresh", { method: "POST", headers: await authHeader() }).catch(() => null);
-        if (r?.ok) setDrafts(await r.json());
+        if (r?.ok) { setDrafts(await r.json()); void loadDrafts(); } // dead drafts were just dropped: show what is left
       }
     } catch {
       setState("error");
       setMessage("Could not read the connection state.");
     }
-  }, []);
+  }, [loadDrafts]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -117,6 +133,7 @@ export default function EbayPage() {
         {message && <p className="text-sm text-red-700">{message}</p>}
         {state === "error" && !message && <p className="text-sm text-red-700">eBay is not configured on the server (missing EBAY_* settings).</p>}
       </div>
+      <EbayDrafts drafts={draftRows} error={draftsError} />
       <p className="text-xs text-zinc-500">
         The consent happens on ebay.com; this app only receives and stores the token, encrypted.
         Nothing here places orders or moves money.
