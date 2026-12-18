@@ -51,7 +51,7 @@ const activeList = (items: Live[], total = items.length) => `<?xml version="1.0"
 
 /** eBay + FX faked at fetch. pages: the offers per inventory page (page i = GET /inventory_item offset i*PAGE_SIZE); each offer's sku
  *  becomes an inventory item and is answered by GET /offer?sku=. noOffer: extra inventory items (on page 0) whose SKU has no offer. */
-function net(pages: Offer[][], opts: { rate?: number | null; hasNext?: boolean; titles?: boolean; noOffer?: string[]; live?: Live[][]; liveTotal?: number; tradingStatus?: number; specs?: Record<string, [string, string][]> } = {}) {
+function net(pages: Offer[][], opts: { rate?: number | null; hasNext?: boolean; titles?: boolean; noOffer?: string[]; live?: Live[][]; liveTotal?: number; tradingStatus?: number; specs?: Record<string, [string, string][]>; gallery?: Record<string, string> } = {}) {
   const calls: string[] = [];
   const tradingHeaders: Record<string, string>[] = [];
   const tradingBodies: string[] = [];
@@ -70,7 +70,8 @@ function net(pages: Offer[][], opts: { rate?: number | null; hasNext?: boolean; 
         const id = /<ItemID>([^<]*)<\/ItemID>/.exec(body)?.[1] ?? "";
         const pairs = (opts.specs?.[id] ?? []) as [string, string][];
         const xml = pairs.map(([n, v]) => `<NameValueList><Name>${n}</Name><Value>${v}</Value></NameValueList>`).join("");
-        return new Response(`<?xml version="1.0"?><GetItemResponse><Ack>Success</Ack><Item><ItemSpecifics>${xml}</ItemSpecifics></Item></GetItemResponse>`, { status: 200 });
+        const gallery = opts.gallery?.[id] ? `<PictureDetails><GalleryURL>${opts.gallery[id]}</GalleryURL></PictureDetails>` : "";
+        return new Response(`<?xml version="1.0"?><GetItemResponse><Ack>Success</Ack><Item>${gallery}<ItemSpecifics>${xml}</ItemSpecifics></Item></GetItemResponse>`, { status: 200 });
       }
       if (opts.tradingStatus) return new Response("<Err/>", { status: opts.tradingStatus });
       const pageNo = Number(/<PageNumber>(\d+)</.exec(body)?.[1]);
@@ -266,6 +267,15 @@ test("eBay ItemSpecifics fill the card identity: player, number, year, set, bran
   assert.equal(c.is_rookie, true); // from the title
 });
 
+test("the listing's gallery photo lands on the card as photo_url (fill only when empty)", async () => {
+  const u = memDb();
+  await importListings("u1", { db: u.db, env, fetch: net([], {
+    live: [[{ id: "701", sku: "P-1", title: "#9 Bijan Robinson Rookie", price: "10.00", cur: "EUR" }]],
+    specs: { "701": [["Spieler/Sportler", "Bijan Robinson"]] },
+    gallery: { "701": "https://i.ebayimg.com/images/g/abc/s-l1600.jpg" },
+  }).f });
+  assert.equal(u.tables.cards[0].photo_url, "https://i.ebayimg.com/images/g/abc/s-l1600.jpg");
+});
 test("a failed GetItem costs the item its specs, not the run: the title parse still fills the shell", async () => {
   const m = memDb({ cards: [{ id: "shell3", user_id: "u1", card_number: "", player_names: "", unverified: true, notes: "Imported from eBay (SKU X-9, listing 502)." }] });
   m.tables.listings.push({ id: "L3", user_id: "u1", card_id: "shell3", channel: "ebay", external_id: "502", status: "active", price_cents: null, format: "fixed_price", title: "t" });

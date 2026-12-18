@@ -533,8 +533,8 @@ function MatchButton({ v, matching, onMatch }: Pick<RowProps, "v" | "matching" |
 const userIdOf = (c: Card) => (c as Card & { user_id?: string }).user_id ?? null;
 
 /** Card photo tile (front). No photo base, no user, or a missing file: a plain placeholder, never a broken image. */
-function Thumb({ cardId, userId, label, className }: { cardId: string; userId: string | null; label: string; className: string }) {
-  const src = cardPhotoUrls(process.env.NEXT_PUBLIC_PHOTO_BASE_URL, userId, cardId)?.front ?? null;
+function Thumb({ cardId, userId, label, className, photoUrl }: { cardId: string; userId: string | null; label: string; className: string; photoUrl?: string | null }) {
+  const src = cardPhotoUrls(process.env.NEXT_PUBLIC_PHOTO_BASE_URL, userId, cardId)?.front ?? photoUrl ?? null;
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [src]);
   if (!src || failed) return <span aria-hidden className={`${className} grid place-items-center rounded-md border border-dashed border-brand-200 bg-brand-50 text-lg text-brand-300`}>🏈</span>;
@@ -564,7 +564,7 @@ function InventoryCard({ v, userId, checked, onToggle, matching, onMatch, onMatc
       <label className="-m-0.5 flex size-10 shrink-0 items-start justify-center pt-2.5" title={v.inLot ? LOT_HINT : ""}>
         <input type="checkbox" className="size-5" aria-label={`Select ${v.player} #${v.cardNumber}`} checked={checked} onChange={onToggle} />
       </label>
-      <Link href={v.href} tabIndex={-1} aria-hidden className="shrink-0"><Thumb cardId={v.id} userId={userId} label={v.player} className="h-24 w-[4.25rem]" /></Link>
+      <Link href={v.href} tabIndex={-1} aria-hidden className="shrink-0"><Thumb cardId={v.id} userId={userId} label={v.player} className="h-24 w-[4.25rem]" photoUrl={v.photoUrl} /></Link>
       <div className="min-w-0 flex-1">
         <Link href={v.href} className="block min-h-10 py-1">
           <span className="block break-words font-semibold text-brand-900">{v.player}{v.qty && <span className="ml-1.5 tabular-nums text-zinc-600">×{v.qty}</span>}</span>
@@ -596,7 +596,7 @@ function InventoryTableRow({ v, userId, checked, onToggle, matching, onMatch, on
       </td>
       <td className="whitespace-nowrap p-2">
         <Link href={v.href} className="flex items-center gap-3 pointer-coarse:py-1">
-          <Thumb cardId={v.id} userId={userId} label={v.player} className="h-14 w-10 shrink-0" />
+          <Thumb cardId={v.id} userId={userId} label={v.player} className="h-14 w-10 shrink-0" photoUrl={v.photoUrl} />
           <span><span className="block font-semibold text-brand-800 hover:underline">#{v.cardNumber}</span><span className="block text-xs text-zinc-600">{v.setLine}</span></span>
         </Link>
       </td>

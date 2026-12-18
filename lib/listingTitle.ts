@@ -45,7 +45,7 @@ export function parseListingTitle(raw: string | null | undefined): ParsedTitle {
 /** eBay ItemSpecifics -> card fields. His site is eBay.de, so the names arrive in German; EN aliases cover the rest. */
 export type CardSpecs = {
   player?: string; cardNumber?: string; year?: number; set?: string; brand?: string; team?: string;
-  parallel?: string; subset?: string; serialTo?: number; isAuto?: boolean; isPatch?: boolean;
+  parallel?: string; subset?: string; serialTo?: number; isAuto?: boolean; isPatch?: boolean; photo?: string;
 };
 
 const ALIASES: Record<keyof CardSpecs, string[]> = {
@@ -60,6 +60,7 @@ const ALIASES: Record<keyof CardSpecs, string[]> = {
   serialTo: ["print run", "auflage"],
   isAuto: ["autographed", "mit autogramm"],
   isPatch: [],
+  photo: [],
 };
 
 const first = (specs: Record<string, string>, names: string[]): string | undefined => {

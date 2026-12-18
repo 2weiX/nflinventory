@@ -157,7 +157,7 @@ export default function CardPage() {
         {!isNew && <div className="lg:hidden"><SalesBox mobile cardId={id} lotId={(card as Card).lot_id ?? null} cost={card.cost_cents} sales={sales} onChange={(s) => { setSales(s); if (s.length) set("status", "sold"); }} /></div>}
 
         {!isNew && (
-          <CardPhotos userId={(card as Card & { user_id?: string }).user_id} cardId={id} label={`${card.player_names} ${card.set_name ?? ""}`.replace(/\s+/g, " ").trim()} />
+          <CardPhotos userId={(card as Card & { user_id?: string }).user_id} cardId={id} photoUrl={(card as Card & { photo_url?: string | null }).photo_url} label={`${card.player_names} ${card.set_name ?? ""}`.replace(/\s+/g, " ").trim()} />
         )}
 
         <Section title="Card">
@@ -492,11 +492,11 @@ function SalesBox({ mobile, cardId, lotId, cost, sales, onChange }: { mobile?: b
 
 /** Front and back photos side by side (stacked on a phone). A missing photo, or no photo URL at all, is a plain
  * labelled box, never a broken image icon. */
-function CardPhotos({ userId, cardId, label }: { userId: string | null | undefined; cardId: string; label: string }) {
+function CardPhotos({ userId, cardId, label, photoUrl }: { userId: string | null | undefined; cardId: string; label: string; photoUrl?: string | null }) {
   const urls = cardPhotoUrls(process.env.NEXT_PUBLIC_PHOTO_BASE_URL, userId, cardId);
   return (
     <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
-      <CardPhoto src={urls?.front ?? null} side="front" label={label} />
+      <CardPhoto src={urls?.front ?? photoUrl ?? null} side="front" label={label} />
       <CardPhoto src={urls?.back ?? null} side="back" label={label} />
     </div>
   );

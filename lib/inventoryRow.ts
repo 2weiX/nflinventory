@@ -21,6 +21,7 @@ export type RowView = {
   estimate: string;
   ebayCatalog: boolean;
   ebayTitle: string;
+  photoUrl: string | null;
 };
 
 export function rowView(g: Card[]): RowView {
@@ -43,6 +44,7 @@ export function rowView(g: Card[]): RowView {
     estimate: money(c.estimate_cents),
     ebayCatalog: !!c.ebay_epid,
     ebayTitle: c.ebay_catalog_title ?? "",
+    photoUrl: (c as Card & { photo_url?: string | null }).photo_url ?? null,
   };
 }
 

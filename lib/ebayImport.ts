@@ -102,7 +102,14 @@ async function tradingItemSpecs(token: string, f: FetchLike, origin: string, ite
   const xml = await res.text();
   const pairs: [string, string][] = [...xml.matchAll(/<NameValueList>\s*<Name>([^<]*)<\/Name>\s*<Value>([^<]*)<\/Value>/g)]
     .map((m) => [unxml(m[1]), unxml(m[2])]);
-  return pairs.length ? specsFromItemSpecifics(pairs) : undefined;
+  if (!pairs.length) return undefined;
+  const specs = specsFromItemSpecifics(pairs);
+  // the listing's own photo: GalleryURL first, then the full-size picture urls
+  const photo = /<GalleryURL>([^<]*)<\/GalleryURL>/.exec(xml)?.[1]
+    ?? [...xml.matchAll(/<PictureURL>([^<]*)<\/PictureURL>/g)].map((m) => unxml(m[1]))[0]
+    ?? null;
+  if (photo) specs.photo = unxml(photo);
+  return specs;
 }
 
 /** The owner's real live listings (Trading API, GetMyeBaySelling ActiveList; a read). The token goes in the IAF header only. */
@@ -247,6 +254,7 @@ function identityFor(o: Offer, title: string | null) {
     is_auto: sp.isAuto === true,
     is_patch: sp.isPatch === true,
     is_rookie: /rookie\b/i.test(title ?? "") || false,
+    photo_url: sp.photo ?? null,
   };
 }
 
@@ -334,13 +342,13 @@ async function importPage(offers: Offer[], userId: string, db: SupabaseClient, r
       // a shell is checked and healed regardless of whether the sku resolves: with an empty inventory no
       // shell's sku resolves, and the titles are the only identity these cards will ever get (live 18 Dec)
       const cardQ = await db.from("cards").select("id, unverified, card_number, player_names, notes, set_name, brand, team, parallel, subset, serial_to, is_auto, is_patch, is_rookie").eq("id", shellId).maybeSingle();
-      const card = (cardQ.data ?? null) as (ShellCheck & { year: number | null; set_name: string | null; brand: string | null; team: string | null; parallel: string | null; subset: string | null; serial_to: number | null; is_auto: boolean; is_patch: boolean; is_rookie: boolean }) | null;
+      const card = (cardQ.data ?? null) as (ShellCheck & { year: number | null; photo_url: string | null; set_name: string | null; brand: string | null; team: string | null; parallel: string | null; subset: string | null; serial_to: number | null; is_auto: boolean; is_patch: boolean; is_rookie: boolean }) | null;
       if (card) {
         // eBay's ItemSpecifics are the better source: a shell gets the full identity, a card that already
         // carries the title-parsed identity gets only its EMPTY fields filled - a hand edit is never overwritten.
         const id = identityFor(o, titleOf(o));
         const fill: Record<string, unknown> = {};
-        for (const f of ["card_number", "player_names", "year", "set_name", "brand", "team", "parallel", "subset", "serial_to"] as const) {
+        for (const f of ["card_number", "player_names", "year", "set_name", "brand", "team", "parallel", "subset", "serial_to", "photo_url"] as const) {
           const v = id[f];
           if ((v === null || v === "" || v === undefined) === false && (card[f] == null || card[f] === "")) fill[f] = v;
         }
