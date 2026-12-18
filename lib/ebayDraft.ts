@@ -476,3 +476,94 @@ export async function releaseDraft(cardId: string, userId: string, deps: Deps): 
   if (delErr) throw new DraftError("save_failed", `The eBay offer is gone, but deleting the local draft row failed: ${delErr.message}`);
   return { released: true, ebayOfferDeleted };
 }
+
+// --- S27: manage a draft from the app (edit / delete) ---------------------------------------------------
+
+export type OwnDraft = { id: string; card_id: string; external_id: string | null; price_cents: number | null; title: string | null };
+
+/** The signed-in user's own eBay draft listing, or a not_found. Ownership is checked in the query itself (user_id + channel + status). */
+export async function ownDraft(listingId: string, userId: string, db: SupabaseClient): Promise<OwnDraft> {
+  const { data, error } = await db.from("listings").select("id, card_id, external_id, price_cents, title")
+    .eq("id", listingId).eq("user_id", userId).eq("channel", "ebay").eq("status", "draft").maybeSingle();
+  if (error) throw new DraftError("save_failed", error.message);
+  if (!data) throw new DraftError("not_found", "That eBay draft was not found.");
+  return data as OwnDraft;
+}
+
+export type UpdateDraftChanges = { price_cents?: number; title?: string };
+export type UpdateResult = { updated: true; priceUsdCents: number | null; warnings: string[] };
+
+/** Fields eBay returns on a GET but does not take on a PUT. */
+const OFFER_READ_ONLY = ["offerId", "status", "listing"] as const;
+
+/**
+ * Edit an UNPUBLISHED offer: GET it, change price (euro cents -> USD at the daily rate) and/or title, PUT the full body
+ * back, then update the local row. A PUBLISHED (or otherwise non-draft) offer is refused untouched. Never publishes.
+ * The card is resolved (and proven the user's) first. eBay keeps the listing title on the inventory item, not the offer, so a
+ * title edit GETs the item and PUTs it back whole with product.title changed; if eBay has no such item the edit is refused.
+ */
+export async function updateDraft(listingId: string, userId: string, changes: UpdateDraftChanges, deps: Deps): Promise<UpdateResult> {
+  const { price_cents: price, title: rawTitle } = changes;
+  const title = rawTitle?.trim();
+  if (price === undefined && title === undefined) throw new DraftError("no_price", "Nothing to change: give a price or a title.");
+  if (price !== undefined && (!Number.isSafeInteger(price) || price <= 0)) throw new DraftError("no_price", "The price must be more than zero.");
+  if (title !== undefined && (title === "" || title.length > 80)) throw new DraftError("no_price", "The title must be 1 to 80 characters (eBay's limit).");
+
+  const row = await ownDraft(listingId, userId, deps.db);
+  if (!row.external_id) throw new DraftError("not_found", "This draft has no eBay offer to edit.");
+  const { data: card, error: cardErr } = await deps.db.from("cards").select("id").eq("id", row.card_id).eq("user_id", userId).maybeSingle();
+  if (cardErr) throw new DraftError("save_failed", cardErr.message);
+  if (!card) throw new DraftError("not_found", "The card for this draft was not found.");
+  const sku = skuFor((card as { id: string }).id);
+  const conn = await connection(userId, deps);
+  const { f, base, warnings } = conn;
+  const headers = { authorization: `Bearer ${await conn.access()}`, "content-type": "application/json", "content-language": "en-US", "accept-language": "en-US" };
+  const url = `${base}/offer/${encodeURIComponent(row.external_id)}`;
+
+  const live = await ebayFetch(url, { method: "GET", headers }, f, deps.sleep, { allow404: true });
+  if (live.status === 404) throw new DraftError("not_found", "This draft no longer exists on eBay (deleted in Seller Hub). Reload the page to clear it.");
+  const offer = live.body as Record<string, unknown> | null;
+  if (!offer || typeof offer !== "object") throw new DraftError("ebay_error", "eBay returned no offer to edit.");
+  if (!isDraftStatus(offer as OfferRow)) {
+    throw new DraftError("ebay_error", `This offer is ${typeof offer.status === "string" ? offer.status : "not a draft"} on eBay, not a draft. Edit it in Seller Hub; nothing was changed.`);
+  }
+
+  const next: Record<string, unknown> = { ...offer };
+  for (const k of OFFER_READ_ONLY) delete next[k];
+  let priceUsdCents: number | null = null;
+  if (price !== undefined) {
+    const rate = await eurUsdRate(f).catch(() => null); // the rate is never guessed
+    if (!rate) throw new DraftError("ebay_error", "The euro/dollar reference rate is unavailable right now - try again in a moment.");
+    priceUsdCents = eurToUsdCents(price, rate.rate);
+    const summary = (offer.pricingSummary ?? {}) as Record<string, unknown>;
+    next.pricingSummary = { ...summary, price: { value: (priceUsdCents / 100).toFixed(2), currency: "USD" } };
+  }
+
+  // read the inventory item before any write, so a missing item refuses the whole edit instead of half-applying it
+  let item: Record<string, unknown> | null = null;
+  const itemUrl = `${base}/inventory_item/${encodeURIComponent(sku)}`;
+  if (title !== undefined) {
+    const got = await ebayFetch(itemUrl, { method: "GET", headers }, f, deps.sleep, { allow404: true });
+    item = got.status === 404 ? null : (got.body as Record<string, unknown> | null);
+    if (!item || typeof item !== "object") throw new DraftError("ebay_error", "eBay has no inventory item for this draft, so its title cannot be changed. Nothing was changed.");
+  }
+
+  if (price !== undefined) await ebayFetch(url, { method: "PUT", headers, body: JSON.stringify(next) }, f, deps.sleep);
+  if (item && title !== undefined) {
+    const product = (item.product ?? {}) as Record<string, unknown>;
+    await ebayFetch(itemUrl, { method: "PUT", headers, body: JSON.stringify({ ...item, product: { ...product, title } }) }, f, deps.sleep);
+  }
+
+  const patch: Record<string, unknown> = {};
+  if (price !== undefined) patch.price_cents = price;
+  if (title !== undefined) patch.title = title;
+  const { error } = await deps.db.from("listings").update(patch).eq("id", row.id).eq("user_id", userId);
+  if (error) throw new DraftError("save_failed", `eBay took the change, but saving it here failed: ${error.message}`);
+  return { updated: true, priceUsdCents, warnings };
+}
+
+/** Delete one of the user's draft listings (eBay offer first, then the local row) through releaseDraft. */
+export async function deleteOwnDraft(listingId: string, userId: string, deps: Deps): Promise<ReleaseResult> {
+  const row = await ownDraft(listingId, userId, deps.db);
+  return releaseDraft(row.card_id, userId, deps);
+}
