@@ -4,7 +4,9 @@
 // route reads only card-photos/<auth.uid>/<cardId>/, a missing file is a 404.
 // Import photos (cards.photo_url, an eBay CDN url) stay a separate, public path.
 
-import { createClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { userFromRequest } from "@/lib/ebayServer";
+import { photoTokenUser } from "@/lib/photoToken.ts";
 import { harnessMcpUrl } from "@/lib/harnessUrl.ts";
 
 export const dynamic = "force-dynamic";
@@ -32,22 +34,32 @@ const load = (env: Record<string, string | undefined>, f: typeof fetch = fetch) 
   });
 
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (!url || !key) return new Response("Not configured.", { status: 503 });
-  const db = createClient(url, key, { auth: { persistSession: false } });
-  const token = req.headers.get("authorization") ?? "";
-  const { data } = await db.auth.getUser(token.replace(/^Bearer\s+/i, ""));
-  if (!data?.user) return new Response("Not signed in.", { status: 401 });
-
   const { id } = await ctx.params;
+  const q = new URL(req.url).searchParams;
+  // two ways in: the Bearer header, or `pt` - a signed expiring token (a browser <img> cannot send a header)
+  let userId: string;
+  let db: SupabaseClient | null = null;
+  const pt = q.get("pt");
+  if (pt) {
+    const who = photoTokenUser(pt);
+    if (!who) return new Response("Bad or expired photo token.", { status: 401 });
+    userId = who;
+  } else {
+    const user = await userFromRequest(req);
+    if (!user) return new Response("Not signed in.", { status: 401 });
+    userId = user.userId;
+    db = user.db;
+  }
   if (!/^[0-9a-fA-F-]{36}$/.test(id)) return new Response("Bad card id.", { status: 400 });
-  // ownership: under the caller's RLS a card they cannot see is a 404, never a leak
-  const { data: rows } = await db.from("cards").select("id").eq("id", id).limit(1);
-  if (!rows?.length) return new Response("Not found.", { status: 404 });
+  if (db) {
+    // ownership under the caller's RLS: a card they cannot see is a 404, never a leak.
+    // (the pt path has no session; the harness serves only files under card-photos/<userId>/.)
+    const { data: rows } = await db.from("cards").select("id").eq("id", id).limit(1);
+    if (!rows?.length) return new Response("Not found.", { status: 404 });
+  }
 
-  const side = new URL(req.url).searchParams.get("side") === "back" ? "back" : "front";
-  const r = await load(process.env)({ user: data.user.id, card_id: id, side });
+  const side = q.get("side") === "back" ? "back" : "front";
+  const r = await load(process.env)({ user: userId, card_id: id, side });
   if (!r?.ok || !r.image_b64) return new Response("Not found.", { status: 404 });
   const bytes = Buffer.from(r.image_b64 as string, "base64");
   return new Response(new Uint8Array(bytes), {

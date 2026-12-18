@@ -15,9 +15,16 @@ test("priceColumnBadge: comp -> c, list fallback -> l, nothing -> null", () => {
   assert.equal(priceColumnBadge({ comp_cents: null, list_price_cents: null }), null);
 });
 
+test("scpSearchUrl: search-products, identity words joined with + (#119)", () => {
+  assert.equal(
+    scpSearchUrl({ year: 2026, brand: "Topps", set_name: "Chrome", subset: null, player_names: "Jordan Love", card_number: "12", serial_to: 99, parallel: "Refractor", color: "Gold" }),
+    "https://www.sportscardspro.com/search-products?q=Jordan+Love+12+2026+Topps+Chrome+%2F99+Refractor+Gold",
+  );
+});
+
 test("scpSearchUrl skips blanks and encodes", () => {
   assert.equal(
-    scpSearchUrl({ year: 2026, brand: "Topps", set_name: "Chrome", subset: null, player_names: "J. Love & Co", card_number: "12" }),
-    "https://www.sportscardspro.com/search?q=2026%20Topps%20Chrome%20J.%20Love%20%26%20Co%2012",
+    scpSearchUrl({ set_name: "Chrome", subset: " ", player_names: "J. Love & Co", card_number: "12", parallel: "" }),
+    "https://www.sportscardspro.com/search-products?q=J.+Love+%26+Co+12+Chrome",
   );
 });
