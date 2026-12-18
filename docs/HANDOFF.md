@@ -1,3 +1,12 @@
+## 2026-12-18 15:1x · Ultron (builder wave) · S6b: backup restore
+Status: Done, merged to main (PR #105), gates re-run by the parent (572 tests, 0 fail).
+What changed (0.5.36):
+- POST /api/import/backup: accepts the JSON backup written by /api/export/backup and restores cards, listings, sales and value history.
+- ATOMIC: migration 0017 adds public.restore_backup(p_backup jsonb) (SECURITY INVOKER, RLS-stamped) - the duplicate check and all inserts run in ONE transaction; any conflict or failure rolls everything back. The refusal names the first conflicting ids per table.
+- The original ids and created_at are preserved. FK order respected (cards first).
+- The inventory page gains an "Import backup" control with a confirm step.
+OWNER ACTION: migration 0017 must be applied to the live project (dashboard SQL) before the restore endpoint answers; the merge CI ran it on the scratch database.
+
 ## 2026-12-18 14:3x · Ultron (builder wave) · S27b: the import walks inventory items, not the broken offers list
 Status: Done, merged to main (PR #104), gates re-run by the parent (564 tests, 0 fail, build OK).
 Diagnosis (live, 18 Dec): eBay's UNFILTERED GET /offer answers 400 errorId 25707 for this seller persistently, even with a clean inventory (three valid-SKU items, one draft offer, zero active listings verified via the Trading API). The per-SKU GET /offer?sku= works, and the inventory-item list works.
