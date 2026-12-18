@@ -26,6 +26,18 @@ test("rowView: one shape feeds both layouts", () => {
   assert.equal(v.ebayCatalog, false);
 });
 
+test("rowView: PRICE shows the comp, else the list price (flagged), else a dash", () => {
+  const comp = rowView([card("a", { comp_cents: 1250, list_price_cents: 900 })]);
+  assert.equal(comp.price, money(1250));
+  assert.equal(comp.priceIsList, false);
+  const list = rowView([card("a", { comp_cents: null, list_price_cents: 900 })]);
+  assert.equal(list.price, money(900));
+  assert.equal(list.priceIsList, true);
+  const none = rowView([card("a", { comp_cents: null, list_price_cents: null })]);
+  assert.equal(none.price, money(null));
+  assert.equal(none.priceIsList, false);
+});
+
 test("rowView: single card has no qty; lot, grading and catalog flags carry over", () => {
   const v = rowView([card("a", { lot_id: "L1", grading_candidate: "maybe", ebay_epid: "123", ebay_catalog_title: "T" })]);
   assert.equal(v.qty, null);

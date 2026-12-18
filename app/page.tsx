@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { cardPhotoUrls } from "@/lib/cardPhotos";
 import { supabase } from "@/lib/supabase";
 import { centsToInput, download, MONEY_HINT, money, toCents, toCsv } from "@/lib/format";
@@ -13,6 +13,7 @@ import {
 import { loadGuards, runDelete, runEdit, runMarkSold } from "@/lib/massRun";
 import EbayCatalogMatch from "@/components/EbayCatalogMatch";
 import { rowSelected, rowView, type RowView } from "@/lib/inventoryRow";
+import { runBulkPrice, unpricedIds } from "@/lib/bulkPrice";
 
 type SortKey = "estimate" | "player" | "number" | "newest";
 
@@ -55,6 +56,39 @@ export default function InventoryPage() {
   const [saleDate, setSaleDate] = useState(new Date().toISOString().slice(0, 10));
   const [massBusy, setMassBusy] = useState(false);
   const [massResult, setMassResult] = useState<{ title: string; summary: string; lines: string[]; ok: boolean } | null>(null);
+
+  const [pricing, setPricing] = useState<{ done: number; total: number } | null>(null);
+  const [priceMsg, setPriceMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const stopPricing = useRef(false);
+  const toPrice = useMemo(() => unpricedIds(cards ?? []), [cards]);
+
+  async function priceAll() {
+    const ids = toPrice;
+    if (!ids.length || pricing) return;
+    stopPricing.current = false;
+    setPriceMsg(null);
+    setPricing({ done: 0, total: ids.length });
+    try {
+      const { data } = await supabase.auth.getSession();
+      const r = await runBulkPrice(ids, {
+        fetchFn: fetch,
+        token: data.session?.access_token ?? "",
+        sleep: (ms) => new Promise((res) => setTimeout(res, ms)),
+        shouldStop: () => stopPricing.current,
+        onProgress: (done, total) => setPricing({ done, total }),
+      });
+      const parts = [`${r.priced} priced`];
+      if (r.skipped.length) parts.push(`${r.skipped.length} skipped (${[...new Set(r.skipped.map((s) => s.note))].slice(0, 3).join("; ")})`);
+      if (r.stopped) parts.push("stopped");
+      if (r.aborted) parts.push(`aborted: ${r.aborted}`);
+      setPriceMsg({ ok: !r.aborted && !r.skipped.length, text: parts.join(" · ") });
+    } catch (e) {
+      setPriceMsg({ ok: false, text: e instanceof Error ? e.message : "The pricing pass failed." });
+    } finally {
+      setPricing(null);
+      await reload();
+    }
+  }
 
   const reload = () => loadAllCards().then(setCards).catch((e) => setError(e.message));
   useEffect(() => { reload(); }, []);
@@ -284,10 +318,18 @@ export default function InventoryPage() {
               <button className="btn" onClick={() => setSelected(new Set())}>Clear</button>
             </>
           )}
+          {pricing ? (
+            <>
+              <span className="self-center text-zinc-600">Pricing {Math.min(pricing.done + 1, pricing.total)}/{pricing.total}…</span>
+              <button className="btn" onClick={() => { stopPricing.current = true; }}>Stop</button>
+            </>
+          ) : toPrice.length > 0 && <button className="btn" onClick={priceAll}>Price {toPrice.length} cards</button>}
           <button className="btn" onClick={() => setSelected(selectAllIds(allIds))} disabled={!allIds.length || selected.size === allIds.length}>Select all {allIds.length} filtered</button>
           <button className="btn" onClick={exportCsv}>Export CSV</button>
         </div>
       </div>
+
+      {priceMsg && <p className={`text-sm ${priceMsg.ok ? "text-emerald-700" : "text-red-600"}`}>{priceMsg.text}</p>}
 
       {lotMsg && (
         <p className={`text-sm ${lotMsg.ok ? "text-emerald-700" : "text-red-600"}`}>
@@ -544,6 +586,13 @@ function Thumb({ cardId, userId, label, className }: { cardId: string; userId: s
 
 const LOT_HINT = "In a lot (a mass action will skip it)";
 
+/** The PRICE column: the comp in bold brand colour, or (no comp yet) the owner's list price, muted. */
+function PriceText({ v, className = "" }: { v: RowView; className?: string }) {
+  return v.priceIsList
+    ? <span className={`${className} text-zinc-500`} title="your listing price">{v.price}</span>
+    : <b className={`${className} font-semibold text-brand-900`}>{v.price}</b>;
+}
+
 function Badges({ v }: { v: RowView }) {
   return (
     <>
@@ -573,7 +622,7 @@ function InventoryCard({ v, userId, checked, onToggle, matching, onMatch, onMatc
         </Link>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-1 text-sm">
           <span><Badges v={v} /></span>
-          <span className="tabular-nums"><b className="text-base text-brand-900">{v.price}</b> <span className="text-xs text-zinc-600">est. {v.estimate}</span></span>
+          <span className="tabular-nums"><PriceText v={v} className="text-base" /> <span className="text-xs text-zinc-600">est. {v.estimate}</span></span>
           {v.ebayCatalog && <span className="chip bg-emerald-50 text-emerald-700" title={v.ebayTitle}>catalog ✓</span>}
           {!v.ebayCatalog && <MatchButton v={v} matching={matching} onMatch={onMatch} />}
           <Link href={v.href} className="tap ml-auto rounded-lg bg-brand-50 px-3 font-medium text-brand-700">Open</Link>
@@ -607,7 +656,7 @@ function InventoryTableRow({ v, userId, checked, onToggle, matching, onMatch, on
       <td className="p-2">{v.variant}<GradeBadge v={v} /></td>
       <td className="p-2 text-right tabular-nums">{v.qty ? `×${v.qty}` : ""}</td>
       <td className="p-2"><Badges v={v} /></td>
-      <td className="p-2 text-right text-base font-semibold tabular-nums text-brand-900">{v.price}</td>
+      <td className="p-2 text-right text-base tabular-nums"><PriceText v={v} /></td>
       <td className="p-2 text-right tabular-nums text-zinc-600">{v.estimate}</td>
       <td className="p-2">{v.ebayCatalog ? <span className="chip bg-emerald-50 text-emerald-700" title={v.ebayTitle}>catalog ✓</span> : <MatchButton v={v} matching={matching} onMatch={onMatch} />}</td>
     </tr>
