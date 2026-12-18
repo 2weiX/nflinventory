@@ -1,3 +1,11 @@
+## 2026-12-18 12:0x · Ultron (builder wave) · S26/C024: confirm a catalog candidate from the listing itself
+Status: Done, merged to main (PR #100), gates re-run by the parent (551 tests, 0 fail).
+What changed (0.5.33):
+- The candidate confirm button renders for EVERY candidate; listing-derived ones read "Use this ePID (from listing)" and carry the photo on the row.
+- A listing-confirmed ePID appends a dated note on the card ("ePID confirmed from an eBay listing, not from the catalog"); resolved (catalog) confirmations stay unmarked.
+- Save logic extracted to lib/ebayConfirm.ts, the row to lib/ebayCandidateRow.ts (plain element functions, testable without a DOM).
+Evidence: discussion/claims/C024 (owner ruling 18 Dec: "we are just looking for a card LIKE my card").
+
 ## 2026-12-18 10:1x · Ultron (overnight sweep results merged) · S10 + S6 landed; design round 2 pending
 Status: S10 (mobile-at-a-show + home-screen install) and S6 (CSV exports + full JSON backup) merged from the overnight sweep - both reviewer-approved, gates re-run by the parent (540 tests, 0 fail). Design round 2 (story/s24-design-round-2) built its changes but the reviewer loop stalled on criteria outside the builder's reach (signed-in visual verification + deploy checks are the parent's job); the parent verifies and merges it next.
 Sweep log: /home/dennis/harness/overnight-sweep-2026-12-18.log. e2e probe: comps_refresh answered 42 priced asks for a test card (the C023 cc-mcp fix works live).
