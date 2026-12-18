@@ -70,6 +70,22 @@ export default function EbayPage() {
     else { setState("error"); setMessage(j.message ?? "Could not start the eBay connection."); }
   }, []);
 
+  const importListings = useCallback(async () => {
+    setState("working");
+    setMessage(null);
+    try {
+      const res = await fetch("/api/ebay/import-listings", { method: "POST", headers: await authHeader() });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setState("idle");
+        setMessage(`eBay import: ${j.imported} imported, ${j.linked} linked, ${j.skipped} skipped.${j.truncated ? " More offers exist than one run reads." : ""}${j.skipped ? ` ${(j.notes as string[]).slice(0, 3).join(" · ")}` : ""}`);
+      } else { setState("error"); setMessage(j.message ?? "The eBay import failed."); }
+    } catch {
+      setState("error");
+      setMessage("The eBay import failed.");
+    }
+  }, []);
+
   const dismiss = useCallback(async (id: string) => {
     await supabase.from("ebay_alerts").update({ resolved_at: new Date().toISOString() }).eq("id", id);
     setConn((c) => (c ? { ...c, alerts: (c.alerts ?? []).filter((a) => a.id !== id) } : c));
@@ -114,6 +130,13 @@ export default function EbayPage() {
             {drafts && drafts.failed > 0 && (
               <p className="text-sm text-amber-700">Could not check {drafts.failed} draft{drafts.failed === 1 ? "" : "s"} against eBay just now; they are unchanged.</p>
             )}
+            <button className="btn-primary" disabled={f} onClick={importListings}>
+              Import my eBay listings
+            </button>
+            <p className="text-xs text-zinc-500">
+              Reads your offers from eBay (nothing is published or changed there) and adds them here.
+              Running it again never creates duplicates.
+            </p>
             <button className="btn" disabled={f} onClick={connect}>
               Reconnect (new consent)
             </button>
@@ -130,7 +153,7 @@ export default function EbayPage() {
             </button>
           </>
         )}
-        {message && <p className="text-sm text-red-700">{message}</p>}
+        {message && <p className={`text-sm ${state === "error" || !message.startsWith("eBay import:") ? "text-red-700" : "text-emerald-700"}`}>{message}</p>}
         {state === "error" && !message && <p className="text-sm text-red-700">eBay is not configured on the server (missing EBAY_* settings).</p>}
       </div>
       <EbayDrafts drafts={draftRows} error={draftsError} />
