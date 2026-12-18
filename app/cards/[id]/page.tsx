@@ -45,6 +45,7 @@ export default function CardPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [loadedStatus, setLoadedStatus] = useState<Status | null>(null); // the status as stored, to spot a status change on save
   const [loadedAt, setLoadedAt] = useState<string | null>(null); // updated_at as loaded: the stale-row guard on save
+  const [ebayListing, setEbayListing] = useState<{ external_id: string | null; status: string; price_cents: number | null; format: string | null } | null>(null);
   const [loadedValues, setLoadedValues] = useState<ValueFields | null>(null); // the estimate/comp as stored, so a save only logs real changes
 
   useEffect(() => {
@@ -59,6 +60,10 @@ export default function CardPage() {
       setMoney({ cost: centsToInput(c.cost_cents), comp: centsToInput(c.comp_cents), estimate: centsToInput(c.estimate_cents), list: centsToInput(c.list_price_cents) });
     });
     supabase.from("sales").select("*").eq("card_id", id).order("sold_at").then(({ data }) => setSales((data as Sale[]) ?? []));
+    supabase.from("listings").select("external_id, status, price_cents, format").eq("card_id", id).eq("channel", "ebay").then(({ data }) => {
+      const rows = (data ?? []) as { external_id: string | null; status: string; price_cents: number | null; format: string | null }[];
+      setEbayListing(rows.find((l) => l.status === "active") ?? rows[0] ?? null);
+    });
   }, [id, isNew]);
 
   if (!card) return <p role="status" className="animate-pulse text-sm text-zinc-500">{msg ?? "Loading…"}</p>;
@@ -158,6 +163,14 @@ export default function CardPage() {
 
         {!isNew && (
           <CardPhotos userId={(card as Card & { user_id?: string }).user_id} cardId={id} photoUrl={(card as Card & { photo_url?: string | null }).photo_url} label={`${card.player_names} ${card.set_name ?? ""}`.replace(/\s+/g, " ").trim()} />
+        )}
+
+        {!isNew && ebayListing?.external_id && (
+          <p className="text-sm">
+            <a href={`https://www.ebay.de/itm/${ebayListing.external_id}`} target="_blank" rel="noreferrer" className="tap font-medium text-brand-700 underline">
+              eBay listing {ebayListing.status === "draft" ? "(draft)" : ""}{ebayListing.price_cents != null ? ` · ${centsToInput(ebayListing.price_cents)} €` : ""} ↗
+            </a>
+          </p>
         )}
 
         <Section title="Card">

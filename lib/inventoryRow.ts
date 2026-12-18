@@ -22,9 +22,11 @@ export type RowView = {
   ebayCatalog: boolean;
   ebayTitle: string;
   photoUrl: string | null;
+  ebayUrl: string | null;
+  ebayPrice: string | null;
 };
 
-export function rowView(g: Card[]): RowView {
+export function rowView(g: Card[], listing?: { external_id: string | null; price_cents: number | null } | null): RowView {
   const c = g[0];
   return {
     id: c.id,
@@ -45,6 +47,9 @@ export function rowView(g: Card[]): RowView {
     ebayCatalog: !!c.ebay_epid,
     ebayTitle: c.ebay_catalog_title ?? "",
     photoUrl: (c as Card & { photo_url?: string | null }).photo_url ?? null,
+    // the card's own eBay listing: a direct link plus its euro price (a bid-less auction's current price IS its start price)
+    ebayUrl: listing?.external_id ? `https://www.ebay.de/itm/${listing.external_id}` : null,
+    ebayPrice: listing?.price_cents != null ? money(listing.price_cents) : null,
   };
 }
 

@@ -16,6 +16,20 @@ import { rowSelected, rowView, type RowView } from "@/lib/inventoryRow";
 
 type SortKey = "estimate" | "player" | "number" | "newest";
 
+export type CardListing = { card_id: string; external_id: string | null; status: string; price_cents: number | null };
+
+async function loadEbayListings(): Promise<Map<string, CardListing>> {
+  const { data, error } = await supabase.from("listings").select("card_id, external_id, status, price_cents").eq("channel", "ebay");
+  if (error) throw error;
+  const m = new Map<string, CardListing>();
+  for (const l of (data ?? []) as CardListing[]) {
+    const prev = m.get(l.card_id);
+    // an active listing outranks a draft for the display link
+    if (!prev || (l.status === "active" && prev.status !== "active")) m.set(l.card_id, l);
+  }
+  return m;
+}
+
 async function loadAllCards(): Promise<Card[]> {
   const out: Card[] = [];
   for (let from = 0; ; from += 1000) {
@@ -56,7 +70,11 @@ export default function InventoryPage() {
   const [massBusy, setMassBusy] = useState(false);
   const [massResult, setMassResult] = useState<{ title: string; summary: string; lines: string[]; ok: boolean } | null>(null);
 
-  const reload = () => loadAllCards().then(setCards).catch((e) => setError(e.message));
+  const [listings, setListings] = useState<Map<string, CardListing> | null>(null);
+  const reload = () => {
+    loadAllCards().then(setCards).catch((e) => setError(e.message));
+    loadEbayListings().then(setListings).catch(() => setListings(new Map()));
+  };
   useEffect(() => { reload(); }, []);
 
   const sets = useMemo(
@@ -382,7 +400,7 @@ export default function InventoryPage() {
       )}
 
       {(() => {
-        const views = rows.map(rowView);
+        const views = rows.map((g) => rowView(g, listings?.get(g[0].id)));
         return (
           <>
             {/* phones: one card per row (below sm) */}
@@ -574,6 +592,7 @@ function InventoryCard({ v, userId, checked, onToggle, matching, onMatch, onMatc
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-1 text-sm">
           <span><Badges v={v} /></span>
           <span className="tabular-nums"><b className="text-base text-brand-900">{v.price}</b> <span className="text-xs text-zinc-600">est. {v.estimate}</span></span>
+          {v.ebayUrl && <a href={v.ebayUrl} target="_blank" rel="noreferrer" className="tap text-xs font-medium text-brand-700 underline" title="Your eBay listing">Listing{v.ebayPrice ? ` · ${v.ebayPrice}` : ""} ↗</a>}
           {v.ebayCatalog && <span className="chip bg-emerald-50 text-emerald-700" title={v.ebayTitle}>catalog ✓</span>}
           {!v.ebayCatalog && <MatchButton v={v} matching={matching} onMatch={onMatch} />}
           <Link href={v.href} className="tap ml-auto rounded-lg bg-brand-50 px-3 font-medium text-brand-700">Open</Link>
@@ -609,7 +628,11 @@ function InventoryTableRow({ v, userId, checked, onToggle, matching, onMatch, on
       <td className="p-2"><Badges v={v} /></td>
       <td className="p-2 text-right text-base font-semibold tabular-nums text-brand-900">{v.price}</td>
       <td className="p-2 text-right tabular-nums text-zinc-600">{v.estimate}</td>
-      <td className="p-2">{v.ebayCatalog ? <span className="chip bg-emerald-50 text-emerald-700" title={v.ebayTitle}>catalog ✓</span> : <MatchButton v={v} matching={matching} onMatch={onMatch} />}</td>
+      <td className="p-2">
+        {v.ebayUrl && <a href={v.ebayUrl} target="_blank" rel="noreferrer" className="tap text-xs font-medium text-brand-700 underline" title="Your eBay listing">Listing{v.ebayPrice ? ` · ${v.ebayPrice}` : ""} ↗</a>}
+        {v.ebayCatalog && <span className="chip bg-emerald-50 text-emerald-700" title={v.ebayTitle}>catalog ✓</span>}
+        {!v.ebayCatalog && <MatchButton v={v} matching={matching} onMatch={onMatch} />}
+      </td>
     </tr>
     {matching && <tr className="border-b border-zinc-100 bg-zinc-50"><td colSpan={9} className="p-3"><div className="max-w-xl"><EbayCatalogMatch cardId={v.id} alsoIds={v.ids} onConfirmed={() => { onMatch(null); onMatched(); }} /></div></td></tr>}
     </>
