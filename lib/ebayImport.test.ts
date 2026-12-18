@@ -18,12 +18,13 @@ function memDb(seed: { cards?: Row[]; listings?: Row[] } = {}) {
   const db = {
     from(table: string) {
       const filters: ((r: Row) => boolean)[] = [];
-      let op: "select" | "insert" | "update" = "select";
+      let op: "select" | "insert" | "update" | "delete" = "select";
       let patch: Row = {};
       const b: Record<string, unknown> = {};
       const run = () => {
         if (table === "ebay_tokens") return { data: { refresh_token_enc: encrypt("refresh-1", SECRET) }, error: null };
         if (op === "update") { for (const r of tables[table].filter((x) => filters.every((f) => f(x)))) Object.assign(r, patch); return { data: null, error: null }; }
+        if (op === "delete") { const gone = tables[table].filter((x) => filters.every((f) => f(x))); tables[table] = tables[table].filter((x) => !filters.every((f) => f(x))); return { data: gone, error: null }; }
         return { data: tables[table].filter((x) => filters.every((f) => f(x))), error: null };
       };
       b.select = () => b;
@@ -32,6 +33,7 @@ function memDb(seed: { cards?: Row[]; listings?: Row[] } = {}) {
       b.maybeSingle = async () => { const r = run(); return { data: Array.isArray(r.data) ? r.data[0] ?? null : r.data, error: null }; };
       b.insert = (row: Row) => { op = "insert"; patch = { id: `${table}-${++n}`, ...row }; tables[table].push(patch); return b; };
       b.update = (p: Row) => { op = "update"; patch = p; return b; };
+      b.delete = () => { op = "delete"; return b; };
       b.single = async () => ({ data: patch, error: null });
       b.then = (res: (v: unknown) => void) => res(op === "insert" ? { error: null } : run());
       return b;
@@ -49,10 +51,11 @@ const activeList = (items: Live[], total = items.length) => `<?xml version="1.0"
 
 /** eBay + FX faked at fetch. pages: the offers per inventory page (page i = GET /inventory_item offset i*PAGE_SIZE); each offer's sku
  *  becomes an inventory item and is answered by GET /offer?sku=. noOffer: extra inventory items (on page 0) whose SKU has no offer. */
-function net(pages: Offer[][], opts: { rate?: number | null; hasNext?: boolean; titles?: boolean; noOffer?: string[]; live?: Live[][]; liveTotal?: number; tradingStatus?: number } = {}) {
+function net(pages: Offer[][], opts: { rate?: number | null; hasNext?: boolean; titles?: boolean; noOffer?: string[]; live?: Live[][]; liveTotal?: number; tradingStatus?: number; specs?: Record<string, [string, string][]>; gallery?: Record<string, string> } = {}) {
   const calls: string[] = [];
   const tradingHeaders: Record<string, string>[] = [];
   const tradingBodies: string[] = [];
+  const listCalls: string[] = [];
   const rate = opts.rate === undefined ? 1.1 : opts.rate;
   const f = async (url: string, init?: RequestInit) => {
     calls.push(`${init?.method ?? "GET"} ${url}`);
@@ -63,9 +66,17 @@ function net(pages: Offer[][], opts: { rate?: number | null; hasNext?: boolean; 
       tradingHeaders.push(init?.headers as Record<string, string>);
       const body = String(init?.body);
       tradingBodies.push(body);
+      if (/<GetItemRequest/.test(body)) {
+        const id = /<ItemID>([^<]*)<\/ItemID>/.exec(body)?.[1] ?? "";
+        const pairs = (opts.specs?.[id] ?? []) as [string, string][];
+        const xml = pairs.map(([n, v]) => `<NameValueList><Name>${n}</Name><Value>${v}</Value></NameValueList>`).join("");
+        const gallery = opts.gallery?.[id] ? `<PictureDetails><GalleryURL>${opts.gallery[id]}</GalleryURL></PictureDetails>` : "";
+        return new Response(`<?xml version="1.0"?><GetItemResponse><Ack>Success</Ack><Item>${gallery}<ItemSpecifics>${xml}</ItemSpecifics></Item></GetItemResponse>`, { status: 200 });
+      }
       if (opts.tradingStatus) return new Response("<Err/>", { status: opts.tradingStatus });
       const pageNo = Number(/<PageNumber>(\d+)</.exec(body)?.[1]);
       const live = opts.live ?? [];
+      listCalls.push(`${init?.method ?? "GET"} ${url}`);
       return new Response(activeList(live[pageNo - 1] ?? [], opts.liveTotal ?? live.flat().length), { status: 200 });
     }
     if (url.includes("/oauth2/token")) return new Response('{"access_token":"at"}', { status: 200 });
@@ -90,7 +101,7 @@ function net(pages: Offer[][], opts: { rate?: number | null; hasNext?: boolean; 
   };
   return {
     f, calls, tradingHeaders, tradingBodies,
-    tradingCalls: () => calls.filter((c) => c.endsWith("/ws/api.dll")),
+    tradingCalls: () => listCalls, // the ActiveList calls only; GetItem rides the same endpoint and is not counted
     offerCalls: () => calls.filter((c) => c.includes("/sell/inventory/v1/offer")),
     itemCalls: () => calls.filter((c) => c.includes("/sell/inventory/v1/inventory_item")),
   };
@@ -134,7 +145,7 @@ test("foreign sku becomes a new unverified, empty card; another user's card id d
   assert.deepEqual([r.imported, r.linked, r.skipped], [2, 0, 0]);
   const created = tables.cards.filter((c) => c.user_id === "u1");
   assert.equal(created.length, 2);
-  for (const c of created) assert.deepEqual([c.player_names, c.card_number, c.unverified, c.set_name], ["", "", true, undefined]);
+  for (const c of created) assert.deepEqual([c.player_names, c.card_number, c.unverified, c.set_name], ["", "", true, null]);
   assert.match(String(created[0].notes), /MY-OWN-SKU/);
   assert.equal(tables.listings[0].title, "Title of MY-OWN-SKU", "the real eBay title is kept");
 });
@@ -171,6 +182,138 @@ test("an UNPUBLISHED offer is eBay's draft state and imports as a draft listing"
   assert.equal(tables.listings[0].status, "draft");
   assert.equal(tables.listings[0].external_id, "OD1");
   assert.equal(tables.listings[0].card_id, CARD);
+});
+
+test("the Trading source imports EUR prices natively (the owner's account currency); the inventory source refuses them", async () => {
+  const { db, tables } = memDb({ cards: [{ id: CARD, user_id: "u1" }] });
+  // Trading-shaped EUR listing: imports as-is, no USD conversion
+  const rEur = await importListings("u1", { db, env, fetch: net([], { live: [[{ id: "111", sku: SKU, price: "12.50", cur: "EUR" }]] }).f });
+  assert.equal(rEur.linked, 1);
+  assert.equal(tables.listings[0].price_cents, 1250); // euro cents, stored untouched
+  assert.equal(tables.listings[0].status, "active");
+  // inventory-API EUR offer (EBAY_US never speaks EUR): refused with a note
+  const m = memDb({ cards: [{ id: CARD, user_id: "u1" }] });
+  const rRef = await importListings("u1", { db: m.db, env, fetch: net([[offer({ sku: SKU, offerId: "OEUR2", status: "UNPUBLISHED", pricingSummary: { price: { value: "12.50", currency: "EUR" } } })]]).f });
+  assert.equal(rRef.linked + rRef.imported, 0);
+  assert.ok(rRef.notes.some((n) => n.includes("not supported")));
+});
+test("Seller-Hub SKUs that are card numbers link by normalized card number, and a shell card from a past import is repaired in place", async () => {
+  const { db, tables } = memDb({ cards: [
+    { id: CARD, user_id: "u1", card_number: "#RVA-FM" },        // his real card, hashtag+dashes
+    { id: "shell1", user_id: "u1", card_number: "", player_names: "", unverified: true, notes: "Imported from eBay (SKU RVA-FM, listing 301)." },
+  ] });
+  // the listing sits on the shell from a past run (the bug this repairs)
+  tables.listings.push({ id: "L1", user_id: "u1", card_id: "shell1", channel: "ebay", external_id: "301", status: "active", price_cents: null, format: "fixed_price", title: "Live title" });
+  const r = await importListings("u1", { db, env, fetch: net([], { live: [[{ id: "301", sku: "RVA-FM", price: "12.50", cur: "EUR" }]] }).f });
+  assert.equal(r.linked, 1);
+  const l = tables.listings.find((x) => x.external_id === "301");
+  assert.ok(l, "the listing row exists");
+  assert.equal(l?.card_id, CARD, "the listing moved to the real card");
+  assert.equal(tables.cards.find((c) => c.id === "shell1"), undefined, "the shell card is gone");
+  // a card-number sku with no uuid match creates no shell anymore: it links straight to the numbered card
+  const m = memDb({ cards: [{ id: "c82", user_id: "u1", card_number: "82" }] });
+  const r2 = await importListings("u1", { db: m.db, env, fetch: net([], { live: [[{ id: "302", sku: "#82", price: "5.00", cur: "EUR" }]] }).f });
+  assert.equal(r2.linked, 1);
+  assert.equal(m.tables.cards.length, 1, "no shell created");
+  assert.equal(m.tables.listings[0].card_id, "c82");
+  // a genuinely unknown sku still creates an unverified card (unchanged)
+  const u = memDb({ cards: [{ id: CARD, user_id: "u1", card_number: "#RVA-FM" }] });
+  const r3 = await importListings("u1", { db: u.db, env, fetch: net([], { live: [[{ id: "303", sku: "ZZ-Z9", price: "5.00", cur: "EUR" }]] }).f });
+  assert.equal(r3.imported, 1);
+  assert.equal(u.tables.cards.length, 2);
+});
+
+test("a listing title fills the new card's identity (number, player, year); a shell card gains it on re-import", async () => {
+  const u = memDb();
+  const r = await importListings("u1", { db: u.db, env, fetch: net([], { live: [[{ id: "401", sku: "NEW-1", title: "#41 Drake Maye Rookie Auto 2024 Panini", price: "9.99", cur: "EUR" }]] }).f });
+  assert.equal(r.imported, 1);
+  const c = u.tables.cards[0];
+  assert.equal(c.card_number, "41");
+  assert.equal(c.player_names, "Drake Maye");
+  assert.equal(c.year, 2024);
+  assert.equal(c.unverified, true);
+
+  // a shell from an earlier run gains the identity in place (no card created)
+  const m = memDb({ cards: [{ id: "shell2", user_id: "u1", card_number: "", player_names: "", unverified: true, notes: "Imported from eBay (SKU NEW-2, listing 402)." }] });
+  m.tables.listings.push({ id: "L2", user_id: "u1", card_id: "shell2", channel: "ebay", external_id: "402", status: "active", price_cents: null, format: "fixed_price", title: "t" });
+  const r2 = await importListings("u1", { db: m.db, env, fetch: net([], { live: [[{ id: "402", sku: "NEW-2", title: "#7 CJ Stroud Rookie 2023", price: "8.00", cur: "EUR" }]] }).f });
+  assert.equal(r2.linked, 1);
+  assert.equal(m.tables.cards.length, 1, "no new card");
+  const shell = m.tables.cards[0];
+  assert.equal(shell.card_number, "7");
+  assert.equal(shell.player_names, "CJ Stroud");
+  assert.equal(shell.year, 2023);
+});
+
+
+test("eBay ItemSpecifics fill the card identity: player, number, year, set, brand, team, parallel, subset, serial, auto, patch", async () => {
+  const u = memDb();
+  const r = await importListings("u1", { db: u.db, env, fetch: net([], {
+    live: [[{ id: "501", sku: "SP-1", title: "#82 KC Concepcion Rookie BOOKEND", price: "99.0", cur: "EUR" }]],
+    specs: { "501": [["Spieler/Sportler", "KC Concepcion"], ["Kartennummer", "82"], ["Saison", "2026"], ["Edition", "2026 Topps Midnight"], ["Hersteller", "Topps"], ["Team", "Cleveland Browns"], ["Parallel/Variante", "Equinox"], ["Kartenname", "Base"], ["Auflage", "20"], ["Mit Autogramm", "Nein"], ["Besonderheiten", "Mit Seriennummer"]] },
+  }).f });
+  assert.equal(r.imported, 1);
+  const c = u.tables.cards[0];
+  assert.equal(c.player_names, "KC Concepcion");
+  assert.equal(c.card_number, "82");
+  assert.equal(c.year, 2026);
+  assert.equal(c.set_name, "2026 Topps Midnight");
+  assert.equal(c.brand, "Topps");
+  assert.equal(c.team, "Cleveland Browns");
+  assert.equal(c.parallel, "Equinox");
+  assert.equal(c.subset, "Base");
+  assert.equal(c.serial_to, 20);
+  assert.equal(c.is_auto, false);
+  assert.equal(c.is_rookie, true); // from the title
+});
+
+test("the listing's gallery photo lands on the card as photo_url (fill only when empty)", async () => {
+  const u = memDb();
+  await importListings("u1", { db: u.db, env, fetch: net([], {
+    live: [[{ id: "701", sku: "P-1", title: "#9 Bijan Robinson Rookie", price: "10.00", cur: "EUR" }]],
+    specs: { "701": [["Spieler/Sportler", "Bijan Robinson"]] },
+    gallery: { "701": "https://i.ebayimg.com/images/g/abc/s-l1600.jpg" },
+  }).f });
+  assert.equal(u.tables.cards[0].photo_url, "https://i.ebayimg.com/images/g/abc/s-l1600.jpg");
+});
+test("a failed GetItem costs the item its specs, not the run: the title parse still fills the shell", async () => {
+  const m = memDb({ cards: [{ id: "shell3", user_id: "u1", card_number: "", player_names: "", unverified: true, notes: "Imported from eBay (SKU X-9, listing 502)." }] });
+  m.tables.listings.push({ id: "L3", user_id: "u1", card_id: "shell3", channel: "ebay", external_id: "502", status: "active", price_cents: null, format: "fixed_price", title: "t" });
+  const r = await importListings("u1", { db: m.db, env, fetch: net([], {
+    live: [[{ id: "502", sku: "X-9", title: "#12 C.J. Stroud Rookie Auto 2023", price: "5.00", cur: "EUR" }]],
+    tradingStatus: 0, specs: {},
+  }).f });
+  assert.equal(r.linked, 1);
+  const shell = m.tables.cards[0];
+  assert.equal(shell.player_names, "C.J. Stroud");
+  assert.equal(shell.card_number, "12");
+  assert.equal(shell.year, 2023);
+});
+
+test("a card that already has the title-parsed identity gains the EMPTY attribute fields from ItemSpecifics; a hand edit is never overwritten", async () => {
+  // the card has player+number from the title pass, but no set/team/parallel
+  const m = memDb({ cards: [{ id: "c1", user_id: "u1", card_number: "82", player_names: "KC Concepcion", year: 2026, unverified: true, notes: "Imported from eBay (SKU 82, listing 601)." }] });
+  m.tables.listings.push({ id: "L6", user_id: "u1", card_id: "c1", channel: "ebay", external_id: "601", status: "active", price_cents: 9900, format: "fixed_price", title: "t" });
+  const r = await importListings("u1", { db: m.db, env, fetch: net([], {
+    live: [[{ id: "601", sku: "82", title: "#82 KC Concepcion Rookie BOOKEND", price: "99.0", cur: "EUR" }]],
+    specs: { "601": [["Spieler/Sportler", "KC Concepcion"], ["Kartennummer", "82"], ["Edition", "2026 Topps Midnight"], ["Hersteller", "Topps"], ["Team", "Cleveland Browns"], ["Parallel/Variante", "Equinox"], ["Kartenname", "Base"], ["Auflage", "20"]] },
+  }).f });
+  assert.equal(r.linked, 1);
+  const c = m.tables.cards[0];
+  assert.equal(c.player_names, "KC Concepcion", "the existing player is kept");
+  assert.equal(c.set_name, "2026 Topps Midnight");
+  assert.equal(c.brand, "Topps");
+  assert.equal(c.team, "Cleveland Browns");
+  assert.equal(c.parallel, "Equinox");
+  assert.equal(c.subset, "Base");
+  assert.equal(c.serial_to, 20);
+  // the second run changes nothing (idempotent)
+  const r2 = await importListings("u1", { db: m.db, env, fetch: net([], {
+    live: [[{ id: "601", sku: "82", title: "#82 KC Concepcion Rookie BOOKEND", price: "99.0", cur: "EUR" }]],
+    specs: { "601": [["Edition", "2026 Topps Midnight"], ["Team", "Cleveland Browns"]] },
+  }).f });
+  assert.equal(r2.linked, 1);
+  assert.equal(r2.healed, 0);
 });
 
 test("a missing eBay title is reported and the row falls back to sku + offer id", async () => {
@@ -301,8 +444,13 @@ test("a Trading failure is a warning, the inventory source still imports; a non-
   assert.equal(down.imported, 1);
   assert.equal(down.warnings.length, 1);
   assert.match(down.warnings[0], /Live listings could not be read/);
+  // Trading prices are the owner's account currency: EUR imports natively now (live 18 Dec), a third currency is still refused
   const eur = await importListings("u1", { db: memDb().db, env, fetch: net([], { live: [[{ id: "9", sku: "E1", cur: "EUR" }]] }).f });
-  assert.deepEqual([eur.imported, eur.skipped], [0, 1]);
+  assert.deepEqual([eur.imported, eur.skipped], [1, 0]);
+  assert.equal(eur.notes.length, 0);
+  const gbp = await importListings("u1", { db: memDb().db, env, fetch: net([], { live: [[{ id: "10", sku: "E2", cur: "GBP" }]] }).f });
+  assert.deepEqual([gbp.imported, gbp.skipped], [0, 1]);
+  assert.ok(gbp.notes.some((n) => n.includes("GBP")));
 });
 
 test("inventory pass is drafts only: ACTIVE and PUBLISHED-with-listing offers are ignored, and a draft row that Trading finds live is updated in place", async () => {

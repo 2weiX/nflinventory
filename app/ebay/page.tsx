@@ -87,7 +87,8 @@ export default function EbayPage() {
       const j = await res.json().catch(() => ({}));
       if (res.ok) {
         setState("idle");
-        setMessage(`eBay import: ${j.imported} imported, ${j.linked} linked, ${j.skipped} skipped.${j.truncated ? " More offers exist than one run reads." : ""}${j.skipped ? ` ${(j.notes as string[]).slice(0, 3).join(" · ")}` : ""}`);
+        const v = process.env.NEXT_PUBLIC_VERSION ?? (document.documentElement.dataset.version ?? "");
+      setMessage(`eBay import (v${v}): ${j.imported} imported, ${j.linked} linked, ${j.skipped} skipped.${j.healed ? ` ${j.healed} cards got their eBay identity.` : ""}${j.truncated ? " More offers exist than one run reads." : ""}${j.skipped ? ` ${(j.notes as string[]).slice(0, 6).join(" · ")}` : ""}`);
       } else { setState("error"); setMessage(j.message ?? "The eBay import failed."); }
     } catch {
       setState("error");
