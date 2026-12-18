@@ -60,7 +60,7 @@ export default function CardPage() {
     supabase.from("sales").select("*").eq("card_id", id).order("sold_at").then(({ data }) => setSales((data as Sale[]) ?? []));
   }, [id, isNew]);
 
-  if (!card) return <p className="text-sm text-zinc-500">{msg ?? "Loading…"}</p>;
+  if (!card) return <p role="status" className="animate-pulse text-sm text-zinc-500">{msg ?? "Loading…"}</p>;
 
   const set = <K extends keyof CardDraft>(k: K, v: CardDraft[K]) => setCard({ ...card, [k]: v });
 
@@ -316,19 +316,19 @@ function PricingPanel({ cardId, onApplied }: { cardId: string; onApplied: (comp:
         {state.kind === "loading" ? "Looking up prices…" : "Pricing"}
       </button>
       {p && (
-        <div className="card space-y-2 p-3 text-sm">
-          <div><div className="text-xs font-semibold text-zinc-500">Sold</div><div>{p.sold.note}</div></div>
+        <div className="card divide-y divide-zinc-100 p-3 text-sm [&>*]:py-2.5 [&>:first-child]:pt-0 [&>:last-child]:pb-0">
+          <div><div className="mb-0.5 text-xs font-semibold text-zinc-500">Sold</div><div>{p.sold.note}</div></div>
           <div>
-            <div className="text-xs font-semibold text-zinc-500">Platform estimate</div>
+            <div className="mb-0.5 text-xs font-semibold text-zinc-500">Platform estimate</div>
             {p.estimates.length ? p.estimates.map((e) => (
               <div key={e.key} className="space-y-1">
                 <span className="block text-xs text-zinc-500">{e.method}</span>
                 <button disabled={busy} className="btn w-full justify-between tabular-nums text-sky-700" onClick={() => apply(e.key === "strict" ? "estimate_strict" : "estimate_relaxed")}><span>{money(e.cents)}</span><span>→ est.</span></button>
               </div>
-            )) : <div>{p.cc_error ?? "no platform estimate on file"}</div>}
+            )) : <div><span className="text-zinc-500">{p.cc_error ?? "No platform estimate on file."}</span></div>}
           </div>
           <div>
-            <div className="text-xs font-semibold text-zinc-500">eBay asks{p.asks ? ` · ${TIER_WORDS[p.asks.tier]}` : ""}</div>
+            <div className="mb-0.5 text-xs font-semibold text-zinc-500">eBay asks{p.asks ? ` · ${TIER_WORDS[p.asks.tier]}` : ""}</div>
             {p.asks ? (
               <>
                 {p.asks.comps.map((c, i) => (
@@ -341,17 +341,18 @@ function PricingPanel({ cardId, onApplied }: { cardId: string; onApplied: (comp:
                   Use {money(p.asks.median_cents)} → {p.asks.tier === "exact" ? "comp" : "est."}
                 </button>
               </>
-            ) : <div>{p.asks_error ?? "no active listings found"}</div>}
+            ) : <div className="text-zinc-500">{p.asks_error ?? "No active listings found."}</div>}
           </div>
           <div>
-            <div className="text-xs font-semibold text-zinc-500">PSA 10</div>
+            <div className="mb-0.5 text-xs font-semibold text-zinc-500">PSA 10</div>
             <div>{p.psa10.cents !== null ? `${money(p.psa10.cents)}${p.psa10.estimated ? " (estimate)" : ""}` : p.psa10.note}</div>
           </div>
           <p className="text-xs text-zinc-500">{p.rate_note}</p>
         </div>
       )}
-      {state.kind === "ready" && state.note && <p className="text-xs text-emerald-700">{state.note}</p>}
-      {state.kind === "error" && <p className="text-xs text-red-600">{state.message}</p>}
+      {state.kind === "loading" && <p role="status" className="animate-pulse text-xs text-zinc-500">Asking eBay and the platform estimate…</p>}
+      {state.kind === "ready" && state.note && <p role="status" className="text-xs text-emerald-700">{state.note}</p>}
+      {state.kind === "error" && <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800">{state.message}</p>}
     </div>
   );
 }
@@ -405,7 +406,7 @@ function EbayDraftButton({ cardId }: { cardId: string }) {
       </button>
       {releaseMsg && <p className="text-xs text-zinc-600">{releaseMsg}</p>}
       {state.kind === "done" && (
-        <p className="text-xs text-emerald-700">
+        <p role="status" className="text-xs text-emerald-700">
           {state.already ? "A draft already exists for this card. " : "Draft created. "}
           <a className="underline" href={state.draftsUrl} target="_blank" rel="noreferrer">Open Seller Hub drafts ↗</a> to add photos and check it.
         </p>
@@ -415,7 +416,7 @@ function EbayDraftButton({ cardId }: { cardId: string }) {
           Connect your eBay account first. <button className="underline" onClick={connect}>Connect eBay</button>
         </p>
       )}
-      {state.kind === "error" && <p className="text-xs text-red-600">{state.message}</p>}
+      {state.kind === "error" && <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800">{state.message}</p>}
     </div>
   );
 }

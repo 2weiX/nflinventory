@@ -123,7 +123,7 @@ export default function EntryPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-semibold">Quick entry</h1>
+        <h1 className="text-lg font-semibold">Quick entry</h1>
         <p className="text-sm text-zinc-500">
           Type set, card number and a word about the parallel, row after row. Enter moves down, Tab moves right. Paste rows from your sheet into any cell.
         </p>
@@ -158,7 +158,7 @@ export default function EntryPage() {
 
       <div className="flex flex-wrap items-center gap-3">
         <button onClick={submit} disabled={busy || filled.length === 0 || missing > 0}
-          className="min-h-10 rounded-md bg-zinc-900 px-4 py-2 text-sm text-white disabled:opacity-40 max-sm:w-full pointer-fine:min-h-0">
+          className="btn-primary max-sm:w-full max-sm:justify-center">
           {busy ? "Working…" : `Add ${filled.length} row${filled.length === 1 ? "" : "s"}`}
         </button>
         <button onClick={() => setRows((cur) => [...cur, ...Array.from({ length: 10 }, emptyRow)])} className="tap text-sm text-zinc-500 hover:text-zinc-900">
@@ -167,7 +167,7 @@ export default function EntryPage() {
         {missing > 0 && <span className="text-sm text-amber-700">{missing} row{missing === 1 ? " needs" : "s need"} a card number.</span>}
       </div>
 
-      {error && <div className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{error}</div>}
+      {error && <div role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</div>}
 
       {result && s && (
         <div className="space-y-2 rounded-lg border border-zinc-200 bg-white p-4 text-sm">
@@ -209,7 +209,7 @@ export default function EntryPage() {
                 </div>
               ))}
               <button onClick={saveReview} disabled={busy || Object.keys(picks).length === 0}
-                className="min-h-10 rounded-md bg-zinc-900 px-3 py-1.5 text-white disabled:opacity-40 max-sm:w-full pointer-fine:min-h-0">Save picks</button>
+                className="btn-primary max-sm:w-full max-sm:justify-center">Save picks</button>
             </div>
           )}
         </div>

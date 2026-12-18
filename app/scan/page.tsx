@@ -295,7 +295,7 @@ function Row({ item, saving, onChange, onConfirm, onResolve }: { item: Item; sav
                 <img src={src!} alt={`${item.name} ${side}`} className="h-40 w-1/2 max-w-28 rounded object-contain bg-zinc-100 sm:w-28" />
                 {item.state === "ready" && (
                   <button type="button" title={`Rotate the ${side} 90 counterclockwise - what you see is what gets saved`}
-                    className="text-xs text-zinc-500 hover:text-zinc-900"
+                    className="tap justify-center px-2 text-xs text-zinc-500 hover:text-zinc-900"
                     onClick={async () => {
                       const rotated = await rotateDataUrl(src!, 1);
                       onChange({ [finalKey]: rotated, preview: side === "front" ? rotated : item.preview, preview2: side === "back" ? rotated : item.preview2 } as Partial<Item>);
@@ -311,9 +311,9 @@ function Row({ item, saving, onChange, onConfirm, onResolve }: { item: Item; sav
             <span className="min-w-0 truncate">{item.name}</span>
             {item.model && <span>{item.model}{item.confidence != null && ` · ${Math.round(item.confidence * 100)}% sure`}</span>}
           </div>
-          {item.state === "scanning" && <p className="text-sm text-zinc-500">Reading the card…</p>}
-          {item.state === "error" && <p className="rounded bg-red-50 px-2 py-1 text-sm text-red-800">{item.error}</p>}
-          {item.state === "saved" && <p className="text-sm text-emerald-700">Saved.</p>}
+          {item.state === "scanning" && <p role="status" className="animate-pulse text-sm text-zinc-500">Reading the card…</p>}
+          {item.state === "error" && <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{item.error}</p>}
+          {item.state === "saved" && <p role="status" className="text-sm font-medium text-emerald-700">✓ Saved.</p>}
           {item.state === "ready" && (
             <>
               <div className="grid gap-2 sm:grid-cols-4">
@@ -332,11 +332,11 @@ function Row({ item, saving, onChange, onConfirm, onResolve }: { item: Item; sav
               <div className="text-sm">
                 {res === null && <span className="text-zinc-500">Checking the checklist…</span>}
                 {res?.kind === "matched" && (
-                  <span className="text-emerald-700">Checklist match: {res.match.set_label} #{res.match.card_no} {res.match.player_names}{res.match.parallel ? ` · ${res.match.parallel}` : ""}</span>
+                  <span className="font-medium text-emerald-700">Checklist match: {res.match.set_label} #{res.match.card_no} {res.match.player_names}{res.match.parallel ? ` · ${res.match.parallel}` : ""}</span>
                 )}
                 {res?.kind === "review" && (
                   <div className="space-y-1">
-                    <span className="text-amber-700">{res.note ?? "Several variants fit. Pick one:"}</span>
+                    <span className="font-medium text-amber-700">{res.note ?? "Several variants fit. Pick one:"}</span>
                     {res.candidates.map((c) => (
                       <label key={c.id} className="tick items-start py-1">
                         <input type="radio" name={`pick-${item.id}`} checked={item.pick === c.id} onChange={() => onChange({ pick: c.id })} />
@@ -345,11 +345,11 @@ function Row({ item, saving, onChange, onConfirm, onResolve }: { item: Item; sav
                     ))}
                   </div>
                 )}
-                {res?.kind === "unverified" && <span className="text-amber-700">Not on the checklist: it will be saved as free text, flagged unverified.</span>}
+                {res?.kind === "unverified" && <span className="font-medium text-amber-700">Not on the checklist: it will be saved as free text, flagged unverified.</span>}
               </div>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <label className="tick text-sm"><input type="checkbox" checked={item.reviewed} disabled={!ok} onChange={(e) => onChange({ reviewed: e.target.checked })} />Looks right</label>
-                <button disabled={!ok} onClick={() => onConfirm(res)} className="btn-primary max-sm:w-full max-sm:justify-center disabled:opacity-40">Confirm and save</button>
+                <button disabled={!ok} onClick={() => onConfirm(res)} className="btn-primary max-sm:w-full max-sm:justify-center">Confirm and save</button>
                 {!canConfirm(f) && <span className="text-xs text-amber-700">Needs a player and a card number.</span>}
                 {item.flags && item.flags.length > 0 && <span className="text-xs text-amber-700">Flags: {item.flags.join(", ")}</span>}
               </div>
@@ -870,7 +870,7 @@ export default function ScanPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-semibold">Scan cards</h1>
+        <h1 className="text-lg font-semibold">Scan cards</h1>
         <p className="text-sm text-zinc-500">Drop, paste or pick photos. Each card is read, matched against your checklist, and shown for review. Nothing saves until you confirm it.</p>
       </div>
       <div
@@ -888,14 +888,14 @@ export default function ScanPage() {
             className="input ml-2 w-24" />
         </label>
       </div>
-      {msg && <div className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{msg}</div>}
+      {msg && <div role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{msg}</div>}
       <div className="space-y-3">
         {items.map((i) => (
           <Row key={i.id} item={i} saving={saving.has(i.id)} onChange={(p) => patch(i.id, p)} onConfirm={(r) => void confirm(i, r)} onResolve={(r) => { resolutions.current[i.id] = r; }} />
         ))}
       </div>
       {items.length > 0 && (
-        <button disabled={reviewed.length === 0 || confirmingAll} onClick={confirmAll} className="btn-primary max-sm:w-full max-sm:justify-center disabled:opacity-40">
+        <button disabled={reviewed.length === 0 || confirmingAll} onClick={confirmAll} className="btn-primary max-sm:w-full max-sm:justify-center">
           Confirm {reviewed.length} reviewed card{reviewed.length === 1 ? "" : "s"}
         </button>
       )}
