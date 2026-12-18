@@ -463,7 +463,62 @@ function ExportLinks() {
         </button>
       ))}
       {err && <span role="alert" className="text-red-700">{err}</span>}
+      <ImportBackup />
     </footer>
+  );
+}
+
+type Pending = { text: string; line: string };
+
+/** S6b: restore from a backup JSON. File picker, then a confirm step with the counts, then the plain result. All-or-nothing on the server. */
+function ImportBackup() {
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  async function pick(file: File | undefined) {
+    setPending(null); setMsg(null);
+    if (!file) return;
+    const text = await file.text();
+    try {
+      const b = JSON.parse(text) as Record<string, unknown>;
+      const n = (k: string) => (Array.isArray(b[k]) ? (b[k] as unknown[]).length : 0);
+      setPending({ text, line: `This adds ${n("cards")} cards, ${n("sales")} sales, ${n("listings")} listings and ${n("value_history")} value-history rows to your inventory.` });
+    } catch {
+      setMsg({ ok: false, text: "That file is not a backup (it is not JSON). Nothing was restored." });
+    }
+  }
+  async function restore() {
+    if (!pending) return;
+    setBusy(true);
+    try {
+      const { data } = await supabase.auth.getSession();
+      const res = await fetch("/api/import/backup", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${data.session?.access_token ?? ""}` }, body: pending.text });
+      const j = (await res.json().catch(() => null)) as { message?: string; restored?: Record<string, number> } | null;
+      if (!res.ok || !j?.restored) throw new Error(j?.message ?? `Restore failed (${res.status}). Nothing was restored.`);
+      const r = j.restored;
+      setMsg({ ok: true, text: `Restored ${r.cards} cards, ${r.sales} sales, ${r.listings} listings and ${r.value_history} value-history rows.` });
+      setPending(null);
+    } catch (x) {
+      setMsg({ ok: false, text: x instanceof Error ? x.message : "Restore failed. Nothing was restored." });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <label className="tap cursor-pointer rounded-md px-2 text-sky-700 underline">
+        Import backup
+        <input type="file" accept="application/json,.json" className="sr-only" disabled={busy} onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
+      </label>
+      {pending && (
+        <>
+          <span>{pending.line}</span>
+          <button type="button" disabled={busy} onClick={restore} className="tap rounded-md bg-sky-700 px-2 text-white disabled:opacity-50">{busy ? "Restoring…" : "Restore"}</button>
+          <button type="button" disabled={busy} onClick={() => setPending(null)} className="tap rounded-md px-2 underline">Cancel</button>
+        </>
+      )}
+      {msg && <span role="alert" className={msg.ok ? "text-green-700" : "text-red-700"}>{msg.text}</span>}
+    </span>
   );
 }
 
