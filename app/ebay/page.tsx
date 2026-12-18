@@ -95,7 +95,7 @@ export default function EbayPage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
-      <h1 className="text-lg font-semibold">eBay connection</h1>
+      <h1>eBay connection</h1>
       <p className="text-sm text-zinc-500">
         The signed-in user connects its own eBay seller account. The grant is stored per user and
         is what the eBay MCP on the harness uses for that seller.
@@ -107,7 +107,7 @@ export default function EbayPage() {
           <button className="btn" onClick={() => void dismiss(a.id)}>Dismiss</button>
         </div>
       ))}
-      <div className="rounded-lg border border-zinc-200 bg-white p-4 space-y-3">
+      <div className="card p-4 space-y-3">
         {conn?.connected ? (
           <>
             <p className="text-sm text-emerald-700">

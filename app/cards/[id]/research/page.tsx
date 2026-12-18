@@ -56,7 +56,7 @@ export default function ResearchPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <Link href={`/cards/${id}`} className="tap text-sm text-zinc-500 hover:text-zinc-900">← Card</Link>
-        <h1 className="text-lg font-semibold">Price research · {card.player_names} #{card.card_number}</h1>
+        <h1>Price research · {card.player_names} #{card.card_number}</h1>
       </div>
       <p className="text-sm text-zinc-500">
         {[card.year, card.brand, card.set_name, card.subset].filter(Boolean).join(" ")} · {variantLabel(card)} · current value{" "}
@@ -86,12 +86,12 @@ export default function ResearchPage() {
               {comps.comps.map((c, i) => (
                 <li key={i} className="flex items-baseline justify-between gap-3 py-1.5">
                   {c.url ? (
-                    <a className="tap flex-1 truncate text-sky-700 hover:underline" href={c.url} target="_blank" rel="noreferrer">{c.title || "Listing"} ↗</a>
+                    <a className="tap flex-1 truncate text-brand-700 hover:underline" href={c.url} target="_blank" rel="noreferrer">{c.title || "Listing"} ↗</a>
                   ) : (
                     <span className="flex-1 truncate">{c.title || "Listing"}</span>
                   )}
                   <span className="flex items-center gap-2">
-                    <button className="tap px-1 text-xs text-sky-700 underline" onClick={() => applyAsk(c)}>→ est.</button>
+                    <button className="tap px-1 text-xs text-brand-700 underline" onClick={() => applyAsk(c)}>→ est.</button>
                     <b className="tabular-nums">{money(c.price_cents)}</b>
                   </span>
                 </li>

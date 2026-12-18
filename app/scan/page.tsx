@@ -870,17 +870,17 @@ export default function ScanPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-lg font-semibold">Scan cards</h1>
+        <h1>Scan cards</h1>
         <p className="text-sm text-zinc-500">Drop, paste or pick photos. Each card is read, matched against your checklist, and shown for review. Nothing saves until you confirm it.</p>
       </div>
       <div
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => { e.preventDefault(); void add([...e.dataTransfer.files]); }}
-        className="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed border-zinc-300 bg-white p-4 text-sm text-zinc-500 sm:p-6"
+        className="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-brand-300 bg-brand-50/50 p-4 text-sm text-zinc-500 sm:p-6"
       >
         <span className="hidden sm:inline">Drop photos here, or paste (Ctrl+V)</span>
         <input type="file" accept="image/*" multiple onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }}
-          className="w-full max-w-md text-sm file:mr-3 file:min-h-10 file:rounded-md file:border-0 file:bg-zinc-900 file:px-4 file:text-sm file:font-medium file:text-white sm:w-auto pointer-fine:file:min-h-0 pointer-fine:file:py-1.5" />
+          className="w-full max-w-md text-sm file:mr-3 file:min-h-10 file:rounded-md file:border-0 file:bg-brand-700 file:px-4 file:text-sm file:font-medium file:text-white sm:w-auto pointer-fine:file:min-h-0 pointer-fine:file:py-1.5" />
         <input value={hint} onChange={(e) => setHint(e.target.value)} placeholder="Optional hint for the reader, e.g. 2026 Topps Chrome"
           className="input max-w-md" />
         <label className="flex w-full max-w-md items-center justify-between gap-2 text-xs text-zinc-500 sm:w-auto">Scanner DPI

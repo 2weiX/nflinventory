@@ -165,7 +165,7 @@ export default function ImportPage() {
 
   return (
     <div className="space-y-5">
-      <h1 className="text-lg font-semibold">Import a sheet</h1>
+      <h1>Import a sheet</h1>
 
       <div className="card grid gap-4 p-4 sm:grid-cols-2">
         <div>

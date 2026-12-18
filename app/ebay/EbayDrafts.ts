@@ -28,10 +28,10 @@ function DraftItem({ d }: { d: DraftRow }): ReactNode {
 }
 
 export function EbayDrafts({ drafts, error }: { drafts: DraftRow[] | null; error?: string | null }): ReactNode {
-  return h("section", { className: "rounded-lg border border-zinc-200 bg-white p-4 space-y-2" },
+  return h("section", { className: "card p-4 space-y-2" },
     h("h2", { className: "text-base font-semibold" }, "Your drafts"),
     error ? h("p", { className: "text-sm text-red-700" }, error)
       : drafts === null ? h("p", { className: "text-sm text-zinc-500" }, "Loading drafts…")
-      : drafts.length === 0 ? h("p", { className: "text-sm text-zinc-500" }, "No eBay drafts.")
+      : drafts.length === 0 ? h("div", { className: "empty" }, h("span", { "aria-hidden": true, className: "empty-icon" }, "🏷️"), h("p", { className: "empty-text" }, "No eBay drafts."), h("a", { className: "btn-primary mt-1", href: "/" }, "Pick a card to draft"))
       : h("ul", { className: "divide-y divide-zinc-100" }, drafts.map((d) => h(DraftItem, { key: d.id, d }))));
 }

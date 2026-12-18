@@ -62,7 +62,7 @@ export default function BoardsPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-x-3 gap-y-1">
-        <h1 className="text-lg font-semibold">Whatnot boards</h1>
+        <h1>Whatnot boards</h1>
         <p className="text-sm text-zinc-500">Upcoming and live boards, priced by the harness every hour.</p>
       </div>
 
@@ -87,10 +87,15 @@ export default function BoardsPage() {
         </ul>
       )}
 
-      {!boards.length ? <div className="card p-6 text-center text-sm text-zinc-500">No upcoming or live boards yet.</div> : (
+      {!boards.length ? <div className="empty">
+          <span aria-hidden className="empty-icon">🎟️</span>
+          <p className="empty-title">No upcoming or live boards yet</p>
+          <p className="empty-text">Paste a Whatnot link above and the harness will price it within the hour.</p>
+          <a href="#wn-link" className="btn-primary mt-2">Paste a board link</a>
+        </div> : (
         <div className="card overflow-x-auto">
           <table className="w-full min-w-[60rem] text-left text-sm">
-            <thead className="border-b border-zinc-200 text-xs text-zinc-500">
+            <thead className="border-b border-brand-100 bg-brand-50 text-xs uppercase tracking-wide text-brand-800">
               <tr>
                 <th className="px-3 py-2">Seller</th><th className="px-3 py-2">Product</th><th className="px-3 py-2">Boxes</th>
                 <th className="px-3 py-2">Starts</th><th className="px-3 py-2">Mechanic</th>
@@ -105,7 +110,7 @@ export default function BoardsPage() {
                 const age = staleness(b.last_ingested_at, b.volatile, now);
                 return (
                   <tr key={b.id} className={isCancelled(b.status) ? "bg-red-50" : undefined}>
-                    <td className="px-3 py-2"><Link href={`/boards/${b.id}`} className="font-medium underline">{b.seller}</Link></td>
+                    <td className="px-3 py-2"><Link href={`/boards/${b.id}`} className="font-semibold text-brand-700 underline">{b.seller}</Link></td>
                     <td className="px-3 py-2">{b.product}{b.box_kind ? ` · ${b.box_kind}` : ""}{b.currency !== "EUR" && <span className="ml-1 rounded bg-sky-100 px-1 text-xs font-semibold text-sky-800">{b.currency}</span>}</td>
                     <td className="px-3 py-2">{b.boxes}</td>
                     <td className="px-3 py-2">{b.starts_at ? new Date(b.starts_at).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : "—"}</td>

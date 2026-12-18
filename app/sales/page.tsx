@@ -74,7 +74,7 @@ export default function SalesPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
-        <h1 className="text-lg font-semibold">Sales & profit</h1>
+        <h1>Sales & profit</h1>
         <select className="input ml-auto w-auto" value={year} onChange={(e) => setYear(e.target.value)}>
           <option value="all">All time</option>
           {[...new Set([String(new Date().getFullYear()), ...years])].map((y) => <option key={y} value={y}>{y}</option>)}
@@ -113,8 +113,8 @@ export default function SalesPage() {
           ["Card cost", money(sum.cost)],
           ["Profit", money(sum.profit)],
         ].map(([k, v]) => (
-          <div key={k} className="card p-3">
-            <div className="text-xs text-zinc-500">{k}</div>
+          <div key={k} className="stat">
+            <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{k}</div>
             <div className={`text-lg font-semibold tabular-nums ${k === "Profit" ? (sum.profit >= 0 ? "text-emerald-700" : "text-red-600") : ""}`}>{v}</div>
           </div>
         ))}
@@ -123,14 +123,14 @@ export default function SalesPage() {
       {Object.keys(sum.byChannel).length > 0 && (
         <div className="flex flex-wrap gap-2 text-sm">
           {Object.entries(sum.byChannel).map(([ch, v]) => (
-            <span key={ch} className="rounded-md bg-white px-2 py-1 ring-1 ring-zinc-200">{ch}: {v.n} sold · {money(v.profit)} profit</span>
+            <span key={ch} className="chip bg-brand-100 px-3 py-1 text-sm text-brand-900">{ch}: {v.n} sold · {money(v.profit)} profit</span>
           ))}
         </div>
       )}
 
       <div className="card overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="border-b border-zinc-200 bg-zinc-50 text-left text-xs text-zinc-500">
+          <thead className="border-b border-brand-100 bg-brand-50 text-left text-xs uppercase tracking-wide text-brand-800">
             <tr>
               <th className="p-2">Date</th><th className="p-2">Card</th><th className="p-2">Channel</th>
               <th className="p-2 text-right">Sold for</th><th className="p-2 text-right">Fees + ship</th>
@@ -155,7 +155,14 @@ export default function SalesPage() {
             })}
           </tbody>
         </table>
-        {!shown.length && <p className="p-6 text-center text-sm text-zinc-500">No sales yet. Record one from a card's page.</p>}
+        {!shown.length && (
+          <div className="empty m-3">
+            <span aria-hidden className="empty-icon">💶</span>
+            <p className="empty-title">No sales yet</p>
+            <p className="empty-text">Record one from a card&apos;s page, or sync your sold items from eBay.</p>
+            <Link href="/" className="btn-primary mt-2">Open inventory</Link>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -123,13 +123,13 @@ export default function EntryPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-lg font-semibold">Quick entry</h1>
+        <h1>Quick entry</h1>
         <p className="text-sm text-zinc-500">
           Type set, card number and a word about the parallel, row after row. Enter moves down, Tab moves right. Paste rows from your sheet into any cell.
         </p>
       </div>
 
-      <div className="rounded-lg border border-zinc-200 bg-white text-sm">
+      <div className="card text-sm">
         <div className="hidden grid-cols-[2rem_repeat(3,minmax(0,1fr))] bg-zinc-50 text-left text-xs text-zinc-500 sm:grid">
           <span className="px-2 py-1.5">#</span>
           {COLS.map((c) => <span key={c.key} className="px-2 py-1.5 font-medium">{c.label}</span>)}
@@ -170,13 +170,13 @@ export default function EntryPage() {
       {error && <div role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</div>}
 
       {result && s && (
-        <div className="space-y-2 rounded-lg border border-zinc-200 bg-white p-4 text-sm">
+        <div className="card space-y-2 p-4 text-sm">
           <div className="font-medium">
             {created} cards created · {s.matched + reviewDone} matched to the platform ·{" "}
             {result.review.length > 0 ? (
               <button className="tap underline" onClick={() => setReviewOpen((o) => !o)}>{result.review.length} in review</button>
             ) : "0 in review"}{" "}
-            · {s.unverified} unverified · <Link href="/" className="text-sky-700 underline">see inventory</Link>
+            · {s.unverified} unverified · <Link href="/" className="text-brand-700 underline">see inventory</Link>
           </div>
           {Object.keys(result.checklistDates).length > 0 && (
             <div className="text-xs text-zinc-500">

@@ -46,7 +46,7 @@ export default function ResetPasswordPage() {
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
       <form onSubmit={submit} className="card w-full max-w-sm space-y-4 p-6">
-        <h1 className="text-lg font-semibold">Set a new password</h1>
+        <h1>Set a new password</h1>
         {done ? (
           <p className="text-sm text-emerald-700">
             Password set. Taking you to the inventory…

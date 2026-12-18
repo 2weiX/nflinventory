@@ -2,6 +2,15 @@
 Status: S10 (mobile-at-a-show + home-screen install) and S6 (CSV exports + full JSON backup) merged from the overnight sweep - both reviewer-approved, gates re-run by the parent (540 tests, 0 fail). Design round 2 (story/s24-design-round-2) built its changes but the reviewer loop stalled on criteria outside the builder's reach (signed-in visual verification + deploy checks are the parent's job); the parent verifies and merges it next.
 Sweep log: /home/dennis/harness/overnight-sweep-2026-12-18.log. e2e probe: comps_refresh answered 42 priced asks for a test card (the C023 cc-mcp fix works live).
 
+## 2026-12-18 · Claude (design) · S24 design round 2
+Status: In progress (branch ready, not merged)
+Branch / PR: story/s24-design-round-2, no PR opened
+What changed: markup/classes only (app/, components/, one `@theme` palette addition). New identity: navy `brand-*` + gold `foil-*` in app/globals.css; `.btn-primary`/`.input`/`.card`/`.label` restyled once so every page follows; new `.empty`, `.chip`, `.stat`, `.card-hover`. Header is a navy bar with a gold-underlined active tab, a breadcrumb strip (app › page, signed-in user) and a fixed 5-button bottom dock on phones (hidden from sm up; top nav scrolls sideways). Inventory: title + totals tiles, filter panel, phone tiles and table rows carry the front photo (lib/cardPhotos.ts, read-only; placeholder when absent), status chips, bold price, selected-row highlight. Guiding empty states: inventory (empty and filtered), lots, sales, boards, eBay drafts. No dark mode (app is light-only; kept consistent). Nothing in lib/, routes or logic changed.
+Evidence: npm test 532 pass / 0 fail; npm run typecheck clean; npm run build OK; `next start -p 3124` served /login (sign-in form) and / (200). Gate: `impeccable detect <url>` cannot run here (no Chrome installed; exact error in design-screenshots/round2/README.md). File scan of app+components: before 0 findings, mid-way 1 (border-b-2 on a rounded nav pill, fixed), after 0. That scan is regex-only, so it is an undercount.
+Open issues / next step: no screenshots or URL-gate run were possible; run both on a machine with Chrome before or right after merge. Check the thumbnails against NEXT_PUBLIC_PHOTO_BASE_URL in the live build.
+Anything Dennis must do: none.
+
+
 ## 2026-12-18 00:5x · Ultron (harness, builder wave) · C022: Accept-Language on every eBay call
 Status: Done, merged to main (PR #90), gates re-run by the parent.
 What changed (0.5.26):
