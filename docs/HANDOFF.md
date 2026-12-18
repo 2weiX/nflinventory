@@ -1,3 +1,8 @@
+## 2026-12-18 14:3x · Ultron (builder wave) · S27b: the import walks inventory items, not the broken offers list
+Status: Done, merged to main (PR #104), gates re-run by the parent (564 tests, 0 fail, build OK).
+Diagnosis (live, 18 Dec): eBay's UNFILTERED GET /offer answers 400 errorId 25707 for this seller persistently, even with a clean inventory (three valid-SKU items, one draft offer, zero active listings verified via the Trading API). The per-SKU GET /offer?sku= works, and the inventory-item list works.
+What changed (0.5.35): the import enumerates inventory items (pages of 100) and fetches offers per SKU; items without offers are skipped with a note; the unfiltered call is gone from the code path.
+
 ## 2026-12-18 13:2x · Ultron (builder wave) · S27: manage eBay drafts - edit and delete in the app
 Status: Done, merged to main (PR #103), gates re-run by the parent (562 tests, 0 fail, build OK).
 What changed (0.5.34):
