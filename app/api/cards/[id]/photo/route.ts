@@ -4,8 +4,8 @@
 // route reads only card-photos/<auth.uid>/<cardId>/, a missing file is a 404.
 // Import photos (cards.photo_url, an eBay CDN url) stay a separate, public path.
 
-import { createClient } from "@supabase/supabase-js";
 import { harnessMcpUrl } from "@/lib/harnessUrl.ts";
+import { userFromRequest } from "@/lib/ebayServer";
 
 export const dynamic = "force-dynamic";
 
@@ -32,22 +32,18 @@ const load = (env: Record<string, string | undefined>, f: typeof fetch = fetch) 
   });
 
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (!url || !key) return new Response("Not configured.", { status: 503 });
-  const db = createClient(url, key, { auth: { persistSession: false } });
-  const token = req.headers.get("authorization") ?? "";
-  const { data } = await db.auth.getUser(token.replace(/^Bearer\s+/i, ""));
-  if (!data?.user) return new Response("Not signed in.", { status: 401 });
+  // the caller's session everywhere: the ownership query runs under the user's RLS, and the
+  // harness read is stamped with auth.uid() - the anon key must never see or serve a card here
+  const user = await userFromRequest(req);
+  if (!user) return new Response("Not signed in.", { status: 401 });
 
   const { id } = await ctx.params;
   if (!/^[0-9a-fA-F-]{36}$/.test(id)) return new Response("Bad card id.", { status: 400 });
-  // ownership: under the caller's RLS a card they cannot see is a 404, never a leak
-  const { data: rows } = await db.from("cards").select("id").eq("id", id).limit(1);
+  const { data: rows } = await user.db.from("cards").select("id").eq("id", id).limit(1);
   if (!rows?.length) return new Response("Not found.", { status: 404 });
 
   const side = new URL(req.url).searchParams.get("side") === "back" ? "back" : "front";
-  const r = await load(process.env)({ user: data.user.id, card_id: id, side });
+  const r = await load(process.env)({ user: user.userId, card_id: id, side });
   if (!r?.ok || !r.image_b64) return new Response("Not found.", { status: 404 });
   const bytes = Buffer.from(r.image_b64 as string, "base64");
   return new Response(new Uint8Array(bytes), {
