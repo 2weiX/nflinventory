@@ -24,6 +24,8 @@ export type Candidate = {
   source: "catalog" | "browse";
   /** One listing that carries this epid, so the owner can eyeball it. */
   url: string | null;
+  /** The listing's (or product's) photo, so the owner can judge the match by eye. */
+  image?: string | null;
   score: number;
   /** Plain-words reasons the score is what it is. */
   hits: string[];
@@ -85,9 +87,9 @@ const get = (ctx: Ctx, path: string, allow404 = false) =>
 /** Catalog product search. A 204 (authorized, nothing matched) is an empty answer, not an error. */
 export async function catalogSearch(ctx: Ctx, q: string, c: Identity): Promise<Candidate[]> {
   const r = await get(ctx, `/commerce/catalog/v1_beta/product_summary/search?q=${encodeURIComponent(q)}&limit=10`);
-  const rows = (r.body as { productSummaries?: { epid?: string; title?: string; aspects?: RawAspects; productWebUrl?: string }[] } | null)?.productSummaries ?? [];
+  const rows = (r.body as { productSummaries?: { epid?: string; title?: string; aspects?: RawAspects; productWebUrl?: string; image?: { imageUrl?: string } }[] } | null)?.productSummaries ?? [];
   return rows.filter((p) => p?.epid && p.title).map((p) => ({
-    epid: p.epid!, title: p.title!, aspects: toAspects(p.aspects), source: "catalog" as const, url: p.productWebUrl ?? `https://www.ebay.com/p/${p.epid}`,
+    epid: p.epid!, title: p.title!, aspects: toAspects(p.aspects), source: "catalog" as const, url: p.productWebUrl ?? `https://www.ebay.com/p/${p.epid}`, image: p.image?.imageUrl ?? null,
     ...scoreTitle(p.title!, c),
   }));
 }
@@ -95,7 +97,7 @@ export async function catalogSearch(ctx: Ctx, q: string, c: Identity): Promise<C
 /** Browse keyword search. Listings that carry an epid become candidates (one per epid); the rest cannot be assigned. */
 export async function browseSearch(ctx: Ctx, q: string, c: Identity): Promise<{ candidates: Candidate[]; noEpid: number }> {
   const r = await get(ctx, `/buy/browse/v1/item_summary/search?q=${encodeURIComponent(q)}&category_ids=${CATEGORY_ID}&limit=50`);
-  const items = (r.body as { itemSummaries?: { epid?: string; title?: string; itemWebUrl?: string }[] } | null)?.itemSummaries ?? [];
+  const items = (r.body as { itemSummaries?: { epid?: string; title?: string; itemWebUrl?: string; image?: { imageUrl?: string } }[] } | null)?.itemSummaries ?? [];
   const byEpid = new Map<string, Candidate>();
   let noEpid = 0;
   for (const it of items) {
@@ -103,7 +105,7 @@ export async function browseSearch(ctx: Ctx, q: string, c: Identity): Promise<{ 
     if (!it.epid || !/^\d+$/.test(it.epid)) { noEpid++; continue; }
     const s = scoreTitle(it.title, c);
     const prev = byEpid.get(it.epid);
-    if (!prev || s.score > prev.score) byEpid.set(it.epid, { epid: it.epid, title: it.title, aspects: [], source: "browse", url: it.itemWebUrl ?? null, ...s });
+    if (!prev || s.score > prev.score) byEpid.set(it.epid, { epid: it.epid, title: it.title, aspects: [], source: "browse", url: it.itemWebUrl ?? null, image: it.image?.imageUrl ?? null, ...s });
   }
   return { candidates: [...byEpid.values()], noEpid };
 }
@@ -124,7 +126,7 @@ export function rankCandidates(all: Candidate[]): Candidate[] {
   const by = new Map<string, Candidate>();
   for (const c of all) {
     const prev = by.get(c.epid);
-    if (!prev || c.source === "catalog" || (prev.source !== "catalog" && c.score > prev.score)) by.set(c.epid, prev && c.source === "catalog" ? { ...c, score: Math.max(c.score, prev.score), hits: c.hits.length >= prev.hits.length ? c.hits : prev.hits } : c);
+    if (!prev || c.source === "catalog" || (prev.source !== "catalog" && c.score > prev.score)) by.set(c.epid, prev && c.source === "catalog" ? { ...c, image: c.image ?? prev.image ?? null, score: Math.max(c.score, prev.score), hits: c.hits.length >= prev.hits.length ? c.hits : prev.hits } : c);
   }
   return [...by.values()].sort((a, b) => b.score - a.score).slice(0, MAX_CANDIDATES);
 }
