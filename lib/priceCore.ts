@@ -25,7 +25,7 @@ export async function callCcRaw(name: string, args: Record<string, unknown>): Pr
     },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
     cache: "no-store",
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(30_000), // the pc call answers in ~1-11 s through the funnel; 15 s cut live runs off
   });
   if (!res.ok) throw new Error(`MCP answered ${res.status}`);
   const text = await res.text();
