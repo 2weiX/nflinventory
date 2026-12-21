@@ -262,6 +262,24 @@ test("draft: the happy path makes an UNPUBLISHED offer and a listings row, as th
   assert.equal(row.external_id, "OFFER-7");
 });
 
+test("draft: a malformed spec is 400 bad_spec; a valid spec reaches eBay as an auction offer", async () => {
+  setEbay();
+  withNet(rest({ cards: [CARD], ebay_tokens: tokenRow(), listings: (m) => (m === "POST" ? Response.json({ id: "L-new" }, { status: 201 }) : Response.json([])) }), fx, ebayApi());
+  for (const spec of [{ format: "dutch", priceCents: 100 }, { format: "auction", priceCents: -5 }, { format: "fixed_price", priceCents: 100, durationDays: 7 }, "x"]) {
+    const res = await draft.POST(post(D, { card_id: CARD.id, spec }, bearer));
+    assert.equal(res.status, 400, JSON.stringify(spec));
+    assert.equal((await res.json()).error, "bad_spec");
+  }
+  const ok = await draft.POST(post(D, { card_id: CARD.id, spec: { format: "auction", priceCents: 1000, buyItNowCents: 2000, durationDays: 10 } }, bearer));
+  assert.equal(ok.status, 200);
+  const offer = net!.calls.find((c) => c.method === "POST" && c.url.endsWith("/sell/inventory/v1/offer"))!.body as { format: string; listingDuration: string };
+  assert.equal(offer.format, "AUCTION");
+  assert.equal(offer.listingDuration, "DAYS_10");
+  const row = net!.calls.find((c) => c.method === "POST" && c.url.includes("/rest/v1/listings"))!.body as Record<string, unknown>;
+  assert.equal(row.format, "auction");
+  assert.equal(row.price_cents, 1000);
+});
+
 test("draft: DELETE releases nothing when the card has no draft (404)", async () => {
   setEbay();
   withNet(rest({ listings: [] }));
