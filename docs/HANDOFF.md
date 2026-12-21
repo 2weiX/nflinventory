@@ -1,3 +1,18 @@
+## 2026-12-20 13:0x · Ultron (waves) · draft dialog, pricing precedence live, research findings filed
+Status: main at 0.5.60 (06d2d3d), CI green, Vercel READY, 621 tests.
+Shipped since 0.5.54:
+- 0.5.55: the source badge lives on EST. PRICE only (the PRICE column and the card page show plain numbers).
+- 0.5.56: the pc tool's #PCJSON# row block is parsed - the S27l precedence (price-store sold comp -> eBay asks -> cc estimates) was INERT until now because the pc reply was an unparsable table. The cc side emits the block (cc_query/_pc_json_block, yaml-cached scp console urls); parsePcReply reads it; planPcExactWrite fires only for real (sold) rows.
+- 0.5.57-0.5.58: photo display chain fixed twice (the route queried cards under the anon key - RLS 404; then <img> tags cannot send auth headers -> signed 10-min photo tokens via /api/photo-token; the Bearer path stays). SCP links per #119 (search-products?q=player+cardnumber+set+/N+parallel+color; console urls win where the store knows the product). #119 closed, #106 closed, #109 status comment.
+- 0.5.59: the cc pc call gets a 30 s budget (11 s through the funnel is normal); the cc truncate preserves the #PCJSON# block whole and the yaml slug lookup is cached (a cut block read as zero rows live).
+- 0.5.60: S28a draft dialog - format (fixed/auction), price, duration (GTC or DAYS_n), Buy-It-Now (auctions), best-offer (fixed), quantity; the listings row records the real format; the one-click path unchanged. Reviewer-approved (auction payload = pricingSummary.price as START price, optional buyItNowPrice).
+Owner actions pending verification: migration 0019 (estimate_source) applied?; "Update all comps" rerun after 0.5.59; the first auction draft live test.
+Open threads for the next round:
+- #122 S28b: drafts view - format/duration/BIN per row + eBay link per draft (filed, on the board Inbox).
+- #108: lot creation reports "no connection" - diagnosis pointer posted on the ticket (reproduce with the two cards, capture the real eBay error, fix the wrapper).
+- #109: candidate images in the ePID search - tracked; list/detail card images already shipped.
+- Research (out-of-band repo ~/research-menshealth/2026-12-19): round-1 report delivered (402 KB, 1162 links); round-2 gap-fill (Exa/agent-reach deep pass) runs under systemd research-mh-round2, delivery cron 18:30 today.
+
 ## 2026-12-18 16:4x · Ultron (builder wave) · S27c: the import reads the real eBay listings via the Trading API
 Status: Done, merged to main (PR #110), gates re-run by the parent (579 tests, 0 fail, build OK).
 The full picture (live diagnosis 18 Dec): the owner's 31 active listings + 7 Seller-Hub drafts live in eBay's classic listing system; the Inventory API sees none of them (only 3 API-created items), and its unfiltered offers list 400s (errorId 25707) forever, because eBay validates the SKUs of every listing on the account and the classic listings carry card-number SKUs with dashes (RVA-FM, TD-5, ...).
