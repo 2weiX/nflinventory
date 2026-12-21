@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { buildAspects, buildInventoryItem, buildOffer, conditionFor, createDraft, DraftError, ebayFetch, releaseDraft, skuFor, withDeadline } from "./ebayDraft.ts";
+import { parseDraftSpec, buildAspects, buildInventoryItem, buildOffer, conditionFor, createDraft, DraftError, DraftSpecError, ebayFetch, releaseDraft, skuFor, withDeadline } from "./ebayDraft.ts";
 import { decrypt, encrypt, safeReturnPath } from "./ebayAuth.ts";
 import { challengeResponse, eraseEbayData } from "./ebayDeletion.ts";
 import { ebayTitle } from "./format.ts";
@@ -34,11 +34,11 @@ test("payload: title, specifics, price, no ePID by default", () => {
   assert.equal(offer.categoryId, "261328");
   assert.equal(offer.marketplaceId, "EBAY_US");
   assert.equal(offer.format, "FIXED_PRICE");
-  assert.equal(offer.pricingSummary.price.value, "45.00");
+  assert.equal(offer.pricingSummary.price!.value, "45.00");
 });
 
 test("payload: list price beats estimate; ePID is sent when the card has one", () => {
-  assert.equal(buildOffer({ ...card, list_price_cents: 6000 }, "S").pricingSummary.price.value, "60.00");
+  assert.equal(buildOffer({ ...card, list_price_cents: 6000 }, "S").pricingSummary.price!.value, "60.00");
   assert.equal(buildInventoryItem({ ...card, ebay_epid: "123" }).product.epid, "123");
 });
 
@@ -453,4 +453,76 @@ test("createDraft: a card with no price is refused as no_price before any rate o
   const calls: { url: string; method: string }[] = [];
   await assert.rejects(createDraft(card.id, "u-noprice", { db, env, fetch: mockEbay(calls) }), (e: unknown) => e instanceof DraftError && e.code === "no_price");
   assert.equal(calls.length, 0);
+});
+
+// --- S28a: the draft spec ---------------------------------------------------------------------------------
+
+test("S28a buildOffer: no spec is the unchanged one-click fixed-price body", () => {
+  const o = buildOffer(card, "S") as Record<string, unknown>;
+  assert.equal(o.format, "FIXED_PRICE");
+  assert.equal(o.availableQuantity, 1);
+  assert.deepEqual(o.pricingSummary, { price: { value: "45.00", currency: "USD" } });
+  for (const k of ["listingDuration", "listingPolicies"]) assert.ok(!(k in o), k);
+});
+
+test("S28a buildOffer: auction with start price, Buy It Now and duration", () => {
+  const o = buildOffer(card, "S", {}, 5500, { format: "auction", priceCents: 5000, buyItNowCents: 9000, durationDays: 5 }, 9900) as Record<string, unknown>;
+  assert.equal(o.format, "AUCTION");
+  assert.equal(o.listingDuration, "DAYS_5");
+  assert.deepEqual(o.pricingSummary, { price: { value: "55.00", currency: "USD" }, buyItNowPrice: { value: "99.00", currency: "USD" } });
+  const plain = buildOffer(card, "S", {}, 5000, { format: "auction", priceCents: 5000 }) as Record<string, unknown>;
+  assert.equal(plain.listingDuration, "DAYS_7");
+  assert.deepEqual(plain.pricingSummary, { price: { value: "50.00", currency: "USD" } });
+});
+
+test("S28a buildOffer: fixed price with Best Offer and quantity is GTC", () => {
+  const o = buildOffer(card, "S", {}, 2000, { format: "fixed_price", priceCents: 2000, bestOffer: true, quantity: 3 }) as Record<string, unknown>;
+  assert.equal(o.format, "FIXED_PRICE");
+  assert.equal(o.listingDuration, "GTC");
+  assert.equal(o.availableQuantity, 3);
+  assert.deepEqual(o.listingPolicies, { bestOfferTerms: { bestOfferEnabled: true } });
+  const pol = { EBAY_FULFILLMENT_POLICY_ID: "f", EBAY_PAYMENT_POLICY_ID: "p", EBAY_RETURN_POLICY_ID: "r" };
+  const both = buildOffer(card, "S", pol, 2000, { format: "fixed_price", priceCents: 2000, bestOffer: true }) as { listingPolicies: Record<string, unknown> };
+  assert.equal(both.listingPolicies.fulfillmentPolicyId, "f");
+  assert.ok(both.listingPolicies.bestOfferTerms);
+  assert.ok(!("listingPolicies" in (buildOffer(card, "S", {}, 2000, { format: "fixed_price", priceCents: 2000 }) as object)));
+});
+
+test("S28a parseDraftSpec: absent is no spec; every malformed shape is bad_spec", () => {
+  assert.equal(parseDraftSpec(undefined), undefined);
+  assert.deepEqual(parseDraftSpec({ format: "auction", priceCents: 100, buyItNowCents: 200, durationDays: 10 }), { format: "auction", priceCents: 100, buyItNowCents: 200, durationDays: 10 });
+  const bad: unknown[] = [
+    "x", [], {}, { format: "dutch", priceCents: 100 }, { format: "auction", priceCents: 0 }, { format: "auction", priceCents: 1.5 }, { format: "auction", priceCents: "5" },
+    { format: "auction", priceCents: 100, buyItNowCents: 100 }, { format: "auction", priceCents: 100, buyItNowCents: 50 },
+    { format: "auction", priceCents: 100, durationDays: 4 }, { format: "fixed_price", priceCents: 100, durationDays: 7 },
+    { format: "fixed_price", priceCents: 100, buyItNowCents: 200 }, { format: "auction", priceCents: 100, bestOffer: true },
+    { format: "fixed_price", priceCents: 100, quantity: 0 }, { format: "fixed_price", priceCents: 100, quantity: 11 }, { format: "auction", priceCents: 100, quantity: 2 },
+  ];
+  for (const b of bad) assert.throws(() => parseDraftSpec(b), (e: unknown) => e instanceof DraftSpecError, JSON.stringify(b));
+});
+
+test("S28a createDraft: the spec is passed through, euro converted to USD on price AND Buy It Now, and the listings row records it", async () => {
+  const { db, inserts } = fakeDb({ card, token: true, existing: null });
+  const calls: { url: string; method: string; body?: string }[] = [];
+  const base = mockEbay(calls);
+  const f = async (url: string, init?: RequestInit) => {
+    if (url.includes("bundesbank") || url.includes("frankfurter")) { calls.push({ url, method: "GET" }); return new Response('{"base":"EUR","date":"2026-12-14","rates":{"USD":1.1}}', { status: 200 }); }
+    return base(url, init);
+  };
+  await createDraft(card.id, "u-spec", { db, env, fetch: f }, { format: "auction", priceCents: 1000, buyItNowCents: 2000, durationDays: 3 });
+  const post = JSON.parse(calls.find((c) => c.method === "POST" && c.url.endsWith("/sell/inventory/v1/offer"))!.body!);
+  assert.equal(post.format, "AUCTION");
+  assert.equal(post.listingDuration, "DAYS_3");
+  assert.equal(post.pricingSummary.price.value, "11.00");
+  assert.equal(post.pricingSummary.buyItNowPrice.value, "22.00");
+  assert.deepEqual(inserts[0].row, { card_id: card.id, channel: "ebay", external_id: "OFFER-7", status: "draft", title: ebayTitle(card), price_cents: 1000, format: "auction" });
+});
+
+test("S28a createDraft: a bad spec is refused before any eBay call; a spec prices a card that has no price", async () => {
+  const { db } = fakeDb({ card: { ...card, estimate_cents: null }, token: true, existing: null });
+  const calls: { url: string; method: string }[] = [];
+  await assert.rejects(createDraft(card.id, "u-bad", { db, env, fetch: mockEbay(calls) }, { format: "auction", priceCents: 0 }), (e: unknown) => e instanceof DraftSpecError);
+  assert.equal(calls.length, 0);
+  const r = await createDraft(card.id, "u-noprice-spec", { db, env, fetch: mockEbay(calls) }, { format: "fixed_price", priceCents: 700 });
+  assert.equal(r.offerId, "OFFER-7");
 });

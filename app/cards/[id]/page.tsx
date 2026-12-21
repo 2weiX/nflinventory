@@ -271,7 +271,7 @@ export default function CardPage() {
             <p className="rounded bg-brand-50 p-2 text-xs text-brand-800">
               This card is part of a lot, so it cannot be listed on its own. <Link href="/lots" className="underline">See lots →</Link>
             </p>
-          ) : <EbayDraftButton cardId={id} />)}
+          ) : <EbayDraftButton cardId={id} defaultCents={card.list_price_cents ?? card.estimate_cents ?? null} />)}
         </div>
 
         {!isNew && (
@@ -404,15 +404,40 @@ type DraftState =
   | { kind: "connect" }
   | { kind: "error"; message: string };
 
-function EbayDraftButton({ cardId }: { cardId: string }) {
+function EbayDraftButton({ cardId, defaultCents }: { cardId: string; defaultCents: number | null }) {
   const [state, setState] = useState<DraftState>({ kind: "idle" });
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ format: "fixed_price" as "fixed_price" | "auction", price: "", days: "7", bin: "", bestOffer: false, quantity: "1" });
+  const [formErr, setFormErr] = useState<string | null>(null);
   const [releaseMsg, setReleaseMsg] = useState<string | null>(null);
   const [releasing, setReleasing] = useState(false);
   const authHeader = async () => ({ authorization: `Bearer ${(await supabase.auth.getSession()).data.session?.access_token ?? ""}` });
 
+  function openForm() {
+    setForm((f) => ({ ...f, price: defaultCents != null ? centsToInput(defaultCents) : "" }));
+    setFormErr(null);
+    setOpen(true);
+  }
+
   async function create() {
+    const price = moneyField(form.price);
+    if (price.cents === null || price.cents <= 0) return setFormErr(form.price.trim() === "" ? "Enter the price." : price.cents === null ? MONEY_HINT : "The price must be more than zero.");
+    const quantity = Number(form.quantity);
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10) return setFormErr("The quantity must be a whole number from 1 to 10.");
+    const spec: Record<string, unknown> = { format: form.format, priceCents: price.cents, ...(quantity !== 1 ? { quantity } : {}) };
+    if (form.format === "auction") {
+      spec.durationDays = Number(form.days);
+      if (form.bin.trim() !== "") {
+        const bin = moneyField(form.bin);
+        if (bin.cents === null) return setFormErr(MONEY_HINT);
+        if (bin.cents <= price.cents) return setFormErr("The Buy It Now price must be higher than the start price.");
+        spec.buyItNowCents = bin.cents;
+      }
+    } else if (form.bestOffer) spec.bestOffer = true;
+    setFormErr(null);
+    setOpen(false);
     setState({ kind: "working" });
-    const res = await fetch("/api/ebay/draft", { method: "POST", headers: { ...(await authHeader()), "content-type": "application/json" }, body: JSON.stringify({ card_id: cardId }) });
+    const res = await fetch("/api/ebay/draft", { method: "POST", headers: { ...(await authHeader()), "content-type": "application/json" }, body: JSON.stringify({ card_id: cardId, spec }) });
     const j = await res.json().catch(() => ({}));
     if (res.ok) return setState({ kind: "done", draftsUrl: j.draftsUrl, already: !!j.already });
     setState(j.error === "not_connected" ? { kind: "connect" } : { kind: "error", message: j.message ?? "Could not create the draft." });
@@ -439,9 +464,51 @@ function EbayDraftButton({ cardId }: { cardId: string }) {
 
   return (
     <div className="space-y-2">
-      <button className="btn w-full justify-center" disabled={state.kind === "working"} onClick={create}>
-        {state.kind === "working" ? "Creating draft…" : "Create eBay draft"}
-      </button>
+      {open ? (
+        <div className="space-y-2 rounded-md border border-zinc-200 p-3">
+          <Field label="Format">
+            <select className="input" value={form.format} onChange={(e) => setForm({ ...form, format: e.target.value as "fixed_price" | "auction" })}>
+              <option value="fixed_price">Fixed price</option>
+              <option value="auction">Auction</option>
+            </select>
+          </Field>
+          <Field label={form.format === "auction" ? "Starting price (€)" : "Price (€)"}>
+            <input className="input" inputMode="decimal" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />
+          </Field>
+          {form.format === "auction" ? (
+            <>
+              <Field label="Duration">
+                <select className="input" value={form.days} onChange={(e) => setForm({ ...form, days: e.target.value })}>
+                  {[1, 3, 5, 7, 10].map((d) => <option key={d} value={d}>{d} {d === 1 ? "day" : "days"}</option>)}
+                </select>
+              </Field>
+              <Field label="Buy It Now price (€, optional)">
+                <input className="input" inputMode="decimal" value={form.bin} onChange={(e) => setForm({ ...form, bin: e.target.value })} />
+              </Field>
+            </>
+          ) : (
+            <>
+              <p className="text-xs text-zinc-500">Duration: good &apos;til cancelled (the only length eBay allows for fixed price).</p>
+              <label className="tap flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={form.bestOffer} onChange={(e) => setForm({ ...form, bestOffer: e.target.checked })} /> Accept Best Offers
+              </label>
+            </>
+          )}
+          <Field label="Quantity">
+            <input className="input" inputMode="numeric" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value.replace(/\D/g, "") })} />
+          </Field>
+          <p className="text-xs text-zinc-500">Prices are in euro, converted to dollars for eBay. This does not change the card&apos;s own price.</p>
+          {formErr && <p role="alert" className="text-xs text-red-700">{formErr}</p>}
+          <div className="flex gap-2">
+            <button className="btn flex-1 justify-center" onClick={create}>Create draft</button>
+            <button className="btn flex-1 justify-center" onClick={() => setOpen(false)}>Cancel</button>
+          </div>
+        </div>
+      ) : (
+        <button className="btn w-full justify-center" disabled={state.kind === "working"} onClick={openForm}>
+          {state.kind === "working" ? "Creating draft…" : "Create eBay draft"}
+        </button>
+      )}
       <button className="tap text-xs text-zinc-500 underline" disabled={releasing} onClick={release}>
         {releasing ? "Releasing draft…" : "Release draft"}
       </button>

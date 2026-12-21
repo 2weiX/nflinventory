@@ -112,27 +112,99 @@ export function buildInventoryItem(c: CardDraft, imageUrls: string[] = []) {
   };
 }
 
-export function buildOffer(c: CardDraft, sku: string, env: EbayEnv = {}, priceUsdCents?: number) {
-  const cents = priceCents(c);
+// --- S28a: the draft spec (format, price, duration, extras) --------------------------------------------
+// Verified against eBay's Inventory API spec (inventory_api.json, 2026-12-21):
+//  - FIXED_PRICE listingDuration "must be set to GTC"; only auctions take DAYS_n (DAYS_1/3/5/7/10 offered here).
+//  - AUCTION (task contract, S28a): pricingSummary.price is the START price; pricingSummary.buyItNowPrice is the optional Buy It Now price.
+//  - Best Offer is listingPolicies.bestOfferTerms.bestOfferEnabled.
+export const AUCTION_DAYS = [1, 3, 5, 7, 10] as const;
+export type DraftSpec = {
+  format: "fixed_price" | "auction";
+  /** EURO cents: the fixed price, or the AUCTION START price. */
+  priceCents: number;
+  /** Auction only (fixed price is always GTC). Omitted: auction 7 days. */
+  durationDays?: 1 | 3 | 5 | 7 | 10;
+  /** Auction only; EURO cents; omitted = no Buy It Now. */
+  buyItNowCents?: number;
+  /** Fixed price only. */
+  bestOffer?: boolean;
+  /** 1..10, omitted = 1. */
+  quantity?: number;
+};
+
+/** A malformed draft spec: the caller's fault (HTTP 400), kept apart from DraftError so the other routes' status maps stay as they are. */
+export class DraftSpecError extends Error {}
+const badSpec = (m: string) => new DraftSpecError(m);
+const isPosInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+
+/** Validates an untrusted spec (route body). undefined/null = no spec; anything malformed throws bad_spec. */
+export function parseDraftSpec(raw: unknown): DraftSpec | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "object" || Array.isArray(raw)) throw badSpec("The draft settings must be an object.");
+  const r = raw as Record<string, unknown>;
+  if (r.format !== "fixed_price" && r.format !== "auction") throw badSpec('The format must be "fixed_price" or "auction".');
+  if (!isPosInt(r.priceCents)) throw badSpec("The price must be more than zero.");
+  const spec: DraftSpec = { format: r.format, priceCents: r.priceCents };
+  if (r.durationDays !== undefined) {
+    if (r.format !== "auction") throw badSpec("A fixed-price listing runs until cancelled (GTC); only auctions take a duration.");
+    if (!(AUCTION_DAYS as readonly unknown[]).includes(r.durationDays)) throw badSpec("An auction runs 1, 3, 5, 7 or 10 days.");
+    spec.durationDays = r.durationDays as DraftSpec["durationDays"];
+  }
+  if (r.buyItNowCents !== undefined) {
+    if (r.format !== "auction") throw badSpec("Buy It Now applies to auctions only.");
+    if (!isPosInt(r.buyItNowCents)) throw badSpec("The Buy It Now price must be more than zero.");
+    if (r.buyItNowCents <= r.priceCents) throw badSpec("The Buy It Now price must be higher than the start price.");
+    spec.buyItNowCents = r.buyItNowCents;
+  }
+  if (r.bestOffer !== undefined) {
+    if (typeof r.bestOffer !== "boolean") throw badSpec("bestOffer must be true or false.");
+    if (r.bestOffer && r.format !== "fixed_price") throw badSpec("Best Offer applies to fixed-price listings only.");
+    spec.bestOffer = r.bestOffer;
+  }
+  if (r.quantity !== undefined) {
+    if (!isPosInt(r.quantity) || r.quantity > 10) throw badSpec("The quantity must be a whole number from 1 to 10.");
+    if (r.format === "auction" && r.quantity !== 1) throw badSpec("An auction sells one item (quantity 1).");
+    spec.quantity = r.quantity;
+  }
+  return spec;
+}
+
+/**
+ * The eBay offer body. No spec = the one-click fixed-price offer (no listingDuration sent, quantity 1).
+ * With a spec, priceUsdCents / buyItNowUsdCents are the spec's euro cents converted at the daily rate.
+ */
+export function buildOffer(c: CardDraft, sku: string, env: EbayEnv = {}, priceUsdCents?: number, spec?: DraftSpec, buyItNowUsdCents?: number) {
+  const cents = spec ? spec.priceCents : priceCents(c);
   if (cents === null) throw new DraftError("no_price", "Set an estimate or an eBay list price on the card first.");
+  if (spec) parseDraftSpec(spec); // the same rules, whoever calls
   // the stored cents are EURO (owner ruling 2026-12-14); the EBAY_US offer carries USD
   // converted at the daily reference rate - createDraft supplies priceUsdCents
   const usd = priceUsdCents ?? cents;
+  const dollars = (n: number) => ({ value: (n / 100).toFixed(2), currency: "USD" });
+  const auction = spec?.format === "auction";
   const policies = {
     fulfillmentPolicyId: env.EBAY_FULFILLMENT_POLICY_ID,
     paymentPolicyId: env.EBAY_PAYMENT_POLICY_ID,
     returnPolicyId: env.EBAY_RETURN_POLICY_ID,
   };
+  const listingPolicies = {
+    ...(Object.values(policies).every(Boolean) ? policies : {}),
+    ...(spec?.bestOffer ? { bestOfferTerms: { bestOfferEnabled: true } } : {}),
+  };
+  const bin = buyItNowUsdCents ?? (spec?.buyItNowCents !== undefined ? spec.buyItNowCents : undefined);
   return {
     sku,
     marketplaceId: MARKETPLACE,
-    format: "FIXED_PRICE",
-    availableQuantity: 1,
+    format: auction ? "AUCTION" : "FIXED_PRICE",
+    availableQuantity: spec?.quantity ?? 1,
     categoryId: CATEGORY_ID,
     listingDescription: `<p>${escapeHtml(ebayTitle(c))}</p>`,
-    pricingSummary: { price: { value: (usd / 100).toFixed(2), currency: "USD" } },
+    pricingSummary: auction
+      ? { price: dollars(usd), ...(bin !== undefined ? { buyItNowPrice: dollars(bin) } : {}) }
+      : { price: dollars(usd) },
+    ...(spec ? { listingDuration: auction ? `DAYS_${spec.durationDays ?? 7}` : "GTC" } : {}),
     ...(env.EBAY_MERCHANT_LOCATION_KEY ? { merchantLocationKey: env.EBAY_MERCHANT_LOCATION_KEY } : {}),
-    ...(Object.values(policies).every(Boolean) ? { listingPolicies: policies } : {}),
+    ...(Object.keys(listingPolicies).length ? { listingPolicies } : {}),
   };
 }
 
@@ -296,11 +368,11 @@ export async function connection(userId: string, deps: Deps) {
 // same offer, instead of racing it to a duplicate offer (the eng-hardening concurrency test).
 const inFlightDrafts = new Map<string, Promise<DraftResult>>();
 
-export async function createDraft(cardId: string, userId: string, deps: Deps): Promise<DraftResult> {
+export async function createDraft(cardId: string, userId: string, deps: Deps, spec?: DraftSpec): Promise<DraftResult> {
   const key = `${userId}:${cardId}`;
   const running = inFlightDrafts.get(key);
   if (running) return running;
-  const run = createDraftOnce(cardId, userId, deps);
+  const run = createDraftOnce(cardId, userId, deps, spec);
   inFlightDrafts.set(key, run);
   try {
     return await run;
@@ -309,7 +381,8 @@ export async function createDraft(cardId: string, userId: string, deps: Deps): P
   }
 }
 
-async function createDraftOnce(cardId: string, userId: string, deps: Deps): Promise<DraftResult> {
+async function createDraftOnce(cardId: string, userId: string, deps: Deps, spec?: DraftSpec): Promise<DraftResult> {
+  const checked = spec ? parseDraftSpec(spec) : undefined; // refuse a bad spec before any lookup or eBay call
   const { data: card, error } = await deps.db.from("cards").select("*").eq("id", cardId).maybeSingle();
   if (error) throw new DraftError("save_failed", error.message);
   if (!card) throw new DraftError("not_found", "Card not found.");
@@ -350,11 +423,11 @@ async function createDraftOnce(cardId: string, userId: string, deps: Deps): Prom
 
   // the stored cents are euro (owner ruling 2026-12-14): the EBAY_US offer needs USD
   // at the daily reference rate; the rate is never guessed - the draft refuses without it
-  const cents = priceCents(c);
+  const cents = checked ? checked.priceCents : priceCents(c);
   if (cents === null) throw new DraftError("no_price", "Set an estimate or an eBay list price on the card first."); // validate BEFORE the fx call
   const rate = await eurUsdRate(f).catch(() => null);
   if (!rate) throw new DraftError("ebay_error", "The euro/dollar reference rate is unavailable right now - try the draft again in a moment.");
-  const offer = buildOffer(c, sku, deps.env, eurToUsdCents(cents, rate.rate)); // validates the price again inside
+  const offer = buildOffer(c, sku, deps.env, eurToUsdCents(cents, rate.rate), checked, checked?.buyItNowCents !== undefined ? eurToUsdCents(checked.buyItNowCents, rate.rate) : undefined); // validates the price again inside
   conditionFor(c); // and the grade, likewise
 
   const headers = { authorization: `Bearer ${await conn.access()}`, "content-type": "application/json", "content-language": "en-US", "accept-language": "en-US" };
@@ -386,7 +459,7 @@ async function createDraftOnce(cardId: string, userId: string, deps: Deps): Prom
 
   const { data: row, error: saveErr } = await deps.db
     .from("listings")
-    .insert({ card_id: c.id, channel: "ebay", external_id: offerId, status: "draft", title: ebayTitle(c), price_cents: priceCents(c), format: "fixed_price" })
+    .insert({ card_id: c.id, channel: "ebay", external_id: offerId, status: "draft", title: ebayTitle(c), price_cents: cents, format: checked?.format ?? "fixed_price" })
     .select("id")
     .single();
   if (saveErr) {
